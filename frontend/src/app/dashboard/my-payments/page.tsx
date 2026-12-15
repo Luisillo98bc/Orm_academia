@@ -675,7 +675,9 @@ export default function MyPaymentsPage() {
                           {culqiReviewPending ? (
                             <p className="text-sm text-muted-foreground">Admisión está revisando el cobro. Si ya se debitó, consulta esta operación antes de volver a pagar.</p>
                           ) : expired ? (
-                            <p className="text-sm text-muted-foreground">{payment.voucherUrl || onlinePayment
+                            <p className="text-sm text-muted-foreground">{payment.status === "PENDING" && payment.voucherUrl && !onlinePayment
+                              ? "Admisión está revisando tu comprobante. Espera el resultado antes de volver a pagar."
+                              : payment.voucherUrl || onlinePayment
                               ? "Si ya pagaste, comunícate con Admisión antes de volver a pagar."
                               : "Consulta la disponibilidad del curso para reservar de nuevo."}</p>
                           ) : payment.status === "PENDING" ? (

@@ -10,6 +10,7 @@ interface User {
   id: string;
   email: string;
   roles: string[];
+  permissions?: string[];
   firstName?: string;
   lastName?: string;
   profilePicture?: string;

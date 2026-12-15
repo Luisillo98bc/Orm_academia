@@ -38,6 +38,7 @@ import {
   NextInstallmentDto,
   RejectPaymentDto,
   ResolveCulqiReviewDto,
+  ResolveExpiredVoucherDto,
 } from '../../application/dtos/payments-operations.dto';
 import {
   MyPaymentsQueryDto,
@@ -313,6 +314,41 @@ export class PaymentsController {
     return this.paymentsService.getAllPendingPayments(
       pagination.page,
       pagination.limit,
+    );
+  }
+
+  @Get('expired-vouchers')
+  @Roles('ADMIN', 'RRHH')
+  @Permissions('payments:read')
+  listExpiredVouchers(@Query() query: PaymentsQueryDto) {
+    return this.paymentsService.getAllPendingPayments(
+      query.page,
+      query.limit,
+      false,
+      {
+        expiredVouchers: true,
+        search: query.search,
+        method: query.method,
+      },
+    );
+  }
+
+  @Patch(':id/expired-voucher')
+  @Roles('ADMIN', 'RRHH')
+  @Permissions('payments:update')
+  resolveExpiredVoucher(
+    @Param('id', ParseUUIDPipe) paymentId: string,
+    @Body() body: ResolveExpiredVoucherDto,
+    @CurrentUser() user: AuthenticatedUser,
+  ) {
+    return this.paymentsService.resolveExpiredVoucher(
+      paymentId,
+      body.decision,
+      {
+        approvalVersion: body.approvalVersion,
+        note: body.note,
+        reviewerId: user.id,
+      },
     );
   }
 

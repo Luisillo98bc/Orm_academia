@@ -442,7 +442,9 @@ export class PrismaUserRepository implements IUserRepository {
         profilePicture: data.profilePicture ?? null,
         googleSubject: data.googleSubject ?? null,
         emailVerifiedAt: data.emailVerifiedAt ?? null,
-        ...(data.notifyAdmissions ? { admissionsSignupAlert: { create: {} } } : {}),
+        ...(data.notifyAdmissions
+          ? { admissionsSignupAlert: { create: {} } }
+          : {}),
         isActive: true,
         roles: {
           create: {

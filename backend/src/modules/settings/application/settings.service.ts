@@ -110,10 +110,17 @@ export class SettingsService {
   }
 
   async getPaymentInstructions() {
-    const { yapeNumber, yapeHolder, plinNumber, plinHolder } = await this.getSettings();
+    const { yapeNumber, yapeHolder, plinNumber, plinHolder } =
+      await this.getSettings();
     return {
-      yape: yapeNumber && yapeHolder ? { number: yapeNumber, holder: yapeHolder } : null,
-      plin: plinNumber && plinHolder ? { number: plinNumber, holder: plinHolder } : null,
+      yape:
+        yapeNumber && yapeHolder
+          ? { number: yapeNumber, holder: yapeHolder }
+          : null,
+      plin:
+        plinNumber && plinHolder
+          ? { number: plinNumber, holder: plinHolder }
+          : null,
     };
   }
 

@@ -24,6 +24,7 @@ import {
 } from '../../../../shared/pagination/pagination';
 import { NotificationsService } from '../../../communication/notifications.service';
 import { ProspectsService } from '../../../prospects/prospects.service';
+import { expiredVoucherWhere } from '../../domain/expired-voucher-review';
 
 // ─── Culqi API Base URL ─────────────────────────────────────────────────────
 const CULQI_API = 'https://api.culqi.com/v2';
@@ -148,6 +149,12 @@ interface CulqiErrorResponse {
   merchant_message?: string;
 }
 
+interface ExpiredVoucherReview {
+  reviewerId: string;
+  note: string;
+  approvalVersion: string;
+}
+
 @Injectable()
 export class PaymentsService {
   private readonly logger = new Logger(PaymentsService.name);
@@ -198,19 +205,24 @@ export class PaymentsService {
       enrollmentId: string;
       paidInstallments?: number;
     },
+    reviewedExpiry?: Date,
   ) {
     if ((payment.paidInstallments ?? 0) > 0) return;
-    await tx.enrollment.updateMany({
+    const result = await tx.enrollment.updateMany({
       where: {
         id: payment.enrollmentId,
         status: 'PENDING_PAYMENT',
         deletedAt: null,
+        ...(reviewedExpiry ? { reservationExpiresAt: reviewedExpiry } : {}),
       },
       data: {
         status: 'ACTIVE',
         reservationExpiresAt: null,
       },
     });
+    if (reviewedExpiry && result.count !== 1) {
+      throw new ConflictException('La reserva cambió. Vuelve a revisarla.');
+    }
   }
 
   private assertCulqiReviewResolved(payment: {
@@ -448,12 +460,19 @@ export class PaymentsService {
   private async reserveCohortSeat(
     tx: Prisma.TransactionClient,
     cohortId: string,
+    requireOpenEdition = false,
   ): Promise<void> {
     if (typeof tx.$queryRaw !== 'function') return;
     const lockedCohorts = await tx.$queryRaw<
-      Array<{ id: string; maxStudents: number }>
+      Array<{
+        id: string;
+        maxStudents: number;
+        isActive: boolean;
+        endDate: Date;
+      }>
     >(Prisma.sql`
-      SELECT id, max_students AS "maxStudents"
+      SELECT id, max_students AS "maxStudents", is_active AS "isActive",
+             end_date AS "endDate"
       FROM "cohorts"
       WHERE id = ${cohortId}::uuid
         AND deleted_at IS NULL
@@ -463,6 +482,12 @@ export class PaymentsService {
     const lockedCohort = lockedCohorts[0];
     if (!lockedCohort) {
       throw new NotFoundException('Cohorte no encontrada');
+    }
+    if (
+      requireOpenEdition &&
+      (!lockedCohort.isActive || lockedCohort.endDate < new Date())
+    ) {
+      throw new BadRequestException('Esta edición ya no admite matrículas');
     }
 
     const enrollmentCount = await tx.enrollment.count({
@@ -562,6 +587,20 @@ export class PaymentsService {
       where: { userId_cohortId: { userId, cohortId } },
       include: { payment: true },
     });
+    if (
+      existing &&
+      !existing.deletedAt &&
+      existing.status === 'PENDING_PAYMENT' &&
+      existing.reservationExpiresAt &&
+      existing.reservationExpiresAt <= new Date() &&
+      existing.payment?.status === 'PENDING' &&
+      existing.payment.voucherUrl &&
+      !existing.payment.paidInstallments
+    ) {
+      throw new ConflictException(
+        'Admisión debe revisar el comprobante de tu reserva vencida. Consulta Mis Pagos antes de volver a pagar.',
+      );
+    }
     const hasReservedSeat =
       existing &&
       !existing.deletedAt &&
@@ -678,6 +717,8 @@ export class PaymentsService {
             id: existing.payment!.id,
             status: existing.payment!.status,
             chargeAttemptKey: null,
+            updatedAt: existing.payment!.updatedAt,
+            voucherUrl: existing.payment!.voucherUrl ?? null,
             AND: [{ culqiOrderId: existing.payment!.culqiOrderId }],
           },
           data: {
@@ -2063,14 +2104,27 @@ export class PaymentsService {
   }
 
   // ─── 6. Aprobar pago manualmente (Admin valida voucher) ─────────────────
-  async approvePayment(paymentId: string, approvalVersion?: string) {
+  async approvePayment(
+    paymentId: string,
+    approvalVersion?: string,
+    review?: ExpiredVoucherReview,
+  ) {
     const { updatedPayment, user, enrollmentData, confirmation } =
       await this.prisma.$transaction(async (tx) => {
         const payment = await tx.payment.findUnique({
-          where: { id: paymentId },
+          where: {
+            id: paymentId,
+            ...(review ? { AND: [expiredVoucherWhere(new Date())] } : {}),
+          },
           include: { enrollment: true },
         });
-        if (!payment) throw new NotFoundException('Pago no encontrado');
+        if (!payment) {
+          if (review)
+            throw new ConflictException(
+              'El comprobante ya no está pendiente de revisión por reserva vencida',
+            );
+          throw new NotFoundException('Pago no encontrado');
+        }
         if (payment.status !== 'PENDING') {
           throw new BadRequestException(
             'Solo se pueden aprobar pagos pendientes',
@@ -2089,10 +2143,12 @@ export class PaymentsService {
           throw new ConflictException(
             'El cobro debe conciliarse antes de modificar el pago',
           );
-        this.assertReservationIsValid(
-          payment.enrollment.reservationExpiresAt,
-          payment.paidInstallments,
-        );
+        if (!review) {
+          this.assertReservationIsValid(
+            payment.enrollment.reservationExpiresAt,
+            payment.paidInstallments,
+          );
+        }
         if (
           (payment.method === 'YAPE' || payment.method === 'PLIN') &&
           !payment.voucherUrl
@@ -2108,6 +2164,17 @@ export class PaymentsService {
           throw new ConflictException(
             'El pago cambió. Abre el comprobante vigente y vuelve a revisarlo.',
           );
+        }
+
+        const reviewedExpiry = review
+          ? payment.enrollment.reservationExpiresAt
+          : null;
+        if (review) {
+          if (!reviewedExpiry)
+            throw new ConflictException(
+              'La reserva cambió. Vuelve a revisarla.',
+            );
+          await this.reserveCohortSeat(tx, payment.enrollment.cohortId, true);
         }
 
         const validatedAt = new Date();
@@ -2138,7 +2205,19 @@ export class PaymentsService {
             throw error;
           });
 
-        await this.confirmEnrollmentPayment(tx, payment);
+        await this.confirmEnrollmentPayment(
+          tx,
+          payment,
+          reviewedExpiry ?? undefined,
+        );
+        if (review) {
+          await this.logExpiredVoucherReview(
+            tx,
+            payment,
+            review,
+            'APPROVE_EXPIRED_VOUCHER',
+          );
+        }
 
         const user = await tx.user.findUnique({
           where: { id: payment.enrollment?.userId },
@@ -2176,16 +2255,70 @@ export class PaymentsService {
     return updatedPayment;
   }
 
-  async rejectPayment(paymentId: string, reason: string) {
+  async resolveExpiredVoucher(
+    paymentId: string,
+    decision: 'ACTIVATE' | 'CLOSE',
+    review: ExpiredVoucherReview,
+  ) {
+    const note = review.note.trim();
+    if (note.length < 5 || note.length > 500) {
+      throw new BadRequestException('Describe el resultado de la revisión');
+    }
+    const details = { ...review, note };
+    return decision === 'ACTIVATE'
+      ? this.approvePayment(paymentId, review.approvalVersion, details)
+      : this.rejectPayment(
+          paymentId,
+          'Admisión cerró la revisión de tu comprobante. Consulta con Admisión para conocer el resultado.',
+          details,
+        );
+  }
+
+  private async logExpiredVoucherReview(
+    tx: Prisma.TransactionClient,
+    payment: { id: string; enrollmentId: string; installmentNumber: number },
+    review: ExpiredVoucherReview,
+    action: 'APPROVE_EXPIRED_VOUCHER' | 'CLOSE_EXPIRED_VOUCHER',
+  ) {
+    await tx.auditLog.create({
+      data: {
+        action,
+        userId: review.reviewerId,
+        entity: 'Payment',
+        entityId: payment.id,
+        newValue: {
+          note: review.note,
+          installmentNumber: payment.installmentNumber,
+          enrollmentId: payment.enrollmentId,
+          approvalVersion: review.approvalVersion,
+        },
+      },
+    });
+  }
+
+  async rejectPayment(
+    paymentId: string,
+    reason: string,
+    review?: ExpiredVoucherReview,
+  ) {
     const cleanReason = reason?.trim();
     if (!cleanReason || cleanReason.length < 5)
       throw new BadRequestException('Indica un motivo de rechazo válido');
     const { updated, user } = await this.prisma.$transaction(async (tx) => {
       const payment = await tx.payment.findUnique({
-        where: { id: paymentId },
+        where: {
+          id: paymentId,
+          ...(review ? { AND: [expiredVoucherWhere(new Date())] } : {}),
+        },
         include: { enrollment: true },
       });
-      if (!payment) throw new NotFoundException('Pago no encontrado');
+      if (!payment) {
+        if (review)
+          throw new ConflictException(
+            'El comprobante ya no está pendiente de revisión por reserva vencida',
+          );
+        throw new NotFoundException('Pago no encontrado');
+      }
       if (payment.status !== 'PENDING')
         throw new BadRequestException(
           'Solo se pueden rechazar pagos pendientes',
@@ -2199,29 +2332,88 @@ export class PaymentsService {
         throw new ConflictException(
           'El cobro debe conciliarse antes de modificar el pago',
         );
-      const updated = await tx.payment.update({
-        where: {
-          id: paymentId,
-          status: 'PENDING',
-          chargeAttemptKey: null,
-          method: { notIn: CULQI_WALLET_METHODS },
-          AND: [{ culqiOrderId: null }],
-        },
-        data: {
-          status: 'REJECTED',
-          rejectedAt: new Date(),
-          rejectionReason: cleanReason.slice(0, 500),
-          validatedAt: null,
-        },
-      });
+      if (
+        review &&
+        review.approvalVersion !== paymentApprovalVersion(payment)
+      ) {
+        throw new ConflictException(
+          'El pago cambió. Abre el comprobante vigente y vuelve a revisarlo.',
+        );
+      }
+      if (
+        !review &&
+        payment.voucherUrl &&
+        !payment.paidInstallments &&
+        payment.enrollment.status === 'PENDING_PAYMENT' &&
+        payment.enrollment.reservationExpiresAt &&
+        payment.enrollment.reservationExpiresAt <= new Date()
+      ) {
+        throw new ConflictException(
+          'Registra el resultado en la revisión de la reserva vencida',
+        );
+      }
+      const updated = await tx.payment
+        .update({
+          where: {
+            id: paymentId,
+            status: 'PENDING',
+            chargeAttemptKey: null,
+            method: { notIn: CULQI_WALLET_METHODS },
+            ...(review
+              ? { updatedAt: payment.updatedAt, voucherUrl: payment.voucherUrl }
+              : {}),
+            AND: [{ culqiOrderId: null }],
+          },
+          data: {
+            status: 'REJECTED',
+            rejectedAt: new Date(),
+            rejectionReason: cleanReason.slice(0, 500),
+            validatedAt: null,
+          },
+        })
+        .catch((error: unknown) => {
+          if (
+            error instanceof Prisma.PrismaClientKnownRequestError &&
+            error.code === 'P2025'
+          ) {
+            throw new ConflictException(
+              'El pago cambió. Vuelve a revisarlo antes de cerrar la revisión.',
+            );
+          }
+          throw error;
+        });
       const paidInstallmentsCount = Number(
         (payment as { paidInstallments?: number }).paidInstallments ?? 0,
       );
       if (paidInstallmentsCount === 0) {
-        await tx.enrollment.update({
-          where: { id: payment.enrollmentId },
-          data: { status: 'SUSPENDED' },
-        });
+        if (review) {
+          const changed = await tx.enrollment.updateMany({
+            where: {
+              id: payment.enrollmentId,
+              status: 'PENDING_PAYMENT',
+              deletedAt: null,
+              reservationExpiresAt: payment.enrollment.reservationExpiresAt,
+            },
+            data: { status: 'SUSPENDED' },
+          });
+          if (!changed.count)
+            throw new ConflictException(
+              'La reserva cambió. Vuelve a revisarla.',
+            );
+        } else {
+          await tx.enrollment.update({
+            where: { id: payment.enrollmentId },
+            data: { status: 'SUSPENDED' },
+          });
+        }
+      }
+      if (review) {
+        await this.logExpiredVoucherReview(
+          tx,
+          payment,
+          review,
+          'CLOSE_EXPIRED_VOUCHER',
+        );
       }
       const user = await tx.user.findUnique({
         where: { id: payment.enrollment.userId },
@@ -2451,6 +2643,7 @@ export class PaymentsService {
             paidInstallments: { gt: 0 },
             enrollment: { status: { in: ['ACTIVE', 'PENDING_AUTHORIZATION'] } },
           },
+          expiredVoucherWhere(new Date()),
         ],
       },
       select: {
@@ -2543,6 +2736,7 @@ export class PaymentsService {
       method?: PaymentMethod;
       review?: boolean;
       due?: boolean;
+      expiredVouchers?: boolean;
     },
   ) {
     const pagination = normalizePagination(page, limit);
@@ -2564,6 +2758,9 @@ export class PaymentsService {
       where.culqiReviewRequiredAt = { not: null };
       where.culqiReviewResolvedAt = null;
     }
+    const now = new Date();
+    if (filters?.expiredVouchers)
+      Object.assign(where, expiredVoucherWhere(now));
     if (filters?.method) where.method = filters.method;
     const search = filters?.search?.trim();
     if (search)
@@ -2607,6 +2804,15 @@ export class PaymentsService {
               cohort: {
                 include: {
                   course: true,
+                  ...(filters?.expiredVouchers
+                    ? {
+                        _count: {
+                          select: {
+                            enrollments: { where: activeEnrollmentWhere(now) },
+                          },
+                        },
+                      }
+                    : {}),
                 },
               },
               user: {
@@ -2638,6 +2844,20 @@ export class PaymentsService {
           payment.status === 'PENDING'
             ? paymentApprovalVersion(payment)
             : undefined,
+        ...(filters?.expiredVouchers
+          ? {
+              availableSeats:
+                payment.enrollment.cohort.isActive &&
+                payment.enrollment.cohort.endDate >= now
+                  ? Math.max(
+                      0,
+                      payment.enrollment.cohort.maxStudents -
+                        (payment.enrollment.cohort._count?.enrollments ??
+                          payment.enrollment.cohort.maxStudents),
+                    )
+                  : 0,
+            }
+          : {}),
       })),
       pagination.page,
       pagination.limit,

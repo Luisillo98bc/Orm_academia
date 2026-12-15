@@ -78,7 +78,9 @@ export class AutomationService implements OnModuleInit, OnModuleDestroy {
     } catch (error) {
       await this.prisma.automationRun
         .create({ data: { executed: started, failed: true, result } })
-        .catch(() => this.logger.warn('No se pudo guardar la ejecución fallida'));
+        .catch(() =>
+          this.logger.warn('No se pudo guardar la ejecución fallida'),
+        );
       throw error;
     }
     if (!acquired) this.lock.logSkipped(key);
@@ -107,7 +109,8 @@ export class AutomationService implements OnModuleInit, OnModuleDestroy {
     return {
       enabled: this.timer !== null,
       lastRunAt: history[0]?.at ?? null,
-      lastResult: history.find((run) => run.executed && !run.failed)?.result ?? null,
+      lastResult:
+        history.find((run) => run.executed && !run.failed)?.result ?? null,
       nextRunAt: this.nextRunAt?.toISOString() || null,
       history,
     };

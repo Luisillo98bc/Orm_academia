@@ -45,7 +45,9 @@ describe('SettingsService', () => {
       yapeHolder: 'VALECODE Pruebas',
       plinNumber: '900110033',
     });
-    const prisma = { platformSettings: { findUnique: jest.fn().mockResolvedValue(row) } };
+    const prisma = {
+      platformSettings: { findUnique: jest.fn().mockResolvedValue(row) },
+    };
     const service = new SettingsService(prisma as never, {} as never);
 
     await expect(service.getPaymentInstructions()).resolves.toEqual({

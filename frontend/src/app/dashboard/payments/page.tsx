@@ -38,6 +38,15 @@ function hasExpiredReservation(payment: Payment, now: number) {
   return !payment.paidInstallments && !!expiresAt && new Date(expiresAt).getTime() <= now;
 }
 
+function needsExpiredVoucherReview(payment: Payment, now: number) {
+  return payment.status === "PENDING" && Boolean(payment.voucherUrl)
+    && ["YAPE", "PLIN", "EFECTIVO"].includes(payment.method)
+    && !payment.culqiOrderId && !payment.culqiChargeId && !payment.chargeAttemptKey && !payment.culqiReviewRequiredAt
+    && payment.enrollment?.status === "PENDING_PAYMENT" && hasExpiredReservation(payment, now);
+}
+
+type PaymentView = "pending" | "due" | "history" | "culqi-review" | "expired-vouchers";
+
 export default function AdminPaymentsPage() {
   const [payments, setPayments] = useState<Payment[]>([]);
   const [loading, setLoading] = useState(true);
@@ -48,14 +57,17 @@ export default function AdminPaymentsPage() {
   const [rejectionReason, setRejectionReason] = useState("");
   const [reviewPayment, setReviewPayment] = useState<Payment | null>(null);
   const [reviewNote, setReviewNote] = useState("");
+  const [expiredReviewNote, setExpiredReviewNote] = useState("");
   const { user } = useAuth();
-  const workspace = useWorkspacePreferences(`academy:payments:${user?.id}`, { page: 1, viewMode: "pending" as "pending" | "due" | "history" | "culqi-review", search: "", method: "" });
+  const canResolvePayment = Boolean(user?.roles.includes("ADMIN") || user?.permissions?.includes("payments:update"));
+  const workspace = useWorkspacePreferences(`academy:payments:${user?.id}`, { page: 1, viewMode: "pending" as PaymentView, search: "", method: "" });
   const { page, viewMode, search, method } = workspace.values;
   const [enrollmentList, setEnrollmentList] = useState<string | null>(null);
   const setPage = (page: number) => workspace.update({ page });
   const history = viewMode !== "pending";
   const collectingInstallments = viewMode === "due";
   const reviewingCulqi = viewMode === "culqi-review";
+  const reviewingExpired = viewMode === "expired-vouchers";
   const vouchersToReview = payments.filter(payment => payment.status === "PENDING" && payment.voucherUrl && !isCulqiWallet(payment.method)).length;
   const [total, setTotal] = useState(0);
   const [error, setError] = useState("");
@@ -66,7 +78,7 @@ export default function AdminPaymentsPage() {
 
   useEffect(() => {
     const handleKeyDown = (event: KeyboardEvent) => {
-      if (event.key === "Escape") {
+      if (event.key === "Escape" && !processingId) {
         if (rejectionPaymentId) {
           setRejectionPaymentId(null);
         } else if (previewVoucher) {
@@ -76,7 +88,7 @@ export default function AdminPaymentsPage() {
     };
     window.addEventListener("keydown", handleKeyDown);
     return () => window.removeEventListener("keydown", handleKeyDown);
-  }, [previewVoucher, rejectionPaymentId]);
+  }, [previewVoucher, rejectionPaymentId, processingId]);
 
   const loadPayments = async () => {
     if (!workspace.ready) return;
@@ -157,6 +169,33 @@ export default function AdminPaymentsPage() {
         await loadPayments();
       }
       toast.error(getErrorMessage(error, "Error al aprobar pago"));
+    } finally {
+      setProcessingId(null);
+    }
+  };
+
+  const resolveExpiredPayment = async (payment: Payment, decision: "ACTIVATE" | "CLOSE") => {
+    if (!canResolvePayment || !payment.approvalVersion || expiredReviewNote.trim().length < 5 || processingId) return;
+    setProcessingId(payment.id);
+    try {
+      await fetchApi(`/payments/${payment.id}/expired-voucher`, {
+        method: "PATCH",
+        body: JSON.stringify({ approvalVersion: payment.approvalVersion, decision, note: expiredReviewNote.trim() }),
+      });
+      setPreviewVoucher(null);
+      setExpiredReviewNote("");
+      if (search === payment.id) {
+        workspace.update({ search: "", page: 1 });
+      } else {
+        await loadPayments();
+      }
+      toast.success(decision === "ACTIVATE" ? "Pago aprobado y matrícula activada" : "Revisión cerrada y registrada");
+    } catch (error: unknown) {
+      if (error instanceof ApiError && error.status === 409) {
+        setPreviewVoucher(null);
+        await loadPayments();
+      }
+      toast.error(getErrorMessage(error, "No se pudo registrar el resultado de la revisión."));
     } finally {
       setProcessingId(null);
     }
@@ -306,6 +345,7 @@ export default function AdminPaymentsPage() {
             variant="outline"
             onClick={() => {
               setVoucherImageError(false);
+              setExpiredReviewNote("");
               setPreviewVoucher({ payment, url: fullUrl });
             }}
             className="h-8 text-xs gap-1.5 border-primary/30 text-primary hover:bg-primary/10 rounded-lg"
@@ -411,6 +451,11 @@ export default function AdminPaymentsPage() {
           return null;
         }
         if (payment.status !== 'PENDING') return null;
+        if (needsExpiredVoucherReview(payment, now)) {
+          return reviewingExpired ? null : <Button asChild size="sm" variant="outline">
+            <Link href={`/dashboard/payments?view=expired-vouchers&search=${encodeURIComponent(payment.id)}`}>Revisar reserva vencida</Link>
+          </Button>;
+        }
         return (
           <div className="flex justify-end gap-2"><Button
             size="sm"
@@ -457,12 +502,12 @@ export default function AdminPaymentsPage() {
       <QueryState onChange={params => {
         const view = params.get("view");
         setEnrollmentList(params.get("enrollmentList"));
-        workspace.restore(params, { page: 1, search: params.get("search") ?? "", method: "", viewMode: view === "history" || view === "due" || view === "culqi-review" ? view : "pending" });
+        workspace.restore(params, { page: 1, search: params.get("search") ?? "", method: "", viewMode: view === "history" || view === "due" || view === "culqi-review" || view === "expired-vouchers" ? view : "pending" });
       }} />
       {enrollmentList !== null && <Button asChild variant="outline" size="sm"><Link scroll={false} href={`/dashboard/rrhh/enrollments?${new URLSearchParams(enrollmentList ? enrollmentList + "&restoreList=1" : "restoreList=1")}`}>Volver a matrículas</Link></Button>}
       <PageHeader eyebrow="Control financiero" title="Control de pagos" description="Revisa comprobantes, valida solicitudes y consulta el historial de pagos." />
       {!history && !loading && !error && vouchersToReview > 0 && <p className="flex items-center gap-2 rounded-xl border border-[var(--warning-foreground)]/20 bg-[var(--warning)] px-4 py-3 text-sm font-semibold text-[var(--warning-foreground)]"><FileImage className="size-4 shrink-0" aria-hidden="true" />{vouchersToReview} {vouchersToReview === 1 ? "comprobante listo" : "comprobantes listos"} para revisar en esta página</p>}
-      <SummaryStrip items={[{ label: collectingInstallments ? "Matrículas con cuotas por cobrar" : reviewingCulqi ? "Cobros Culqi por revisar" : history ? "Pagos en el historial" : "Pagos por revisar", value: total, detail: "Según los filtros actuales" }, { label: collectingInstallments ? "Importe de la próxima cuota en esta página" : "Volumen en esta página", value: `S/ ${formatMoney(payments.reduce((sum, p) => sum + Number(p.amount || 0), 0))}` }, { label: "Comprobantes en esta página", value: payments.filter(p => p.voucherUrl).length }, { label: "Por conciliar en esta página", value: payments.filter(p => p.chargeAttemptKey).length }]} />
+      <SummaryStrip items={[{ label: collectingInstallments ? "Matrículas con cuotas por cobrar" : reviewingCulqi ? "Cobros Culqi por revisar" : reviewingExpired ? "Pagos por resolver" : history ? "Pagos en el historial" : "Pagos por revisar", value: total, detail: "Según los filtros actuales" }, { label: collectingInstallments ? "Importe de la próxima cuota en esta página" : "Volumen en esta página", value: `S/ ${formatMoney(payments.reduce((sum, p) => sum + Number(p.amount || 0), 0))}` }, { label: "Comprobantes en esta página", value: payments.filter(p => p.voucherUrl).length }, { label: "Por conciliar en esta página", value: payments.filter(p => p.chargeAttemptKey).length }]} />
       {error && <div role="alert" className="workspace-note">{error}<Button variant="outline" size="sm" className="ml-3" onClick={loadPayments}>Reintentar</Button></div>}
 
       <div className="flex flex-wrap gap-2" aria-label="Vista de pagos">
@@ -473,6 +518,7 @@ export default function AdminPaymentsPage() {
         </Button>
         <Button variant={viewMode === "history" ? "default" : "outline"} onClick={() => workspace.update({ page: 1, viewMode: "history" })}>Historial</Button>
         <Button variant={reviewingCulqi ? "default" : "outline"} onClick={() => workspace.update({ page: 1, viewMode: "culqi-review" })}>Revisión Culqi</Button>
+        <Button variant={reviewingExpired ? "default" : "outline"} onClick={() => workspace.update({ page: 1, viewMode: "expired-vouchers" })}>Pagos por resolver</Button>
         <Button
           type="button"
           variant="outline"
@@ -501,7 +547,7 @@ export default function AdminPaymentsPage() {
               ];
             });
             try {
-              const name = collectingInstallments ? "mensualidades-por-cobrar" : viewMode === "history" ? "pagos-historial" : "pagos-pendientes";
+              const name = collectingInstallments ? "mensualidades-por-cobrar" : reviewingExpired ? "pagos-por-resolver" : viewMode === "history" ? "pagos-historial" : "pagos-pendientes";
               await downloadWorkbook(headers, rows, name + "-" + new Date().toISOString().slice(0, 10), "Pagos");
               toast.success("Reporte de pagos descargado");
             } catch { toast.error("No se pudo descargar el reporte de pagos."); }
@@ -518,7 +564,7 @@ export default function AdminPaymentsPage() {
         filters={filters}
         loading={loading}
         searchPlaceholder="Buscar por nombre, curso, método..."
-        emptyMessage={collectingInstallments ? "No hay mensualidades por cobrar." : reviewingCulqi ? "No hay cobros de Culqi por revisar." : history ? "No hay pagos aprobados o rechazados." : "No hay pagos pendientes por validar."}
+        emptyMessage={reviewingExpired ? "No hay comprobantes de reservas vencidas por resolver." : collectingInstallments ? "No hay mensualidades por cobrar." : reviewingCulqi ? "No hay cobros de Culqi por revisar." : history ? "No hay pagos aprobados o rechazados." : "No hay pagos pendientes por validar."}
         emptyIcon={<CheckCircle2 className="h-12 w-12 text-success-foreground opacity-50 mb-2" />}
         pageSize={Math.max(payments.length, 1)}
         serverPagination={{ page, pageSize, total, search, filters: { method }, onPageChange: setPage, onSearchChange: value => workspace.update({ search: value, page: 1 }), onFilterChange: (_, value) => workspace.update({ method: value, page: 1 }) }}
@@ -526,10 +572,12 @@ export default function AdminPaymentsPage() {
 
       {/* Voucher Lightbox / Preview Modal */}
       {previewVoucher && (
-        <Modal title="Revisión del comprobante de pago" onClose={() => setPreviewVoucher(null)}>
+        <Modal title="Revisión del comprobante de pago" onClose={() => { if (!processingId) setPreviewVoucher(null); }}>
           <div className="relative bg-card border border-border rounded-2xl max-w-2xl w-full p-6 shadow-2xl space-y-4">
             <button
               onClick={() => setPreviewVoucher(null)}
+              disabled={!!processingId}
+              aria-label="Cerrar comprobante"
               className="absolute right-4 top-4 text-muted-foreground hover:text-foreground p-1.5 rounded-lg hover:bg-muted"
             >
               <X className="h-5 w-5" />
@@ -570,7 +618,18 @@ export default function AdminPaymentsPage() {
               )}
             </div>
 
-            <div className="flex items-center justify-between pt-2">
+            {reviewingExpired && <div className="space-y-2 rounded-xl border border-border bg-muted/30 p-3 text-sm">
+              <p className="font-semibold">Reserva vencida · {previewVoucher.payment.availableSeats ?? 0} cupos disponibles</p>
+              {canResolvePayment && <>
+                <label htmlFor="expired-review-note" className="block font-medium">Resultado de la revisión</label>
+                <textarea id="expired-review-note" rows={3} minLength={5} maxLength={500} value={expiredReviewNote}
+                  disabled={!!processingId} onChange={event => setExpiredReviewNote(event.target.value)}
+                  className="w-full rounded-lg border border-input bg-background p-2" />
+                <p className="text-xs text-muted-foreground">Confirma el abono antes de activar. Si el caso ya se atendió por otra vía, registra qué se resolvió antes de cerrarlo.</p>
+              </>}
+            </div>}
+
+            <div className="flex flex-wrap items-center justify-between gap-3 pt-2">
               <a
                 href={previewVoucher.url}
                 target="_blank"
@@ -581,11 +640,15 @@ export default function AdminPaymentsPage() {
                 Abrir imagen en pestaña nueva
               </a>
 
-              <div className="flex gap-2">
-                <Button variant="outline" onClick={() => setPreviewVoucher(null)} className="rounded-xl">
+              <div className="flex flex-wrap gap-2">
+                <Button variant="outline" disabled={!!processingId} onClick={() => setPreviewVoucher(null)} className="rounded-xl">
                   Cerrar
                 </Button>
-                {previewVoucher.payment.status === "PENDING" && <Button
+                {reviewingExpired && canResolvePayment && <>
+                  <Button variant="outline" disabled={!!processingId || expiredReviewNote.trim().length < 5 || !previewVoucher.payment.approvalVersion} onClick={() => resolveExpiredPayment(previewVoucher.payment, "CLOSE")}>Cerrar sin activar</Button>
+                  <Button disabled={!!processingId || expiredReviewNote.trim().length < 5 || !previewVoucher.payment.approvalVersion || !previewVoucher.payment.availableSeats} onClick={() => resolveExpiredPayment(previewVoucher.payment, "ACTIVATE")}>Aprobar y activar</Button>
+                </>}
+                {!reviewingExpired && previewVoucher.payment.status === "PENDING" && <Button
                   disabled={!previewVoucher.payment.approvalVersion || processingId === previewVoucher.payment.id || !!previewVoucher.payment.chargeAttemptKey || previewVoucher.payment.method === "TARJETA" || isCulqiWallet(previewVoucher.payment.method) || hasExpiredReservation(previewVoucher.payment, now)}
                   onClick={() => handleApprove(previewVoucher.payment)}
                   className="rounded-xl px-6"

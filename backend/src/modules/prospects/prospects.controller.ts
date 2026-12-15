@@ -107,10 +107,14 @@ export class ProspectsController {
     @CurrentUser() user: AuthenticatedUser,
     @Query() query: AdmissionsQueueQueryDto,
   ) {
-    const viewPayments = user.roles.includes('ADMIN') || Boolean(user.permissions?.includes('payments:read'));
-    const category = query.kind === 'vouchers' && !viewPayments
-      ? 'contacts'
-      : (query.kind ?? 'reservations');
+    const viewPayments =
+      user.roles.includes('ADMIN') ||
+      Boolean(user.permissions?.includes('payments:read'));
+    const category =
+      (query.kind === 'vouchers' || query.kind === 'expired-vouchers') &&
+      !viewPayments
+        ? 'contacts'
+        : (query.kind ?? 'reservations');
     return this.prospects.admissionsQueue(category, query, viewPayments);
   }
 
@@ -118,8 +122,13 @@ export class ProspectsController {
   @Roles('ADMIN', 'RRHH')
   @Permissions('prospects:read')
   @ApiOperation({ summary: 'Obtener detalle completo de un prospecto' })
-  findOne(@Param('id', ParseUUIDPipe) id: string, @CurrentUser() user: AuthenticatedUser) {
-    const viewPayments = user.roles.includes('ADMIN') || Boolean(user.permissions?.includes('payments:read'));
+  findOne(
+    @Param('id', ParseUUIDPipe) id: string,
+    @CurrentUser() user: AuthenticatedUser,
+  ) {
+    const viewPayments =
+      user.roles.includes('ADMIN') ||
+      Boolean(user.permissions?.includes('payments:read'));
     return this.prospects.findDetailedOne(id, viewPayments);
   }
 

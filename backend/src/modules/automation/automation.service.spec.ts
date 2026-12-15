@@ -1,6 +1,12 @@
 import { AutomationService } from './automation.service';
 
-type StoredRun = { id: string; createdAt: Date; executed: boolean; failed?: boolean; result: Record<string, number> };
+type StoredRun = {
+  id: string;
+  createdAt: Date;
+  executed: boolean;
+  failed?: boolean;
+  result: Record<string, number>;
+};
 
 describe('AutomationService', () => {
   const followUpAt = new Date('2026-12-14T14:00:00.000Z');
@@ -23,12 +29,21 @@ describe('AutomationService', () => {
   beforeEach(() => {
     jest.clearAllMocks();
     const runs: StoredRun[] = [];
-    prisma.automationRun.create.mockImplementation(({ data }: { data: Omit<StoredRun, 'id' | 'createdAt'> }) => {
-      const record = { id: String(runs.length + 1), createdAt: new Date(), failed: false, ...data };
-      runs.unshift(record);
-      return Promise.resolve(record);
-    });
-    prisma.automationRun.findMany.mockImplementation(() => Promise.resolve(runs.slice(0, 20)));
+    prisma.automationRun.create.mockImplementation(
+      ({ data }: { data: Omit<StoredRun, 'id' | 'createdAt'> }) => {
+        const record = {
+          id: String(runs.length + 1),
+          createdAt: new Date(),
+          failed: false,
+          ...data,
+        };
+        runs.unshift(record);
+        return Promise.resolve(record);
+      },
+    );
+    prisma.automationRun.findMany.mockImplementation(() =>
+      Promise.resolve(runs.slice(0, 20)),
+    );
     config.get.mockImplementation((key: string, fallback?: unknown) => {
       if (key === 'NODE_ENV') return 'test';
       return fallback;
@@ -170,7 +185,12 @@ describe('AutomationService', () => {
     expect(lock.logSkipped).toHaveBeenCalledWith(
       'academia:scheduled:automations',
     );
-    const restarted = new AutomationService(prisma as never, notifications as never, config as never, lock as never);
+    const restarted = new AutomationService(
+      prisma as never,
+      notifications as never,
+      config as never,
+      lock as never,
+    );
     expect((await restarted.status()).history[0]).toMatchObject({
       executed: false,
       result: { prospects: 0, payments: 0 },

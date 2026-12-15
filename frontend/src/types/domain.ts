@@ -178,6 +178,7 @@ export interface Certificate {
 }
 
 export interface Payment {
+  availableSeats?: number;
   id: string;
   approvalVersion?: string;
   chargeAttemptKey?: string | null;

@@ -1,6 +1,7 @@
 import { ConflictException } from '@nestjs/common';
 import axios from 'axios';
 import { PaymentsService } from './payments.service';
+import { expiredVoucherWhere } from '../../domain/expired-voucher-review';
 
 describe('payment safety regressions', () => {
   const oldMode = process.env.PAYMENTS_MODE;
@@ -29,7 +30,7 @@ describe('payment safety regressions', () => {
     },
   });
 
-  it('recupera únicamente la reserva vigente del estudiante y la cohorte solicitada', async () => {
+  it('recupera la reserva o comprobante vencido del estudiante y la cohorte solicitada', async () => {
     const stored = {
       ...payment(),
       method: 'PLIN',
@@ -80,6 +81,13 @@ describe('payment safety regressions', () => {
                 status: { in: ['ACTIVE', 'PENDING_AUTHORIZATION'] },
               },
             },
+            expect.objectContaining({
+              ...expiredVoucherWhere(new Date()),
+              enrollment: expect.objectContaining({
+                status: 'PENDING_PAYMENT',
+                reservationExpiresAt: { lte: expect.any(Date) as Date },
+              }) as jest.AsymmetricMatcher,
+            }) as jest.AsymmetricMatcher,
           ],
         },
       }),

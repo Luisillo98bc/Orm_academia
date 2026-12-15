@@ -27,6 +27,8 @@ describe('Compra y matrícula (E2E)', () => {
   let guardianCohortId = '';
   let guardianPaymentId = '';
   let guardianEnrollmentId = '';
+  const expiredReviewCohorts: string[] = [];
+  const expiredReviewPayments: string[] = [];
   let admissionsAlerts: AdmissionsAlertsService;
   let admissionsProspectId: string | undefined;
   const suffix = Date.now();
@@ -75,7 +77,8 @@ describe('Compra y matrícula (E2E)', () => {
       ADMISSIONS_WHATSAPP_TOKEN: 'fixture-token',
       ADMISSIONS_WHATSAPP_GRAPH_VERSION: 'v23.0',
       ADMISSIONS_WHATSAPP_TEMPLATE: 'aviso_admision',
-    })) config.set(key, value);
+    }))
+      config.set(key, value);
     prisma = fixture.get(PrismaService);
     admissionsAlerts = fixture.get(AdmissionsAlertsService);
     app.setGlobalPrefix('api/v1');
@@ -152,21 +155,25 @@ describe('Compra y matrícula (E2E)', () => {
       paidCohortId,
       campaignCohortId,
       guardianCohortId,
+      ...expiredReviewCohorts,
     ].filter(Boolean);
     const paymentIds = [
       paymentId,
       campaignPaymentId,
       guardianPaymentId,
       guardianEnrollmentId,
+      ...expiredReviewPayments,
     ].filter(Boolean);
     await prisma.auditLog.deleteMany({
       where: { entityId: { in: paymentIds } },
     });
     await prisma.prospect.deleteMany({
-      where: { OR: [
-        { cohortId: { in: cohortIds } },
-        ...(admissionsProspectId ? [{ id: admissionsProspectId }] : []),
-      ] },
+      where: {
+        OR: [
+          { cohortId: { in: cohortIds } },
+          ...(admissionsProspectId ? [{ id: admissionsProspectId }] : []),
+        ],
+      },
     });
     await prisma.enrollment.deleteMany({
       where: { cohortId: { in: cohortIds } },
@@ -284,6 +291,181 @@ describe('Compra y matrícula (E2E)', () => {
     ).toBe(1);
   });
 
+  async function expiredVoucherFixture(name: string, fillSeat = false) {
+    const [student, admin] = await Promise.all([
+      prisma.user.findUniqueOrThrow({ where: { email } }),
+      prisma.user.findUniqueOrThrow({ where: { email: adminEmail } }),
+    ]);
+    const edition = await prisma.cohort.create({
+      data: {
+        courseId,
+        name,
+        price: 200,
+        maxStudents: 1,
+        startDate: new Date(Date.now() + 86_400_000),
+        endDate: new Date(Date.now() + 7 * 86_400_000),
+      },
+    });
+    expiredReviewCohorts.push(edition.id);
+    const reservation = await prisma.enrollment.create({
+      data: {
+        userId: student.id,
+        cohortId: edition.id,
+        status: 'PENDING_PAYMENT',
+        reservationExpiresAt: new Date(Date.now() - 60_000),
+        payment: {
+          create: {
+            amount: 200,
+            method: 'YAPE',
+            voucherUrl: 'storage://local/vouchers/expired-fixture.pdf',
+          },
+        },
+      },
+      include: { payment: true },
+    });
+    if (!reservation.payment) throw new Error('No se creó el pago de prueba');
+    const payment = reservation.payment;
+    expiredReviewPayments.push(payment.id);
+    const blocker = fillSeat
+      ? await prisma.enrollment.create({
+          data: { userId: admin.id, cohortId: edition.id, status: 'ACTIVE' },
+        })
+      : null;
+    const queue = await request(httpServer())
+      .get('/api/v1/prospects/admissions-queue?kind=expired-vouchers')
+      .set('Cookie', adminCookies)
+      .expect(200);
+    const queueData = queue.body as { data: Array<{ paymentId?: string }> };
+    expect(queueData.data.map((task) => task.paymentId)).toContain(payment.id);
+    const response = await request(httpServer())
+      .get('/api/v1/payments/expired-vouchers')
+      .query({ search: payment.id })
+      .set('Cookie', adminCookies)
+      .expect(200);
+    const {
+      data: [review],
+    } = response.body as {
+      data: Array<{
+        id: string;
+        approvalVersion: string;
+        availableSeats: number;
+      }>;
+    };
+    expect(review).toMatchObject({
+      id: payment.id,
+      availableSeats: fillSeat ? 0 : 1,
+    });
+    return { edition, reservation, payment, review, blocker, admin };
+  }
+
+  it('protege el comprobante vencido y activa la matrícula solo con un cupo disponible', async () => {
+    const { edition, reservation, payment, review, blocker, admin } =
+      await expiredVoucherFixture('Comprobante vencido E2E', true);
+    const path = `/api/v1/payments/${payment.id}/expired-voucher`;
+    const decision = {
+      decision: 'ACTIVATE',
+      approvalVersion: review.approvalVersion,
+      note: 'Abono verificado por Admisión',
+    };
+    await request(httpServer())
+      .patch(path)
+      .set('Cookie', studentCookies)
+      .send(decision)
+      .expect(403);
+    await request(httpServer())
+      .post('/api/v1/payments/checkout')
+      .set('Cookie', studentCookies)
+      .send({ cohortId: edition.id, method: 'YAPE' })
+      .expect(409);
+    expect(
+      await prisma.payment.findUnique({ where: { id: payment.id } }),
+    ).toMatchObject({
+      status: 'PENDING',
+      voucherUrl: payment.voucherUrl,
+    });
+    await request(httpServer())
+      .patch(path)
+      .set('Cookie', adminCookies)
+      .send(decision)
+      .expect(400);
+    expect(
+      await prisma.auditLog.count({ where: { entityId: payment.id } }),
+    ).toBe(0);
+    if (!blocker)
+      throw new Error(
+        'La prueba necesita una matrícula que ocupe el último cupo',
+      );
+    await prisma.enrollment.update({
+      where: { id: blocker.id },
+      data: { status: 'DROPPED' },
+    });
+    await request(httpServer())
+      .patch(path)
+      .set('Cookie', adminCookies)
+      .send({ ...decision, approvalVersion: '0'.repeat(64) })
+      .expect(409);
+    await request(httpServer())
+      .patch(path)
+      .set('Cookie', adminCookies)
+      .send(decision)
+      .expect(200);
+    await request(httpServer())
+      .patch(path)
+      .set('Cookie', adminCookies)
+      .send(decision)
+      .expect(409);
+    expect(
+      await prisma.enrollment.findUnique({
+        where: { id: reservation.id },
+        include: { payment: true },
+      }),
+    ).toMatchObject({
+      status: 'ACTIVE',
+      reservationExpiresAt: null,
+      payment: { status: 'COMPLETED', voucherUrl: payment.voucherUrl },
+    });
+    const audits = await prisma.auditLog.findMany({
+      where: { entityId: payment.id, action: 'APPROVE_EXPIRED_VOUCHER' },
+    });
+    expect(audits).toHaveLength(1);
+    expect(audits[0]).toMatchObject({
+      userId: admin.id,
+      newValue: { note: decision.note },
+    });
+  });
+
+  it('registra el cierre de la revisión sin activar ni cobrar el pago', async () => {
+    const { reservation, payment, review, admin } = await expiredVoucherFixture(
+      'Cierre de comprobante vencido E2E',
+    );
+    await request(httpServer())
+      .patch(`/api/v1/payments/${payment.id}/expired-voucher`)
+      .set('Cookie', adminCookies)
+      .send({
+        decision: 'CLOSE',
+        approvalVersion: review.approvalVersion,
+        note: 'Operación atendida con el estudiante',
+      })
+      .expect(200);
+    expect(
+      await prisma.enrollment.findUnique({
+        where: { id: reservation.id },
+        include: { payment: true },
+      }),
+    ).toMatchObject({
+      status: 'SUSPENDED',
+      payment: { status: 'REJECTED', voucherUrl: payment.voucherUrl },
+    });
+    expect(
+      await prisma.auditLog.findFirst({
+        where: { entityId: payment.id, action: 'CLOSE_EXPIRED_VOUCHER' },
+      }),
+    ).toMatchObject({
+      userId: admin.id,
+      newValue: { note: 'Operación atendida con el estudiante' },
+    });
+  });
+
   it('convierte una consulta de campaña en matrícula y acceso al aula tras validar Yape', async () => {
     const phone = '900123456';
     const cohort = await prisma.cohort.create({
@@ -312,7 +494,12 @@ describe('Compra y matrícula (E2E)', () => {
     });
     expect(prospect).toMatchObject({ source: 'FACEBOOK', status: 'NEW' });
     const sibling = await prisma.prospect.create({
-      data: { cohortId: cohort.id, name: 'Hermano E2E', phone, source: 'INSTAGRAM' },
+      data: {
+        cohortId: cohort.id,
+        name: 'Hermano E2E',
+        phone,
+        source: 'INSTAGRAM',
+      },
     });
 
     const checkout = await request(httpServer())
@@ -351,7 +538,9 @@ describe('Compra y matrícula (E2E)', () => {
       .query({ search: payment.id })
       .set('Cookie', adminCookies)
       .expect(200);
-    const { approvalVersion } = (review.body as { data: Array<{ approvalVersion: string }> }).data[0];
+    const { approvalVersion } = (
+      review.body as { data: Array<{ approvalVersion: string }> }
+    ).data[0];
     await request(httpServer())
       .patch(`/api/v1/payments/${payment.id}/approve`)
       .set('Cookie', adminCookies)
@@ -370,12 +559,24 @@ describe('Compra y matrícula (E2E)', () => {
     expect(savedPayment.enrollment.status).toBe('ACTIVE');
     expect(savedPayment.voucherUrl).toMatch(/^storage:\/\//);
     let converted = prospect;
-    for (let attempt = 0; attempt < 20 && converted.status !== 'ENROLLED'; attempt += 1) {
+    for (
+      let attempt = 0;
+      attempt < 20 && converted.status !== 'ENROLLED';
+      attempt += 1
+    ) {
       await new Promise((resolve) => setTimeout(resolve, 50));
-      converted = await prisma.prospect.findUniqueOrThrow({ where: { id: prospect.id } });
+      converted = await prisma.prospect.findUniqueOrThrow({
+        where: { id: prospect.id },
+      });
     }
-    expect(converted).toMatchObject({ status: 'ENROLLED', source: 'FACEBOOK', enrollmentId: savedPayment.enrollment.id });
-    expect(await prisma.prospect.findUniqueOrThrow({ where: { id: sibling.id } })).toMatchObject({ status: 'NEW', enrollmentId: null });
+    expect(converted).toMatchObject({
+      status: 'ENROLLED',
+      source: 'FACEBOOK',
+      enrollmentId: savedPayment.enrollment.id,
+    });
+    expect(
+      await prisma.prospect.findUniqueOrThrow({ where: { id: sibling.id } }),
+    ).toMatchObject({ status: 'NEW', enrollmentId: null });
   });
 
   it('aprueba el pago y activa el acceso al aula directamente sin exigir autorización del apoderado', async () => {
@@ -422,7 +623,9 @@ describe('Compra y matrícula (E2E)', () => {
       .patch(approveUrl)
       .set('Cookie', adminCookies)
       .expect(200);
-    expect(await prisma.payment.findUniqueOrThrow({ where: { id: payment.id } })).toMatchObject({ status: 'COMPLETED' });
+    expect(
+      await prisma.payment.findUniqueOrThrow({ where: { id: payment.id } }),
+    ).toMatchObject({ status: 'COMPLETED' });
     expect(
       await prisma.enrollment.findUniqueOrThrow({
         where: { id: enrollment.id },
@@ -434,52 +637,108 @@ describe('Compra y matrícula (E2E)', () => {
     const endpoint = 'https://fcm.googleapis.com/fcm/send/synthetic-device';
     const subscription = {
       endpoint,
-      p256dh: Buffer.concat([Buffer.from([4]), Buffer.alloc(64, 1)]).toString('base64url'),
+      p256dh: Buffer.concat([Buffer.from([4]), Buffer.alloc(64, 1)]).toString(
+        'base64url',
+      ),
       auth: Buffer.alloc(16, 2).toString('base64url'),
     };
     const baseUrl = '/api/v1/communication/device-push';
-    await request(httpServer()).post(`${baseUrl}/subscription`).send(subscription).expect(401);
-    await request(httpServer()).post(`${baseUrl}/subscription`).set('Cookie', adminCookies)
-      .send({ ...subscription, endpoint: 'https://127.0.0.1/private' }).expect(400);
-    await request(httpServer()).post(`${baseUrl}/subscription`).set('Cookie', adminCookies).send(subscription).expect(201);
-    await request(httpServer()).post(`${baseUrl}/test`).set('Cookie', studentCookies).send({ endpoint }).expect(201, { accepted: false });
-    const prospectData = { name: 'Contacto sintético', phone: '900000222', source: 'FACEBOOK', privacyConsent: true };
-    await request(httpServer()).post('/api/v1/prospects').send(prospectData).expect(201);
-    await request(httpServer()).post('/api/v1/prospects').send(prospectData).expect(201, { received: true, duplicate: true });
-    const prospect = await prisma.prospect.findFirstOrThrow({ where: { phone: `+51${prospectData.phone}` } });
+    await request(httpServer())
+      .post(`${baseUrl}/subscription`)
+      .send(subscription)
+      .expect(401);
+    await request(httpServer())
+      .post(`${baseUrl}/subscription`)
+      .set('Cookie', adminCookies)
+      .send({ ...subscription, endpoint: 'https://127.0.0.1/private' })
+      .expect(400);
+    await request(httpServer())
+      .post(`${baseUrl}/subscription`)
+      .set('Cookie', adminCookies)
+      .send(subscription)
+      .expect(201);
+    await request(httpServer())
+      .post(`${baseUrl}/test`)
+      .set('Cookie', studentCookies)
+      .send({ endpoint })
+      .expect(201, { accepted: false });
+    const prospectData = {
+      name: 'Contacto sintético',
+      phone: '900000222',
+      source: 'FACEBOOK',
+      privacyConsent: true,
+    };
+    await request(httpServer())
+      .post('/api/v1/prospects')
+      .send(prospectData)
+      .expect(201);
+    await request(httpServer())
+      .post('/api/v1/prospects')
+      .send(prospectData)
+      .expect(201, { received: true, duplicate: true });
+    const prospect = await prisma.prospect.findFirstOrThrow({
+      where: { phone: `+51${prospectData.phone}` },
+    });
     admissionsProspectId = prospect.id;
 
-    const external = jest.spyOn(global, 'fetch').mockResolvedValue(new Response(null, { status: 200 }));
+    const external = jest
+      .spyOn(global, 'fetch')
+      .mockResolvedValue(new Response(null, { status: 200 }));
     try {
       await admissionsAlerts.process();
       await admissionsAlerts.process();
-      const admin = await prisma.user.findUniqueOrThrow({ where: { email: adminEmail } });
-      const notifications = await prisma.notification.findMany({ where: { userId: admin.id } });
-      const signup = notifications.filter(item => item.type === 'admissions_signup');
-      const inquiry = notifications.filter(item => item.actionUrl === `/dashboard/prospects?prospect=${prospect.id}`);
+      const admin = await prisma.user.findUniqueOrThrow({
+        where: { email: adminEmail },
+      });
+      const notifications = await prisma.notification.findMany({
+        where: { userId: admin.id },
+      });
+      const signup = notifications.filter(
+        (item) => item.type === 'admissions_signup',
+      );
+      const inquiry = notifications.filter(
+        (item) =>
+          item.actionUrl === `/dashboard/prospects?prospect=${prospect.id}`,
+      );
       expect(signup).toHaveLength(1);
-      expect(inquiry.map(item => item.title).sort()).toEqual([
+      expect(inquiry.map((item) => item.title).sort()).toEqual([
         'Nueva solicitud de información',
         'Un prospecto volvió a solicitar información',
       ]);
-      const pushed = jest.mocked(webPush.sendNotification).mock.calls.map(call => call[1]);
-      expect(pushed).toEqual(expect.arrayContaining([expect.stringContaining('Nueva solicitud de información')]));
+      const pushed = jest
+        .mocked(webPush.sendNotification)
+        .mock.calls.map((call) => call[1]);
+      expect(pushed).toEqual(
+        expect.arrayContaining([
+          expect.stringContaining('Nueva solicitud de información'),
+        ]),
+      );
       expect(pushed.join(' ')).not.toContain(prospectData.phone);
       const student = await prisma.user.findUniqueOrThrow({ where: { email } });
       const templateRequests = external.mock.calls.filter(([url, options]) => {
-        const body = String(options?.body);
-        return String(url).includes('graph.facebook.com') && (
-          body.includes(`/dashboard/prospects?prospect=${prospect.id}`) ||
-          body.includes(`/dashboard/users?user=${student.id}`)
+        const body = typeof options?.body === 'string' ? options.body : '';
+        return (
+          typeof url === 'string' &&
+          url.includes('graph.facebook.com') &&
+          (body.includes(`/dashboard/prospects?prospect=${prospect.id}`) ||
+            body.includes(`/dashboard/users?user=${student.id}`))
         );
       });
       expect(templateRequests).toHaveLength(3);
       const [, options] = templateRequests[0];
-      expect(options?.body).toEqual(expect.stringContaining('"to":"51900011133"'));
-      expect(options?.body).toEqual(expect.stringContaining('"type":"template"'));
+      expect(options?.body).toEqual(
+        expect.stringContaining('"to":"51900011133"'),
+      );
+      expect(options?.body).toEqual(
+        expect.stringContaining('"type":"template"'),
+      );
     } finally {
       external.mockRestore();
-      await request(httpServer()).delete(`${baseUrl}/subscription`).set('Cookie', adminCookies).send({ endpoint }).expect(200);
+      await request(httpServer())
+        .delete(`${baseUrl}/subscription`)
+        .set('Cookie', adminCookies)
+        .send({ endpoint })
+        .expect(200);
     }
   });
 });

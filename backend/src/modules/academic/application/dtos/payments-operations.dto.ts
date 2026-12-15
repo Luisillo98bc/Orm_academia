@@ -1,11 +1,13 @@
 import { PaymentMethod } from '@prisma/client';
 import {
   IsEnum,
+  IsIn,
   IsNotEmpty,
   IsOptional,
   IsString,
   Matches,
   MaxLength,
+  MinLength,
 } from 'class-validator';
 
 export class CreateCulqiOrderDto {
@@ -57,4 +59,17 @@ export class ResolveCulqiReviewDto {
   @IsString()
   @MaxLength(500)
   readonly resolution!: string;
+}
+
+export class ResolveExpiredVoucherDto {
+  @IsIn(['ACTIVATE', 'CLOSE'])
+  readonly decision!: 'ACTIVATE' | 'CLOSE';
+
+  @Matches(/^[0-9a-f]{64}$/, { message: 'La versión del pago no es válida' })
+  readonly approvalVersion!: string;
+
+  @IsString()
+  @MinLength(5)
+  @MaxLength(500)
+  readonly note!: string;
 }

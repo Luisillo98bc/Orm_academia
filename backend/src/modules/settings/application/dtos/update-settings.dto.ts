@@ -1,4 +1,10 @@
-import { IsObject, IsOptional, IsString, Matches, MaxLength } from 'class-validator';
+import {
+  IsObject,
+  IsOptional,
+  IsString,
+  Matches,
+  MaxLength,
+} from 'class-validator';
 
 export class UpdateSettingsDto {
   @IsOptional()
@@ -52,7 +58,9 @@ export class UpdateSettingsDto {
   whatsappNumber?: string;
 
   @IsOptional()
-  @Matches(/^(?:\+?\d{8,15})?$/, { message: 'Ingresa el número de Yape sin espacios' })
+  @Matches(/^(?:\+?\d{8,15})?$/, {
+    message: 'Ingresa el número de Yape sin espacios',
+  })
   yapeNumber?: string;
 
   @IsOptional()
@@ -61,7 +69,9 @@ export class UpdateSettingsDto {
   yapeHolder?: string;
 
   @IsOptional()
-  @Matches(/^(?:\+?\d{8,15})?$/, { message: 'Ingresa el número de Plin sin espacios' })
+  @Matches(/^(?:\+?\d{8,15})?$/, {
+    message: 'Ingresa el número de Plin sin espacios',
+  })
   plinNumber?: string;
 
   @IsOptional()

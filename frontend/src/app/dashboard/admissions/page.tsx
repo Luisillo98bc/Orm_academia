@@ -13,6 +13,7 @@ import { useRemoteData } from "@/lib/use-remote-data";
 const queues = {
   reservations: "Reservas por vencer",
   vouchers: "Comprobantes por validar",
+  "expired-vouchers": "Pagos por resolver",
   contacts: "Prospectos por contactar",
 };
 
@@ -49,16 +50,16 @@ export default function AdmissionsPage() {
   const { data, loading, error, reload } = useRemoteData<QueueResponse>(`/prospects/admissions-queue?kind=${queue}&page=${page}&limit=${pageSize}`);
   const current = data?.kind === queue && data.pagination?.page === page ? data : null;
   const lastPage = Math.max(1, data?.pagination?.totalPages ?? 1);
-  const categories: Queue[] = data?.canReviewPayments ? ["reservations", "vouchers", "contacts"] : ["reservations", "contacts"];
+  const categories: Queue[] = data?.canReviewPayments ? ["reservations", "vouchers", "expired-vouchers", "contacts"] : ["reservations", "contacts"];
 
   return (
     <div className="space-y-5">
       <PageHeader
         title="Bandeja de Admisión"
-        description="Atiende las reservas que vencen dentro de 24 horas, los comprobantes pendientes y los seguimientos comerciales."
+        description="Atiende reservas próximas a vencer, comprobantes pendientes y seguimientos comerciales."
         actions={<Button variant="outline" size="sm" onClick={reload} disabled={loading}><RefreshCw className="size-4" aria-hidden="true" /> Actualizar</Button>}
       />
-      <div aria-label="Seleccionar pendientes" role="group" className="grid gap-2 sm:grid-cols-3">
+      <div aria-label="Seleccionar pendientes" role="group" className="grid gap-2 sm:grid-cols-2 xl:grid-cols-4">
         {categories.map((key) => (
           <Button key={key} type="button" variant={queue === key ? "default" : "outline"} aria-pressed={queue === key}
             className="h-auto min-h-11 justify-between whitespace-normal text-left"
@@ -80,7 +81,7 @@ export default function AdmissionsPage() {
             {current.data.map(task => {
               const prospectLink = task.prospectId && `/dashboard/prospects?prospect=${encodeURIComponent(task.prospectId)}`;
               const action = task.paymentId
-                ? { label: "Revisar comprobante", href: `/dashboard/payments?view=pending&search=${encodeURIComponent(task.paymentId)}` }
+                ? { label: "Revisar comprobante", href: `/dashboard/payments?view=${queue === "expired-vouchers" ? queue : "pending"}&search=${encodeURIComponent(task.paymentId)}` }
                 : prospectLink ? { label: queue === "contacts" ? "Abrir para contactar" : "Revisar reserva", href: prospectLink }
                 : { label: "Abrir matrícula", href: `/dashboard/rrhh/enrollments?enrollment=${encodeURIComponent(task.enrollmentId ?? "")}` };
               return (
@@ -93,6 +94,7 @@ export default function AdmissionsPage() {
                       {task.source && ` · ${getSocialSourceLabel(task.source) ?? (task.source.startsWith("CHECKOUT_") ? "Compra web" : task.source === "MANUAL" ? "Registro manual" : "Sitio web")}`}
                     </p>
                     {queue === "reservations" && task.expiresAt && <p className="text-sm font-medium text-[var(--warning-foreground)]">Vence el {date.format(new Date(task.expiresAt))}</p>}
+                    {queue === "expired-vouchers" && task.expiresAt && <p className="text-sm font-medium text-[var(--warning-foreground)]">Reserva vencida el {date.format(new Date(task.expiresAt))}</p>}
                     {task.amount != null && <p className="text-sm font-medium">S/ {formatMoney(task.amount)}</p>}
                     {queue === "contacts" && task.at && <p className="text-sm text-muted-foreground">{task.followUp ? "Seguimiento vencido" : "Solicitud recibida"} · {date.format(new Date(task.at))}</p>}
                   </div>

@@ -71,7 +71,9 @@ describe('TwoFactorService', () => {
     expect(result.otpauthUrl).toContain(
       'otpauth://totp/VALECODE%3Auser%40example.com',
     );
-    expect(new URL(result.otpauthUrl).searchParams.get('issuer')).toBe('VALECODE');
+    expect(new URL(result.otpauthUrl).searchParams.get('issuer')).toBe(
+      'VALECODE',
+    );
     expect(result.qrCodeDataUrl).toContain('data:image/png');
     const setupUpdate = prisma.user.updateMany.mock.calls[0]?.[0] as {
       where: { id: string };

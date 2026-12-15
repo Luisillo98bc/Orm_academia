@@ -5,6 +5,8 @@ import {
 } from '@nestjs/common';
 import { EnrollmentStatus, Prisma, ProspectStatus } from '@prisma/client';
 import { PrismaService } from '../../shared/infrastructure/prisma/prisma.service';
+import { expiredVoucherWhere } from '../academic/domain/expired-voucher-review';
+import type { AdmissionsQueue } from './dto/admissions-queue-query.dto';
 import {
   normalizePagination,
   paginatedResult,
@@ -171,36 +173,53 @@ export class ProspectsService {
     const payment = enrollment?.payment;
     return {
       ...prospect,
-      enrollment: enrollment ? {
-        ...enrollment,
-        payment: payment ? {
-          id: payment.id,
-          method: payment.method,
-          status: payment.status,
-          amount: payment.amount,
-          installmentNumber: payment.installmentNumber,
-          totalInstallments: payment.totalInstallments,
-          hasVoucher: Boolean(payment.voucherUrl),
-          validatedAt: payment.validatedAt,
-          rejectedAt: payment.rejectedAt,
-          needsReview: Boolean(payment.culqiReviewRequiredAt && !payment.culqiReviewResolvedAt),
-        } : null,
-      } : null,
+      enrollment: enrollment
+        ? {
+            ...enrollment,
+            payment: payment
+              ? {
+                  id: payment.id,
+                  method: payment.method,
+                  status: payment.status,
+                  amount: payment.amount,
+                  installmentNumber: payment.installmentNumber,
+                  totalInstallments: payment.totalInstallments,
+                  hasVoucher: Boolean(payment.voucherUrl),
+                  validatedAt: payment.validatedAt,
+                  rejectedAt: payment.rejectedAt,
+                  needsReview: Boolean(
+                    payment.culqiReviewRequiredAt &&
+                    !payment.culqiReviewResolvedAt,
+                  ),
+                }
+              : null,
+          }
+        : null,
     };
   }
 
-  async admissionsQueue(kind: 'vouchers' | 'reservations' | 'contacts', query: { page?: number; limit?: number }, viewPayments: boolean) {
+  async admissionsQueue(
+    kind: AdmissionsQueue,
+    query: { page?: number; limit?: number },
+    viewPayments: boolean,
+  ) {
     const { page, limit, skip } = normalizePagination(query.page, query.limit);
     const now = new Date();
     const contacts: Prisma.ProspectWhereInput = {
       status: { in: openProspectStatuses },
-      OR: [{ status: 'NEW', lastContactAt: null }, { nextFollowUpAt: { lte: now } }],
+      OR: [
+        { status: 'NEW', lastContactAt: null },
+        { nextFollowUpAt: { lte: now } },
+      ],
       AND: { enrollment: { is: null } },
     };
     const reservations: Prisma.EnrollmentWhereInput = {
       status: 'PENDING_PAYMENT',
       deletedAt: null,
-      reservationExpiresAt: { gt: now, lte: new Date(now.getTime() + 86_400_000) },
+      reservationExpiresAt: {
+        gt: now,
+        lte: new Date(now.getTime() + 86_400_000),
+      },
       payment: { status: 'PENDING', voucherUrl: null },
     };
     const vouchers: Prisma.PaymentWhereInput = {
@@ -216,36 +235,91 @@ export class ProspectsService {
         ],
       },
     };
-    const [contactCount, reservationCount, voucherCount] = await Promise.all([
-      this.prisma.prospect.count({ where: contacts }),
-      this.prisma.enrollment.count({ where: reservations }),
-      viewPayments ? this.prisma.payment.count({ where: vouchers }) : Promise.resolve(0),
-    ]);
-    const counts = { contacts: contactCount, reservations: reservationCount, vouchers: voucherCount };
+    const expiredVouchers = expiredVoucherWhere(now);
+    const [contactCount, reservationCount, voucherCount, expiredVoucherCount] =
+      await Promise.all([
+        this.prisma.prospect.count({ where: contacts }),
+        this.prisma.enrollment.count({ where: reservations }),
+        viewPayments
+          ? this.prisma.payment.count({ where: vouchers })
+          : Promise.resolve(0),
+        viewPayments
+          ? this.prisma.payment.count({ where: expiredVouchers })
+          : Promise.resolve(0),
+      ]);
+    const counts = {
+      contacts: contactCount,
+      reservations: reservationCount,
+      vouchers: voucherCount,
+      'expired-vouchers': expiredVoucherCount,
+    };
     if (kind === 'contacts') {
       const rows = await this.prisma.prospect.findMany({
         where: contacts,
-        select: { id: true, name: true, source: true, status: true, nextFollowUpAt: true, createdAt: true, assignedTo: admissionsAdvisor, cohort: admissionsCohort },
-        orderBy: [{ nextFollowUpAt: { sort: 'asc', nulls: 'last' } }, { createdAt: 'asc' }, { id: 'asc' }],
-        skip, take: limit,
+        select: {
+          id: true,
+          name: true,
+          source: true,
+          status: true,
+          nextFollowUpAt: true,
+          createdAt: true,
+          assignedTo: admissionsAdvisor,
+          cohort: admissionsCohort,
+        },
+        orderBy: [
+          { nextFollowUpAt: { sort: 'asc', nulls: 'last' } },
+          { createdAt: 'asc' },
+          { id: 'asc' },
+        ],
+        skip,
+        take: limit,
       });
-      const data = rows.map(({ id, name, cohort, assignedTo, source, nextFollowUpAt, createdAt }) => ({
-        id, name, cohort, assignedTo, source, at: nextFollowUpAt ?? createdAt,
-        followUp: Boolean(nextFollowUpAt && nextFollowUpAt <= now),
-        prospectId: id,
-      }));
-      return { ...paginatedResult(data, page, limit, contactCount), kind, counts, canReviewPayments: viewPayments };
+      const data = rows.map(
+        ({
+          id,
+          name,
+          cohort,
+          assignedTo,
+          source,
+          nextFollowUpAt,
+          createdAt,
+        }) => ({
+          id,
+          name,
+          cohort,
+          assignedTo,
+          source,
+          at: nextFollowUpAt ?? createdAt,
+          followUp: Boolean(nextFollowUpAt && nextFollowUpAt <= now),
+          prospectId: id,
+        }),
+      );
+      return {
+        ...paginatedResult(data, page, limit, contactCount),
+        kind,
+        counts,
+        canReviewPayments: viewPayments,
+      };
     }
     const selectEnrollment = {
       id: true,
       reservationExpiresAt: true,
       user: { select: { firstName: true, lastName: true } },
       cohort: admissionsCohort,
-      prospect: { select: { id: true, source: true, assignedTo: admissionsAdvisor } },
+      prospect: {
+        select: { id: true, source: true, assignedTo: admissionsAdvisor },
+      },
     } satisfies Prisma.EnrollmentSelect;
-    const describeEnrollment = (enrollment: Prisma.EnrollmentGetPayload<{ select: typeof selectEnrollment }>) => ({
+    const describeEnrollment = (
+      enrollment: Prisma.EnrollmentGetPayload<{
+        select: typeof selectEnrollment;
+      }>,
+    ) => ({
       id: enrollment.id,
-      name: [enrollment.user.firstName, enrollment.user.lastName].filter(Boolean).join(' ') || 'Estudiante',
+      name:
+        [enrollment.user.firstName, enrollment.user.lastName]
+          .filter(Boolean)
+          .join(' ') || 'Estudiante',
       cohort: enrollment.cohort,
       prospectId: enrollment.prospect?.id,
       assignedTo: enrollment.prospect?.assignedTo,
@@ -258,22 +332,45 @@ export class ProspectsService {
         where: reservations,
         select: selectEnrollment,
         orderBy: [{ reservationExpiresAt: 'asc' }, { id: 'asc' }],
-        skip, take: limit,
+        skip,
+        take: limit,
       });
       const data = rows.map(describeEnrollment);
-      return { ...paginatedResult(data, page, limit, reservationCount), kind, counts, canReviewPayments: viewPayments };
+      return {
+        ...paginatedResult(data, page, limit, reservationCount),
+        kind,
+        counts,
+        canReviewPayments: viewPayments,
+      };
     }
-    const rows = viewPayments ? await this.prisma.payment.findMany({
-      where: vouchers,
-      select: { id: true, amount: true, method: true, updatedAt: true, enrollment: { select: selectEnrollment } },
-      orderBy: [{ updatedAt: 'asc' }, { id: 'asc' }],
-      skip, take: limit,
-    }) : [];
+    const rows = viewPayments
+      ? await this.prisma.payment.findMany({
+          where: kind === 'expired-vouchers' ? expiredVouchers : vouchers,
+          select: {
+            id: true,
+            amount: true,
+            method: true,
+            updatedAt: true,
+            enrollment: { select: selectEnrollment },
+          },
+          orderBy: [{ updatedAt: 'asc' }, { id: 'asc' }],
+          skip,
+          take: limit,
+        })
+      : [];
     const data = rows.map(({ id, amount, updatedAt, enrollment }) => ({
       ...describeEnrollment(enrollment),
-      id, paymentId: id, amount, at: updatedAt,
+      id,
+      paymentId: id,
+      amount,
+      at: updatedAt,
     }));
-    return { ...paginatedResult(data, page, limit, voucherCount), kind, counts, canReviewPayments: viewPayments };
+    return {
+      ...paginatedResult(data, page, limit, counts[kind]),
+      kind,
+      counts,
+      canReviewPayments: viewPayments,
+    };
   }
 
   private parseFollowUpDate(value: Date | string | null | undefined) {

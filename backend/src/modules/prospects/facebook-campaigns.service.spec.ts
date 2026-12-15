@@ -3,6 +3,7 @@ import type { PrismaService } from '../../shared/infrastructure/prisma/prisma.se
 import { FacebookCampaignsService } from './facebook-campaigns.service';
 
 const cohortId = '954b3429-7e2a-49d2-9edb-b862ca872573';
+const anyDate = expect.any(Date) as jest.AsymmetricMatcher;
 
 describe('FacebookCampaignsService', () => {
   const cohort = {
@@ -18,7 +19,10 @@ describe('FacebookCampaignsService', () => {
   const findFirst = jest.fn();
   const createMany = jest.fn();
   const update = jest.fn();
-  const remove = jest.fn();
+  const remove = jest.fn<
+    Promise<{ count: number }>,
+    [{ where: { facebookPostId: string | null; createdAt: { lte: Date } } }]
+  >();
   const config = new Map<string, string>();
   const service = new FacebookCampaignsService(
     {
@@ -80,7 +84,7 @@ describe('FacebookCampaignsService', () => {
     );
     expect(body.get('message')).toContain('#solicitar-informacion');
     expect(update).toHaveBeenCalledWith({
-      where: { cohortId, facebookPostId: null, createdAt: expect.any(Date) },
+      where: { cohortId, facebookPostId: null, createdAt: anyDate },
       data: { facebookPostId: '123_456' },
     });
   });
@@ -104,7 +108,7 @@ describe('FacebookCampaignsService', () => {
       service.publish(cohortId, 'Texto revisado'),
     ).rejects.toMatchObject({ status: 502 });
     expect(remove).toHaveBeenCalledWith({
-      where: { cohortId, facebookPostId: null, createdAt: expect.any(Date) },
+      where: { cohortId, facebookPostId: null, createdAt: anyDate },
     });
   });
 
@@ -131,7 +135,7 @@ describe('FacebookCampaignsService', () => {
       where: {
         cohortId,
         facebookPostId: null,
-        createdAt: { lte: expect.any(Date) },
+        createdAt: { lte: anyDate },
       },
       data: { facebookPostId: '123_456' },
     });
