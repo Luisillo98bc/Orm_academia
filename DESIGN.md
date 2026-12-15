@@ -1,12 +1,13 @@
 ---
 name: VALECODE
-description: Sistema visual institucional "Claustro Zafiro y Papiro" para VALECODE (ERP + LMS educativo) en OKLCH y HEX con cumplimiento WCAG AA.
+description: Sistema visual institucional "Claustro Zafiro y Papiro" para VALECODE (ERP + LMS educativo) en OKLCH y HEX.
 colors:
   primary: "#064883"
   primary-dark: "#63AAEC"
   cta-copper: "#9A490F"
   cta-copper-dark: "#EB9251"
   hero-sapphire: "#081F3C"
+  hero-sapphire-dark: "#071629"
   hero-accent-gold: "#E5A243"
   canvas-limestone: "#F9F6F1"
   surface-ivory: "#FFFEFC"
@@ -22,7 +23,7 @@ colors:
   success-bg: "#E0F3E4"
   success-fg: "#16522C"
   warning-bg: "#FCEED6"
-  warning-fg: "#7B4C0D"
+  warning-fg: "#7A4C0D"
   error-bg: "#FFE7E6"
   error-fg: "#9C252A"
   info-bg: "#E1F0FE"
@@ -73,7 +74,7 @@ components:
 
 # Design System: VALECODE
 
-> Dirección aprobada: **Dirección 1 — Claustro Zafiro y Papiro**. Todos los tokens principales y semánticos se definen en `oklch(...)` dentro de `frontend/src/app/globals.css` y cumplen contraste WCAG AA (`>= 4.5:1` texto, `>= 3:1` bordes interactivos).
+> Dirección aprobada **Claustro Zafiro y Papiro**. Los colores del tema se definen en [globals.css](frontend/src/app/globals.css) con valores HEX y OKLCH.
 
 ## Overview
 
@@ -83,20 +84,33 @@ VALECODE adopta una identidad universitaria contemporánea de alta legibilidad: 
 
 **Key Characteristics:**
 - Jerarquía institucional serena: zafiro académico para navegación y acción primaria; cobre cálido exclusivo para matrícula (`--enrollment`) y énfasis puntual.
-- Neutros con tinte coherente: caliza cálida en claro (`hue 85`) y pizarra nocturna (`hue 252`) en oscuro; cero grises fríos `slate` sin relación con la paleta.
+- Caliza cálida en modo claro y pizarra nocturna en modo oscuro.
 - Estados semánticos unificados (`--success`, `--warning`, `--error-surface`, `--info`) acompañados siempre de texto e ícono para accesibilidad ante daltonismo.
 
-## Colors
+## Paleta vigente
 
-Tokens definidos en espacio perceptualmente uniforme **OKLCH** en `:root` (claro) y `.dark` (oscuro) dentro de `frontend/src/app/globals.css`.
+La página pública y el campus comparten los colores definidos en `:root` para el modo claro y en `.dark` para el oscuro. La tabla usa equivalentes HEX para facilitar la comparación. El cobre de matrícula se expresa en OKLCH en el CSS.
+
+| Uso | Variable CSS | Claro | Oscuro |
+| --- | --- | --- | --- |
+| Fondo de página | `--background` | `#F9F6F1` | `#0E141C` |
+| Fondo de tarjetas | `--card` | `#FFFEFC` | `#1B2633` |
+| Texto principal | `--foreground` | `#131B25` | `#EDF2F8` |
+| Botones principales y enlaces | `--primary` | `#064883` | `#63AAEC` |
+| Fondo de portada | `--hero-ink` | `#081F3C` | `#071629` |
+| Botones de matrícula | `--enrollment` | `#9A490F` | `#EB9251` |
+| Acento dorado de portada | `--hero-accent` | `#E5A243` | `#E5A243` |
+| Selección y resaltado | `--accent` | `#DFEAF5` | `#253B55` |
+
+Para cambiar el tema se modifican las variables de ambos modos en el CSS. El campo **Color principal** de **Configuración institucional → Institución** controla la vista previa de identidad. El color de los certificados se configura en la pestaña **Certificados**.
 
 ### Primary
-- **Zafiro Institucional (`primary`)**: `oklch(40% 0.115 252)` en claro y `oklch(72% 0.12 248)` en oscuro con texto oscuro `oklch(18% 0.042 255)` (`9.14:1` claro / `7.59:1` oscuro). Usado en navegación activa, botones principales, enlaces y progreso académico.
+- **Zafiro institucional** para navegación activa, botones principales, enlaces y progreso académico. El texto de los botones usa `--primary-foreground`, con `#FEFDFC` en modo claro y `#081F3C` en oscuro.
 
 ### Secondary
-- **Cobre Editorial (`enrollment`)**: `oklch(50% 0.125 50)` en claro con texto claro (`6.20:1`) y `oklch(74% 0.135 55)` en oscuro con texto oscuro (`7.75:1`). Reservado exclusivamente para botones de matrícula y puntos de conversión.
-- **Acento de interacción (`accent`)**: azul suave para selección y hover. Combinar con `accent-foreground` en navegación, pestañas y controles.
-- **Zafiro Nocturno (`hero-ink`)**: `oklch(24% 0.062 255)` en claro y `oklch(16% 0.03 255)` en oscuro para el hero público y sidebar del campus.
+- **Cobre editorial** para matrícula. El CSS usa `oklch(50% 0.125 50)` en claro y `oklch(74% 0.135 55)` en oscuro. El texto usa `--enrollment-foreground`.
+- **Acento de interacción** para selección y resaltado. Se combina con `--accent-foreground` en navegación, pestañas y controles.
+- **Zafiro nocturno** para la portada pública y la navegación del campus.
 
 ### Semantic
 - **Success (`--success` / `--success-foreground`)**: `ACTIVE`, `ENROLLED`, pagos aprobados (`COMPLETED`), asistencia `PRESENT`, notas aprobatorias (`7.95:1` claro / `8.57:1` oscuro).
