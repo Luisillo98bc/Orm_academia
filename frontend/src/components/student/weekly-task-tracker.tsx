@@ -27,21 +27,39 @@ export function WeeklyTaskTracker({ evaluations }: WeeklyTaskTrackerProps) {
   const getTaskStatus = (evalItem: Evaluation) => {
     const deliverable = evalItem.deliverables?.[0];
     if (deliverable) {
+      if (deliverable.status === "RETURNED") {
+        return {
+          type: "RETURNED",
+          label: "Devuelto para corregir",
+          color: "bg-warning text-warning-foreground border-warning-foreground/25",
+          icon: AlertTriangle,
+          deliverable,
+        };
+      }
       if (deliverable.score !== null && deliverable.score !== undefined) {
         return {
           type: "GRADED",
           label: `Calificado: ${deliverable.score}/${evalItem.maxScore || 20}`,
-          color: "bg-emerald-500/10 text-emerald-500 border-emerald-500/30",
+          color: "bg-success text-success-foreground border-success-foreground/25",
           icon: Award,
           deliverable,
         };
       }
       return {
         type: "SUBMITTED",
-        label: "Entregado (Pendiente de Nota)",
-        color: "bg-blue-500/10 text-blue-500 border-blue-500/30",
+        label: deliverable.status === "LATE" ? "Entregado fuera de plazo (Pendiente)" : "Entregado (Pendiente de Nota)",
+        color: "bg-primary/10 text-primary border-primary/30",
         icon: CheckCircle2,
         deliverable,
+      };
+    }
+
+    if (!evalItem.dueDate) {
+      return {
+        type: "PENDING",
+        label: "Sin fecha límite",
+        color: "bg-muted/50 text-muted-foreground border-border",
+        icon: Clock,
       };
     }
 
@@ -53,14 +71,14 @@ export function WeeklyTaskTracker({ evaluations }: WeeklyTaskTrackerProps) {
       return {
         type: "OVERDUE",
         label: "Vencida",
-        color: "bg-rose-500/10 text-rose-500 border-rose-500/30",
+        color: "bg-[var(--error-surface)] text-[var(--error-text)] border-[var(--error-text)]/25",
         icon: AlertTriangle,
       };
     } else if (diffHours <= 48) {
       return {
         type: "URGENT",
         label: `Vence pronto (${Math.ceil(diffHours)}h restantes)`,
-        color: "bg-amber-500/10 text-amber-500 border-amber-500/30",
+        color: "bg-warning text-warning-foreground border-warning-foreground/25",
         icon: Clock,
       };
     }
@@ -74,7 +92,7 @@ export function WeeklyTaskTracker({ evaluations }: WeeklyTaskTrackerProps) {
 
   const filteredEvals = evaluations.filter((ev) => {
     const status = getTaskStatus(ev);
-    if (filter === "PENDING") return status.type === "PENDING" || status.type === "URGENT" || status.type === "OVERDUE";
+    if (filter === "PENDING") return status.type === "PENDING" || status.type === "URGENT" || status.type === "OVERDUE" || status.type === "RETURNED";
     if (filter === "SUBMITTED") return status.type === "SUBMITTED" || status.type === "GRADED";
     return true;
   }).sort((a, b) => {
@@ -87,7 +105,7 @@ export function WeeklyTaskTracker({ evaluations }: WeeklyTaskTrackerProps) {
   return (
     <div className="space-y-4">
       {overdueCount > 0 && (
-        <div role="alert" className="flex items-start gap-3 rounded-xl border border-rose-500/30 bg-rose-500/10 p-4 text-rose-700 dark:text-rose-300">
+        <div role="alert" className="flex items-start gap-3 rounded-xl border border-[var(--error-text)]/25 bg-[var(--error-surface)] p-4 text-[var(--error-text)] ">
           <AlertTriangle className="mt-0.5 h-5 w-5 shrink-0" />
           <div><p className="font-semibold">Tienes {overdueCount} {overdueCount === 1 ? "tarea vencida" : "tareas vencidas"}</p><p className="mt-1 text-sm">Aparecen primero en la lista para que puedas priorizarlas.</p></div>
         </div>
@@ -113,7 +131,7 @@ export function WeeklyTaskTracker({ evaluations }: WeeklyTaskTrackerProps) {
             onClick={() => setFilter("PENDING")}
             className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition-all ${
               filter === "PENDING"
-                ? "bg-amber-500 text-white shadow-sm"
+                ? "bg-warning text-warning-foreground shadow-sm"
                 : "bg-background text-muted-foreground hover:text-foreground"
             }`}
           >
@@ -123,7 +141,7 @@ export function WeeklyTaskTracker({ evaluations }: WeeklyTaskTrackerProps) {
             onClick={() => setFilter("SUBMITTED")}
             className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition-all ${
               filter === "SUBMITTED"
-                ? "bg-emerald-600 text-white shadow-sm"
+                ? "bg-success text-success-foreground shadow-sm"
                 : "bg-background text-muted-foreground hover:text-foreground"
             }`}
           >
@@ -162,13 +180,17 @@ export function WeeklyTaskTracker({ evaluations }: WeeklyTaskTrackerProps) {
                   <div className="flex items-center gap-4 pt-1 text-xs text-muted-foreground">
                     <span className="flex items-center gap-1">
                       <Calendar className="h-3.5 w-3.5 text-primary" />
-                      Fecha Límite: {new Date(ev.dueDate).toLocaleString("es-ES")}
+                      Fecha Límite: {ev.dueDate ? new Date(ev.dueDate).toLocaleString("es-ES") : "Sin fecha límite"}
                     </span>
                     <span>Puntaje Máximo: {ev.maxScore || 20} pts</span>
                   </div>
-                  {/* Feedback si fue calificado */}
+                  {/* Feedback si fue calificado o devuelto */}
                   {status.deliverable?.feedback && (
-                    <div className="mt-2 p-2.5 rounded-lg bg-emerald-500/10 border border-emerald-500/20 text-xs text-emerald-300">
+                    <div className={`mt-2 p-2.5 rounded-lg border text-xs ${
+                      status.type === "RETURNED"
+                        ? "bg-warning border-warning-foreground/25 text-warning-foreground"
+                        : "bg-success border-success-foreground/25 text-success-foreground"
+                    }`}>
                       <strong>Comentario del Profesor:</strong> {`“${status.deliverable.feedback}”`}
                     </div>
                   )}

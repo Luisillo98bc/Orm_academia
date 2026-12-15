@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useState } from "react";
 import { fetchApi, getErrorMessage } from "@/lib/api";
+import { subscribeLiveSync } from "@/lib/live-sync";
 import { useAuth } from "@/components/auth-provider";
 import {
   Loader2,
@@ -100,7 +101,7 @@ export default function AnnouncementsPage() {
   const [landingEndsAt, setLandingEndsAt] = useState("");
   const [submitting, setSubmitting] = useState(false);
 
-  const isAdmin = user?.roles?.[0] === "ADMIN";
+  const isAdmin = Boolean(user?.roles?.includes("ADMIN"));
 
   const loadAnnouncements = useCallback(async () => {
     setLoading(true);
@@ -116,7 +117,11 @@ export default function AnnouncementsPage() {
 
   useEffect(() => {
     const timeoutId = window.setTimeout(() => void loadAnnouncements(), 0);
-    return () => window.clearTimeout(timeoutId);
+    const unsubscribe = subscribeLiveSync(() => void loadAnnouncements());
+    return () => {
+      window.clearTimeout(timeoutId);
+      unsubscribe();
+    };
   }, [loadAnnouncements]);
 
   const resetForm = () => {
@@ -253,7 +258,7 @@ export default function AnnouncementsPage() {
       case "success":
         return <CheckCircle className="h-5 w-5 text-green-500" />;
       default:
-        return <Info className="h-5 w-5 text-blue-500" />;
+        return <Info className="h-5 w-5 text-primary" />;
     }
   };
 
@@ -264,7 +269,7 @@ export default function AnnouncementsPage() {
       case "success":
         return "border-green-500/20 bg-green-500/5";
       default:
-        return "border-blue-500/20 bg-blue-500/5";
+        return "border-primary/20 bg-primary/5";
     }
   };
 
@@ -353,9 +358,9 @@ export default function AnnouncementsPage() {
                   onChange={(e) => setType(e.target.value)}
                   className="w-full h-10 rounded-xl border border-input bg-background px-3 text-sm focus:ring-2 focus:ring-primary/40 outline-none"
                 >
-                  <option value="info">ℹ️ Informativo</option>
-                  <option value="warning">⚠️ Advertencia</option>
-                  <option value="success">✅ Éxito / Promoción</option>
+                  <option value="info">Informativo</option>
+                  <option value="warning">Advertencia</option>
+                  <option value="success">Éxito / Promoción</option>
                 </select>
               </div>
               <div className="flex-1">

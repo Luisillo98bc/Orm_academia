@@ -36,7 +36,9 @@ describe('HealthService', () => {
         (key: string) =>
           ({
             NODE_ENV: 'test',
-            SMTP_HOST: 'smtp.example.com',
+            MAIL_HOST: 'smtp.example.com',
+            MAIL_USER: 'test@example.com',
+            MAIL_PASS: 'test-only',
             WHATSAPP_API_URL: '',
             STORAGE_PROVIDER: 'local',
           })[key],
@@ -69,7 +71,12 @@ describe('HealthService', () => {
       status: 'ok',
       database: 'up',
       environment: 'test',
-      integrations: { smtp: true, whatsapp: false, storage: 'local' },
+      integrations: {
+        smtp: true,
+        whatsapp: false,
+        admissionsWhatsApp: false,
+        storage: 'local',
+      },
     });
     prisma.$queryRaw.mockRejectedValue(new Error('database down'));
     await expect(service.details()).resolves.toMatchObject({

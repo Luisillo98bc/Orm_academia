@@ -31,6 +31,37 @@ describe('PaymentsService webhook verification', () => {
       }),
     );
   });
+
+  it('filtra las mensualidades pendientes antes de paginar y contar', async () => {
+    const totalInstallments = {};
+    const payment = {
+      fields: { totalInstallments },
+      findMany: jest.fn().mockResolvedValue([{ id: 'recent-payment' }]),
+      count: jest.fn().mockResolvedValue(21),
+    };
+    const service = new PaymentsService(
+      { payment } as never,
+      {} as never,
+      {} as never,
+      {} as never,
+    );
+    const where = {
+      status: 'COMPLETED',
+      totalInstallments: { gt: 1 },
+      paidInstallments: { lt: totalInstallments },
+      installmentNumber: { lt: totalInstallments },
+      method: 'PLIN',
+    };
+    const result = await service.getAllPendingPayments(2, 20, false, {
+      due: true,
+      method: 'PLIN',
+    });
+    expect(payment.findMany).toHaveBeenCalledWith(
+      expect.objectContaining({ where, skip: 20, take: 20 }),
+    );
+    expect(payment.count).toHaveBeenCalledWith({ where });
+    expect(result.pagination).toMatchObject({ page: 2, total: 21 });
+  });
   const originalKey = process.env.CULQI_SECRET_KEY;
   const originalPaymentsMode = process.env.PAYMENTS_MODE;
 
@@ -507,7 +538,7 @@ describe('PaymentsService webhook verification', () => {
     };
     const tx = {
       payment: { update: jest.fn() },
-      enrollment: { update: jest.fn() },
+      enrollment: { updateMany: jest.fn() },
     };
     const prisma = {
       payment: { findUnique: jest.fn().mockResolvedValue(payment) },
@@ -541,7 +572,7 @@ describe('PaymentsService webhook verification', () => {
       ),
     ).resolves.toMatchObject({ chargeId: 'charge-1', status: 'COMPLETED' });
     expect(tx.payment.update).toHaveBeenCalled();
-    expect(tx.enrollment.update).toHaveBeenCalled();
+    expect(tx.enrollment.updateMany).toHaveBeenCalled();
     jest.spyOn(axios, 'post').mockRejectedValueOnce(new Error('culqi down'));
     await expect(
       service.processChargeWithToken(
@@ -590,6 +621,7 @@ describe('PaymentsService webhook verification', () => {
       },
       enrollment: {
         update: jest.fn(),
+        updateMany: jest.fn(),
         findUnique: jest.fn().mockResolvedValue({
           cohort: { name: 'Cohort', course: { name: 'Course' } },
         }),
@@ -727,11 +759,12 @@ describe('PaymentsService webhook verification', () => {
           enrollmentId: 'enrollment-1',
           status: 'PENDING',
           amount: '25.00',
+          enrollment: { userId: 'user-1' },
         }),
         update: jest.fn(),
       },
       enrollment: {
-        update: jest.fn(),
+        updateMany: jest.fn(),
         findUnique: jest.fn().mockResolvedValue({
           cohort: { name: 'Cohort', course: { name: 'Course' } },
         }),
@@ -747,22 +780,22 @@ describe('PaymentsService webhook verification', () => {
         callback(tx),
       ),
     };
-    const mail = {
-      sendPaymentApproved: jest.fn().mockResolvedValue(true),
-      sendEnrollmentConfirmation: jest.fn().mockResolvedValue(true),
+    const notifications = {
+      stagePaymentConfirmation: jest.fn().mockResolvedValue(undefined),
     };
     const analytics = { markPayment: jest.fn().mockResolvedValue(undefined) };
     const service = new PaymentsService(
       prisma as never,
       {} as never,
-      mail as never,
+      {} as never,
       analytics as never,
+      notifications as never,
     );
     await expect(
       service.handleCulqiWebhook({ id: 'evt_test_123' }),
     ).resolves.toEqual({ received: true });
     expect(tx.payment.update).toHaveBeenCalled();
-    expect(mail.sendPaymentApproved).toHaveBeenCalled();
+    expect(notifications.stagePaymentConfirmation).toHaveBeenCalledTimes(1);
     expect(analytics.markPayment).toHaveBeenCalledWith(
       'payment-1',
       'PAYMENT_COMPLETED',
@@ -1008,9 +1041,6 @@ describe('PaymentsService webhook verification', () => {
     });
     expect(Array.isArray(next.installmentHistory)).toBe(true);
     expect(next.installmentHistory).toHaveLength(1);
-    expect(tx.enrollment.update).toHaveBeenCalledWith({
-      where: { id: 'enrollment-monthly-1' },
-      data: { status: 'ACTIVE', reservationExpiresAt: null },
-    });
+    expect(tx.enrollment.update).not.toHaveBeenCalled();
   });
 });

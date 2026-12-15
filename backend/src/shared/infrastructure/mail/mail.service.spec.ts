@@ -51,7 +51,7 @@ describe('MailService', () => {
     );
     await expect(
       missing.sendTransactionalEmail('user@example.com', 'Subject', 'Hello'),
-    ).resolves.toBe(false);
+    ).resolves.toMatchObject({ status: 'SKIPPED' });
     expect(mockCreateTransport).not.toHaveBeenCalled();
   });
 
@@ -68,9 +68,9 @@ describe('MailService', () => {
         'user@example.com',
         '<Subject>',
         '<script>alert(1)</script>\nHello & bye',
-        'https://academy.example/action',
+        '/dashboard/prospects?prospect=abc&search=Ana',
       ),
-    ).resolves.toBe(true);
+    ).resolves.toEqual({ status: 'SENT', errorMessage: null });
     await service.sendWelcomeEmail('user@example.com', 'Ada');
     await service.sendEnrollmentConfirmation(
       'user@example.com',
@@ -106,6 +106,9 @@ describe('MailService', () => {
     );
 
     expect(transport.sendMail).toHaveBeenCalledTimes(9);
+    expect(transport.sendMail.mock.calls[0][0].html).toContain(
+      'href="https://academy.example/dashboard/prospects?prospect=abc&amp;search=Ana"',
+    );
     expect(transport.sendMail.mock.calls[0][0]).toEqual(
       expect.objectContaining({
         to: 'user@example.com',
@@ -129,8 +132,8 @@ describe('MailService', () => {
     );
 
     await expect(
-      service.sendPaymentApproved('user@example.com', 'Ada', 10),
-    ).resolves.toBe(false);
+      service.sendTransactionalEmail('user@example.com', 'Ada', 'Mensaje'),
+    ).resolves.toMatchObject({ status: 'FAILED' });
     expect(transport.sendMail).toHaveBeenCalledTimes(2);
     await expect(service.verifyConnection()).resolves.toBe(false);
     await service.onModuleDestroy();

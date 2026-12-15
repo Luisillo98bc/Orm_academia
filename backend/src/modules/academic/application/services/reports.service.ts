@@ -13,6 +13,25 @@ import {
   paginatedResult,
 } from '../../../../shared/pagination/pagination';
 
+const CSV_BATCH_SIZE = 250;
+type CsvPage = { take: number; cursor?: { id: string }; skip?: number };
+
+async function* csvBatches<Row extends { id: string }>(
+  fetchPage: (page: CsvPage) => Promise<Row[]>,
+) {
+  let id: string | undefined;
+  while (true) {
+    const rows = await fetchPage({
+      take: CSV_BATCH_SIZE,
+      ...(id ? { cursor: { id }, skip: 1 } : {}),
+    });
+    if (!rows.length) return;
+    yield rows;
+    if (rows.length < CSV_BATCH_SIZE) return;
+    id = rows[rows.length - 1].id;
+  }
+}
+
 @Injectable()
 export class ReportsService {
   constructor(private prisma: PrismaService) {}
@@ -313,24 +332,25 @@ export class ReportsService {
 
   async getFinancialProfitability(startDate?: string, endDate?: string) {
     const range = this.dateRange(startDate, endDate);
-    const [payments, costs, activeEnrollments] = await Promise.all([
+    const [payments, costs, projection] = await Promise.all([
       this.prisma.$queryRaw<
         {
           amount: Prisma.Decimal;
           courseId: string;
           course: string;
-          enrollmentId: string;
+          enrollments: number;
         }[]
       >(Prisma.sql`
         SELECT SUM(r.amount) AS amount, c.course_id AS "courseId", course.name AS course,
-               p.enrollment_id AS "enrollmentId"
+               COUNT(DISTINCT p.enrollment_id)::integer AS enrollments
         FROM payment_receipts r JOIN payments p ON p.id = r.payment_id
         JOIN enrollments e ON e.id = p.enrollment_id JOIN cohorts c ON c.id = e.cohort_id
         JOIN courses course ON course.id = c.course_id
         ${receiptDateFilter(range)}
-        GROUP BY c.course_id, course.name, p.enrollment_id
+        GROUP BY c.course_id, course.name
+        ORDER BY course.name, c.course_id
       `),
-      this.prisma.operatingCost.findMany({
+      this.prisma.operatingCost.aggregate({
         where: range
           ? {
               periodStart: { lte: range.lte || new Date() },
@@ -340,52 +360,35 @@ export class ReportsService {
               ],
             }
           : undefined,
-        select: { amount: true, label: true, courseId: true, cohortId: true },
+        _sum: { amount: true },
+        _count: true,
       }),
-      this.prisma.enrollment.findMany({
-        where: { status: 'ACTIVE', deletedAt: null },
-        select: { cohort: { select: { price: true } } },
-      }),
+      this.prisma.$queryRaw<{ amount: Prisma.Decimal | null }[]>`
+        SELECT SUM(c.price) AS amount FROM enrollments e
+        JOIN cohorts c ON c.id = e.cohort_id
+        WHERE e.status = 'ACTIVE' AND e.deleted_at IS NULL
+      `,
     ]);
     const revenue = payments.reduce(
-      (sum, payment) => sum + Number(payment.amount),
-      0,
+      (sum, payment) => sum.plus(payment.amount),
+      new Prisma.Decimal(0),
     );
-    const totalCosts = costs.reduce(
-      (sum, cost) => sum + Number(cost.amount),
-      0,
-    );
-    const projection = activeEnrollments.reduce(
-      (sum, enrollment) => sum + Number(enrollment.cohort.price),
-      0,
-    );
-    const byCourse = new Map<
-      string,
-      { courseId: string; course: string; revenue: number; enrollments: number }
-    >();
-    payments.forEach((payment) => {
-      const row = byCourse.get(payment.courseId) || {
-        courseId: payment.courseId,
-        course: payment.course,
-        revenue: 0,
-        enrollments: 0,
-      };
-      row.revenue += Number(payment.amount);
-      row.enrollments += 1;
-      byCourse.set(payment.courseId, row);
-    });
+    const totalCosts = costs._sum.amount ?? new Prisma.Decimal(0);
+    const profit = revenue.minus(totalCosts);
     return {
       revenue: revenue.toFixed(2),
       costs: totalCosts.toFixed(2),
-      profit: (revenue - totalCosts).toFixed(2),
-      margin: revenue
-        ? Math.round(((revenue - totalCosts) / revenue) * 10000) / 100
-        : 0,
-      projectedRevenue: projection.toFixed(2),
-      costsCount: costs.length,
-      byCourse: Array.from(byCourse.values()).map((row) => ({
-        ...row,
-        revenue: row.revenue.toFixed(2),
+      profit: profit.toFixed(2),
+      margin: revenue.isZero()
+        ? 0
+        : Math.round(profit.div(revenue).times(10000).toNumber()) / 100,
+      projectedRevenue: projection[0]?.amount?.toFixed(2) ?? '0.00',
+      costsCount: costs._count,
+      byCourse: payments.map(({ courseId, course, amount, enrollments }) => ({
+        courseId,
+        course,
+        revenue: amount.toFixed(2),
+        enrollments,
       })),
     };
   }
@@ -432,26 +435,41 @@ export class ReportsService {
   }
 
   /** CSV financiero para conciliación de pagos en efectivo. */
-  async exportPaymentsCsv(
+  async *exportPaymentsCsv(
     startDate?: string,
     endDate?: string,
-  ): Promise<string> {
-    const payments = await this.prisma.$queryRaw<
-      {
-        createdAt: Date;
-        method: string;
-        amount: Prisma.Decimal;
-        status: string;
-        validatedAt: Date | null;
-        rejectedAt: Date | null;
-        installmentNumber: number;
-        enrollment: {
-          user: { firstName: string; lastName: string; email: string };
-          cohort: { name: string; course: { name: string } };
-        };
-      }[]
-    >(Prisma.sql`
-      SELECT r.paid_at AS "createdAt", r.amount, r.method, r.status,
+  ): AsyncGenerator<string> {
+    yield withCsvBom(
+      'Fecha,Estudiante,Email,Curso,Cohorte,Método,Monto,Estado,Validado,Rechazado,Cuota',
+    );
+    const range = this.dateRange(startDate, endDate);
+    let cursor:
+      | {
+          createdAt: Date;
+          paymentId: string;
+          installmentNumber: number;
+          pending: boolean;
+        }
+      | undefined;
+    while (true) {
+      const payments = await this.prisma.$queryRaw<
+        {
+          paymentId: string;
+          pending: boolean;
+          createdAt: Date;
+          method: string;
+          amount: Prisma.Decimal;
+          status: string;
+          validatedAt: Date | null;
+          rejectedAt: Date | null;
+          installmentNumber: number;
+          enrollment: {
+            user: { firstName: string; lastName: string; email: string };
+            cohort: { name: string; course: { name: string } };
+          };
+        }[]
+      >(Prisma.sql`
+      SELECT r.payment_id AS "paymentId", r.pending, r.paid_at AS "createdAt", r.amount, r.method, r.status,
              r.validated_at AS "validatedAt", r.rejected_at AS "rejectedAt",
              r.installment_number AS "installmentNumber",
              json_build_object('user', json_build_object('firstName', u.first_name,
@@ -459,43 +477,53 @@ export class ReportsService {
                json_build_object('name', c.name, 'course', json_build_object('name', course.name))) AS enrollment
       FROM (
         SELECT payment_id, installment_number, amount, method, paid_at,
-               'COMPLETED' AS status, paid_at AS validated_at, NULL::timestamp AS rejected_at
+               'COMPLETED' AS status, paid_at AS validated_at, NULL::timestamp AS rejected_at, FALSE AS pending
         FROM payment_receipts
         UNION ALL
         SELECT id, installment_number, amount, method::text, created_at,
-               status::text, validated_at, rejected_at FROM payments WHERE status <> 'COMPLETED'
+               status::text, validated_at, rejected_at, TRUE FROM payments WHERE status <> 'COMPLETED'
       ) r JOIN payments p ON p.id = r.payment_id JOIN enrollments e ON e.id = p.enrollment_id
       JOIN users u ON u.id = e.user_id JOIN cohorts c ON c.id = e.cohort_id
       JOIN courses course ON course.id = c.course_id
-      ${receiptDateFilter(this.dateRange(startDate, endDate))}
-      ORDER BY r.paid_at DESC, r.payment_id, r.installment_number
+      ${receiptDateFilter(range)}
+      ${
+        cursor
+          ? Prisma.sql`AND (
+        r.paid_at < ${cursor.createdAt}
+        OR (r.paid_at = ${cursor.createdAt} AND (r.payment_id, r.installment_number, r.pending)
+          > (${cursor.paymentId}::uuid, ${cursor.installmentNumber}, ${cursor.pending}))
+      )`
+          : Prisma.empty
+      }
+      ORDER BY r.paid_at DESC, r.payment_id, r.installment_number, r.pending
+      LIMIT ${CSV_BATCH_SIZE}
     `);
 
-    const header =
-      'Fecha,Estudiante,Email,Curso,Cohorte,Método,Monto,Estado,Validado,Rechazado,Cuota';
-    const rows = payments.map((payment) =>
-      [
-        new Date(payment.createdAt).toISOString().split('T')[0],
-        escapeCsvText(
-          `${payment.enrollment.user.firstName} ${payment.enrollment.user.lastName}`,
-        ),
-        escapeCsvText(payment.enrollment.user.email),
-        escapeCsvText(payment.enrollment.cohort.course.name),
-        escapeCsvText(payment.enrollment.cohort.name),
-        payment.method,
-        payment.amount.toFixed(2),
-        payment.status,
-        payment.validatedAt
-          ? new Date(payment.validatedAt).toISOString().split('T')[0]
-          : '',
-        payment.rejectedAt
-          ? new Date(payment.rejectedAt).toISOString().split('T')[0]
-          : '',
-        payment.installmentNumber,
-      ].join(','),
-    );
-
-    return withCsvBom([header, ...rows].join('\n'));
+      for (const payment of payments) {
+        yield '\n' +
+          [
+            new Date(payment.createdAt).toISOString().split('T')[0],
+            escapeCsvText(
+              `${payment.enrollment.user.firstName} ${payment.enrollment.user.lastName}`,
+            ),
+            escapeCsvText(payment.enrollment.user.email),
+            escapeCsvText(payment.enrollment.cohort.course.name),
+            escapeCsvText(payment.enrollment.cohort.name),
+            payment.method,
+            payment.amount.toFixed(2),
+            payment.status,
+            payment.validatedAt
+              ? new Date(payment.validatedAt).toISOString().split('T')[0]
+              : '',
+            payment.rejectedAt
+              ? new Date(payment.rejectedAt).toISOString().split('T')[0]
+              : '',
+            payment.installmentNumber,
+          ].join(',');
+      }
+      if (payments.length < CSV_BATCH_SIZE) return;
+      cursor = payments[payments.length - 1];
+    }
   }
 
   private formatMonth(key: string): string {
@@ -520,167 +548,186 @@ export class ReportsService {
   // ── EXPORTACIÓN CSV ──
 
   /** CSV de alumnos matriculados en una cohorte */
-  async exportStudentsCsv(
+  async *exportStudentsCsv(
     cohortId: string,
     startDate?: string,
     endDate?: string,
-  ): Promise<string> {
-    const enrollments = await this.prisma.enrollment.findMany({
-      where: {
-        cohortId,
-        deletedAt: null,
-        ...(this.dateRange(startDate, endDate)
-          ? { enrolledAt: this.dateRange(startDate, endDate) }
-          : {}),
-      },
-      include: {
-        user: { select: { firstName: true, lastName: true, email: true } },
-        payment: { select: { status: true, method: true, amount: true } },
-      },
-      orderBy: { enrolledAt: 'asc' },
-    });
-
-    const header =
-      'Nombre,Apellido,Email,Estado Matrícula,Método Pago,Monto,Estado Pago,Fecha Matrícula';
-    const rows = enrollments.map((e) => {
-      return [
-        escapeCsvText(e.user.firstName),
-        escapeCsvText(e.user.lastName),
-        escapeCsvText(e.user.email),
-        e.status,
-        e.payment?.method || 'N/A',
-        e.payment?.amount?.toFixed(2) || '0.00',
-        e.payment?.status || 'N/A',
-        new Date(e.enrolledAt).toISOString().split('T')[0],
-      ].join(',');
-    });
-
-    return withCsvBom([header, ...rows].join('\n'));
-  }
-
-  /** CSV de calificaciones consolidadas de una cohorte */
-  async exportGradesCsv(
-    cohortId: string,
-    startDate?: string,
-    endDate?: string,
-  ): Promise<string> {
-    const [evaluations, enrollments, grades] = await Promise.all([
-      this.prisma.evaluation.findMany({
+  ): AsyncGenerator<string> {
+    yield withCsvBom(
+      'Nombre,Apellido,Email,Estado Matrícula,Método Pago,Monto,Estado Pago,Fecha Matrícula',
+    );
+    const range = this.dateRange(startDate, endDate);
+    const batches = csvBatches((pagination) =>
+      this.prisma.enrollment.findMany({
+        ...pagination,
         where: {
           cohortId,
           deletedAt: null,
-          ...(this.dateRange(startDate, endDate)
-            ? { createdAt: this.dateRange(startDate, endDate) }
-            : {}),
+          ...(range ? { enrolledAt: range } : {}),
         },
-        orderBy: { createdAt: 'asc' },
+        include: {
+          user: { select: { firstName: true, lastName: true, email: true } },
+          payment: { select: { status: true, method: true, amount: true } },
+        },
+        orderBy: [{ enrolledAt: 'asc' }, { id: 'asc' }],
       }),
+    );
+    for await (const rows of batches) {
+      for (const e of rows) {
+        yield '\n' +
+          [
+            escapeCsvText(e.user.firstName),
+            escapeCsvText(e.user.lastName),
+            escapeCsvText(e.user.email),
+            e.status,
+            e.payment?.method || 'N/A',
+            e.payment?.amount?.toFixed(2) || '0.00',
+            e.payment?.status || 'N/A',
+            new Date(e.enrolledAt).toISOString().split('T')[0],
+          ].join(',');
+      }
+    }
+  }
+
+  /** CSV de calificaciones consolidadas de una cohorte */
+  async *exportGradesCsv(
+    cohortId: string,
+    startDate?: string,
+    endDate?: string,
+  ): AsyncGenerator<string> {
+    const range = this.dateRange(startDate, endDate);
+    const evaluations = await this.prisma.evaluation.findMany({
+      where: {
+        cohortId,
+        deletedAt: null,
+        ...(range ? { createdAt: range } : {}),
+      },
+      orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
+      select: { id: true, title: true, weight: true, maxScore: true },
+    });
+    const evalHeaders = evaluations.map((e) =>
+      escapeCsvText(e.title + ' (' + e.weight + '%)'),
+    );
+    yield withCsvBom(
+      [
+        'Nombre',
+        'Apellido',
+        'Email',
+        ...evalHeaders,
+        'Promedio Ponderado',
+      ].join(','),
+    );
+    const enrollments = csvBatches((pagination) =>
       this.prisma.enrollment.findMany({
+        ...pagination,
         where: { cohortId, deletedAt: null },
         include: {
           user: {
             select: { id: true, firstName: true, lastName: true, email: true },
           },
         },
+        orderBy: { id: 'asc' },
       }),
-      // Obtener todas las calificaciones de la cohorte
-      this.prisma.grade.findMany({
-        where: {
-          deliverable: { evaluation: { cohortId } },
-          deletedAt: null,
-        },
-        include: {
-          deliverable: { select: { studentId: true, evaluationId: true } },
-        },
-      }),
-    ]);
-
-    // Crear un mapa rápido
-    const gradeMap = new Map<string, number>();
-    grades.forEach((g) => {
-      gradeMap.set(
-        `${g.deliverable.studentId}_${g.deliverable.evaluationId}`,
-        g.score,
+    );
+    const evaluationIds = evaluations.map((e) => e.id);
+    for await (const batch of enrollments) {
+      const grades = evaluationIds.length
+        ? await this.prisma.grade.findMany({
+            where: {
+              deletedAt: null,
+              deliverable: {
+                evaluationId: { in: evaluationIds },
+                studentId: { in: batch.map((e) => e.user.id) },
+              },
+            },
+            select: {
+              score: true,
+              deliverable: { select: { studentId: true, evaluationId: true } },
+            },
+          })
+        : [];
+      const gradeMap = new Map(
+        grades.map((g) => [
+          g.deliverable.studentId + '_' + g.deliverable.evaluationId,
+          g.score,
+        ]),
       );
-    });
+      for (const e of batch) {
+        let totalWeight = 0;
+        let weightedSum = 0;
+        const scores = evaluations.map((ev) => {
+          const score = gradeMap.get(`${e.user.id}_${ev.id}`);
+          if (score !== undefined) {
+            totalWeight += ev.weight;
+            weightedSum += (score / ev.maxScore) * ev.weight;
+          }
+          return score !== undefined ? score.toFixed(1) : '-';
+        });
 
-    const evalHeaders = evaluations
-      .map((e) => escapeCsvText(`${e.title} (${e.weight}%)`))
-      .join(',');
-    const header = `Nombre,Apellido,Email,${evalHeaders},Promedio Ponderado`;
+        const avg =
+          totalWeight > 0 ? ((weightedSum / totalWeight) * 20).toFixed(2) : '-';
 
-    const rows = enrollments.map((e) => {
-      let totalWeight = 0;
-      let weightedSum = 0;
-      const scores = evaluations.map((ev) => {
-        const score = gradeMap.get(`${e.user.id}_${ev.id}`);
-        if (score !== undefined) {
-          totalWeight += ev.weight;
-          weightedSum += (score / ev.maxScore) * ev.weight;
-        }
-        return score !== undefined ? score.toFixed(1) : '-';
-      });
-
-      const avg =
-        totalWeight > 0 ? ((weightedSum / totalWeight) * 20).toFixed(2) : '-';
-
-      return [
-        escapeCsvText(e.user.firstName),
-        escapeCsvText(e.user.lastName),
-        escapeCsvText(e.user.email),
-        ...scores,
-        avg,
-      ].join(',');
-    });
-
-    return withCsvBom([header, ...rows].join('\n'));
+        yield '\n' +
+          [
+            escapeCsvText(e.user.firstName),
+            escapeCsvText(e.user.lastName),
+            escapeCsvText(e.user.email),
+            ...scores,
+            avg,
+          ].join(',');
+      }
+    }
   }
 
   /** CSV de asistencia de una cohorte */
-  async exportAttendanceCsv(
+  async *exportAttendanceCsv(
     cohortId: string,
     startDate?: string,
     endDate?: string,
-  ): Promise<string> {
-    const attendances = await this.prisma.classAttendance.findMany({
-      where: {
-        cohortId,
-        ...(this.dateRange(startDate, endDate)
-          ? { date: this.dateRange(startDate, endDate) }
-          : {}),
-      },
-      include: {
-        student: { select: { firstName: true, lastName: true, email: true } },
-        session: {
-          select: {
-            title: true,
-            module: { select: { title: true } },
+  ): AsyncGenerator<string> {
+    yield withCsvBom(
+      'Fecha,Sesión,Módulo,Nombre,Apellido,Email,Presente,Justificado,Observación',
+    );
+    const range = this.dateRange(startDate, endDate);
+    const batches = csvBatches((pagination) =>
+      this.prisma.classAttendance.findMany({
+        ...pagination,
+        where: {
+          cohortId,
+          ...(range ? { date: range } : {}),
+        },
+        include: {
+          student: { select: { firstName: true, lastName: true, email: true } },
+          session: {
+            select: {
+              title: true,
+              module: { select: { title: true } },
+            },
           },
         },
-      },
-      orderBy: [
-        { date: 'asc' },
-        { sessionId: 'asc' },
-        { student: { lastName: 'asc' } },
-      ],
-    });
-
-    const header =
-      'Fecha,Sesión,Módulo,Nombre,Apellido,Email,Presente,Justificado,Observación';
-    const rows = attendances.map((a) => {
-      return [
-        new Date(a.date).toISOString().split('T')[0],
-        escapeCsvText(a.session?.title || 'Sin sesión vinculada'),
-        escapeCsvText(a.session?.module.title || ''),
-        escapeCsvText(a.student.firstName),
-        escapeCsvText(a.student.lastName),
-        escapeCsvText(a.student.email),
-        a.isPresent ? 'Sí' : 'No',
-        a.isExcused ? 'Sí' : 'No',
-        escapeCsvText(a.observation || ''),
-      ].join(',');
-    });
-
-    return withCsvBom([header, ...rows].join('\n'));
+        orderBy: [
+          { date: 'asc' },
+          { sessionId: 'asc' },
+          { student: { lastName: 'asc' } },
+          { id: 'asc' },
+        ],
+      }),
+    );
+    for await (const rows of batches) {
+      for (const a of rows) {
+        yield '\n' +
+          [
+            new Date(a.date).toISOString().split('T')[0],
+            escapeCsvText(a.session?.title || 'Sin sesión vinculada'),
+            escapeCsvText(a.session?.module.title || ''),
+            escapeCsvText(a.student.firstName),
+            escapeCsvText(a.student.lastName),
+            escapeCsvText(a.student.email),
+            a.isPresent ? 'Sí' : 'No',
+            a.isExcused ? 'Sí' : 'No',
+            escapeCsvText(a.observation || ''),
+          ].join(',');
+      }
+    }
   }
 }

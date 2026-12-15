@@ -16,9 +16,9 @@ export function LandingEffects() {
         entry.target.setAttribute("data-landing-revealed", "true");
         if (reduced.matches) continue;
         const animation = entry.target.animate([
-          { opacity: 0.2, transform: "translateY(20px)" },
+          { opacity: 0.4, transform: "translateY(10px)" },
           { opacity: 1, transform: "translateY(0)" },
-        ], { duration: 650, easing: "cubic-bezier(.22,1,.36,1)" });
+        ], { duration: 280, easing: "cubic-bezier(0.23, 1, 0.32, 1)" });
         animations.add(animation);
         animation.onfinish = () => animations.delete(animation);
       }

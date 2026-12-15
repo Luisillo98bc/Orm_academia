@@ -28,6 +28,7 @@ export interface EditableContent {
 
 interface EditContentModalProps {
   content: EditableContent | null;
+  focusRecording?: boolean;
   onClose: () => void;
   onSuccess: () => void | Promise<void>;
 }
@@ -92,7 +93,8 @@ const contentConfig: Record<EditableContentKind, { title: string; description: s
   forum: { title: "Editar foro", description: "Corrige el título o las instrucciones del tema.", icon: MessageSquare },
 };
 
-export function EditContentModal({ content, onClose, onSuccess }: EditContentModalProps) {
+export function EditContentModal({ content, focusRecording = false, onClose, onSuccess }: EditContentModalProps) {
+  const recordingInput = useRef<HTMLInputElement>(null);
   const [form, setForm] = useState<FormState>(() => (content ? getFormForContent(content) : emptyForm));
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
@@ -175,7 +177,7 @@ export function EditContentModal({ content, onClose, onSuccess }: EditContentMod
   };
 
   return (
-    <Modal title="Editar contenido" onClose={() => { if (!saving) onClose(); }}>
+    <Modal title={focusRecording ? "Publicar grabación" : "Editar contenido"} initialFocus={focusRecording ? recordingInput : undefined} onClose={() => { if (!saving) onClose(); }}>
       <Card
         className="w-full max-w-xl max-h-[min(760px,calc(100vh-2rem))] overflow-y-auto border-border/80 bg-card shadow-2xl"
       >
@@ -185,8 +187,8 @@ export function EditContentModal({ content, onClose, onSuccess }: EditContentMod
               <Icon className="h-5 w-5" aria-hidden="true" />
             </div>
             <div>
-              <CardTitle id="edit-content-title" className="text-xl">{config.title}</CardTitle>
-              <CardDescription className="mt-1">{config.description}</CardDescription>
+              <CardTitle id="edit-content-title" className="text-xl">{focusRecording ? "Publicar grabación" : config.title}</CardTitle>
+              <CardDescription className="mt-1">{focusRecording ? "Pega el enlace de la grabación de esta sesión." : config.description}</CardDescription>
             </div>
           </div>
           <button
@@ -252,8 +254,8 @@ export function EditContentModal({ content, onClose, onSuccess }: EditContentMod
                   <Input id="edit-session-link" type="url" value={form.meetLink} onChange={(event) => update("meetLink", event.target.value)} placeholder="https://meet.google.com/..." />
                 </div>
                 <div className="space-y-2 sm:col-span-2">
-                  <label htmlFor="edit-session-recording" className="text-sm font-semibold">Grabación de la sesión <span className="font-normal text-muted-foreground">(opcional)</span></label>
-                  <Input id="edit-session-recording" type="url" value={form.recordingUrl} onChange={(event) => update("recordingUrl", event.target.value)} placeholder="https://..." />
+                  <label htmlFor="edit-session-recording" className="text-sm font-semibold">Grabación de la sesión {!focusRecording && <span className="font-normal text-muted-foreground">(opcional)</span>}</label>
+                  <Input id="edit-session-recording" ref={recordingInput} required={focusRecording} type="url" value={form.recordingUrl} onChange={(event) => update("recordingUrl", event.target.value)} placeholder="https://..." />
                 </div>
               </div>
             )}
@@ -293,7 +295,7 @@ export function EditContentModal({ content, onClose, onSuccess }: EditContentMod
               <Button type="button" variant="ghost" onClick={onClose} disabled={saving}>Cancelar</Button>
               <Button type="submit" disabled={saving} className="min-w-32">
                 {saving ? <Loader2 className="mr-2 h-4 w-4 animate-spin" aria-hidden="true" /> : null}
-                {saving ? "Guardando…" : "Guardar cambios"}
+                {saving ? "Guardando…" : focusRecording ? "Publicar grabación" : "Guardar cambios"}
               </Button>
             </div>
           </form>

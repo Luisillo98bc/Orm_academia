@@ -27,13 +27,22 @@ describe('EnrollStudentUseCase', () => {
       findActiveByUserAndCohort: jest.fn().mockResolvedValue(null),
       create: jest.fn().mockResolvedValue(enrollment),
     };
-    const useCase = new EnrollStudentUseCase(repository as never);
+    const prospects = { recordEnrollmentCompleted: jest.fn() };
+    const useCase = new EnrollStudentUseCase(
+      repository as never,
+      undefined,
+      prospects as never,
+    );
 
     await expect(
       useCase.execute('student-1', { cohortId: 'cohort-1' }),
     ).resolves.toEqual(enrollment);
     expect(repository.create).toHaveBeenCalledWith({
       studentId: 'student-1',
+      cohortId: 'cohort-1',
+    });
+    expect(prospects.recordEnrollmentCompleted).toHaveBeenCalledWith({
+      userId: 'student-1',
       cohortId: 'cohort-1',
     });
   });

@@ -3,24 +3,18 @@
 import { useState, useMemo } from "react";
 import {
   ChevronLeft, ChevronRight, Video,
-  ClipboardList, Loader2, ExternalLink, Clock3
+  ClipboardList, Loader2
 } from "lucide-react";
 import { PageHeader } from "@/components/dashboard/page-header";
 import { SummaryStrip } from "@/components/dashboard/workspace-tabs";
 import { useRemoteData } from "@/lib/use-remote-data";
 import { DataSection } from "@/components/dashboard/data-section";
 import { Button } from "@/components/ui/button";
+import { ClassSessionCard } from "@/components/dashboard/class-session-card";
+import { CAMPUS_TIME_ZONE, useSessionClock, type CalendarEvent } from "@/lib/class-sessions";
+import { useAuth } from "@/components/auth-provider";
+import Link from "next/link";
 
-interface CalendarEvent {
-  id: string;
-  type: "class" | "evaluation";
-  title: string;
-  date: string;
-  courseName: string;
-  cohortName: string;
-  meetLink?: string;
-  weight?: number;
-}
 
 const MONTH_NAMES = [
   "Enero", "Febrero", "Marzo", "Abril", "Mayo", "Junio",
@@ -28,14 +22,26 @@ const MONTH_NAMES = [
 ];
 const DAY_NAMES = ["Lun", "Mar", "Mié", "Jue", "Vie", "Sáb", "Dom"];
 
+function calendarDate(value: string | number, timeZone = CAMPUS_TIME_ZONE) {
+  const parts = new Intl.DateTimeFormat("en-CA", { year: "numeric", month: "2-digit", day: "2-digit", timeZone }).formatToParts(new Date(value));
+  const year = Number(parts.find(part => part.type === "year")?.value);
+  const month = Number(parts.find(part => part.type === "month")?.value);
+  const day = Number(parts.find(part => part.type === "day")?.value);
+  return new Date(year, month - 1, day);
+}
+
 export default function CalendarPage() {
+  const { user } = useAuth();
+  const manager = Boolean(user?.roles?.some((r) => ["ADMIN", "DOCENTE"].includes(r)));
+  const now = useSessionClock();
   const resource = useRemoteData<CalendarEvent[]>("/academic/calendar-events");
   const events = resource.data || [];
   const loading = resource.loading;
   const [course, setCourse] = useState("");
   const [cohort, setCohort] = useState("");
-  const [view, setView] = useState("month");
-  const [currentDate, setCurrentDate] = useState(new Date());
+  const [view, setView] = useState(manager ? "month" : "agenda");
+  const [showEarlier, setShowEarlier] = useState(false);
+  const [currentDate, setCurrentDate] = useState(() => calendarDate(Date.now()));
   const [filter, setFilter] = useState<"all" | "class" | "evaluation">("all");
 
   const year = currentDate.getFullYear();
@@ -53,24 +59,28 @@ export default function CalendarPage() {
     return days;
   }, [year, month]);
 
-  const getEventsForDay = (day: number) => {
-    return events.filter((e) => {
-      const d = new Date(e.date);
-      return d.getFullYear() === year && d.getMonth() === month && d.getDate() === day
-        && (filter === "all" || e.type === filter);
+  const eventDates = useMemo(() => new Map((resource.data ?? []).map(event => [
+    event.id, calendarDate(event.date, event.type === "class" ? event.timeZone : undefined),
+  ])), [resource.data]);
 
-    });
-  };
-
-  const today = new Date();
+  const today = calendarDate(now);
+  const isCurrentMonth = month === today.getMonth() && year === today.getFullYear();
   const isToday = (day: number) =>
-    day === today.getDate() && month === today.getMonth() && year === today.getFullYear();
+    day === today.getDate() && isCurrentMonth;
 
   // Eventos del día seleccionado (hoy por defecto)
   const [selectedDay, setSelectedDay] = useState<number | null>(today.getDate());
-  const matches = (event: CalendarEvent) => (!course || event.courseName === course) && (!cohort || event.cohortName === cohort);
-  const selectedEvents = selectedDay ? getEventsForDay(selectedDay).filter(matches) : [];
-  const monthEvents = events.filter(event => { const date = new Date(event.date); return date.getFullYear() === year && date.getMonth() === month && matches(event) && (filter === "all" || event.type === filter); }).sort((a, b) => new Date(a.date).getTime() - new Date(b.date).getTime());
+  const monthEvents = events.filter(event => {
+    const date = eventDates.get(event.id);
+    return date?.getFullYear() === year && date.getMonth() === month
+      && (!course || event.courseName === course) && (!cohort || event.cohortName === cohort)
+      && (filter === "all" || event.type === filter);
+  }).sort((a, b) => Date.parse(a.date) - Date.parse(b.date));
+  const getEventsForDay = (day: number) => monthEvents.filter(event => eventDates.get(event.id)?.getDate() === day);
+  const selectedEvents = selectedDay ? getEventsForDay(selectedDay) : [];
+  const agenda = isCurrentMonth && !showEarlier
+    ? monthEvents.filter(event => (eventDates.get(event.id)?.getDate() ?? 0) >= today.getDate())
+    : monthEvents;
 
   const prevMonth = () => {
     setCurrentDate(new Date(year, month - 1, 1));
@@ -81,10 +91,22 @@ export default function CalendarPage() {
     setSelectedDay(1);
   };
   const goToToday = () => {
-    const now = new Date();
-    setCurrentDate(now);
-    setSelectedDay(now.getDate());
+    const date = calendarDate(Date.now());
+    setCurrentDate(date);
+    setSelectedDay(date.getDate());
+    setShowEarlier(false);
   };
+
+  const renderEvent = (event: CalendarEvent) => event.type === "class" ? (
+    <ClassSessionCard session={event} now={now} manager={manager} teacherWorkflow={user?.roles[0] === "DOCENTE"} />
+  ) : (
+    <article className="rounded-xl border bg-card p-4">
+      <p className="text-xs font-semibold text-muted-foreground">{event.isPublished === false ? "Evaluación en borrador" : "Entrega"}</p>
+      <h3 className="mt-1 font-semibold">{event.cohortId && !manager ? <Link className="hover:underline" href={`/dashboard/aula/${event.cohortId}#activity-${event.id}`}>{event.title}</Link> : event.title}</h3>
+      <p className="text-sm text-muted-foreground">{event.courseName} · {event.cohortName}</p>
+      <time dateTime={event.date} className="text-sm text-muted-foreground">{new Intl.DateTimeFormat("es-PE", { dateStyle: "medium", timeStyle: "short", timeZone: CAMPUS_TIME_ZONE }).format(new Date(event.date))} · Hora de Lima</time>
+    </article>
+  );
 
   if (loading) {
     return (
@@ -120,10 +142,19 @@ export default function CalendarPage() {
             </button>
           ))}
         </div>} />
-      <SummaryStrip items={[{ label: "Eventos del mes", value: monthEvents.length }, { label: "Sesiones de clase", value: monthEvents.filter(event => event.type === "class").length }, { label: "Evaluaciones y entregas", value: monthEvents.filter(event => event.type === "evaluation").length }]} />
-      <div className="workspace-toolbar"><label>Curso<select value={course} onChange={event => { setCourse(event.target.value); setCohort(""); }}><option value="">Todos los cursos</option>{Array.from(new Set(events.map(event => event.courseName))).map(name => <option key={name}>{name}</option>)}</select></label><label>Cohorte<select value={cohort} onChange={event => setCohort(event.target.value)}><option value="">Todas las cohortes</option>{Array.from(new Set(events.filter(event => !course || event.courseName === course).map(event => event.cohortName))).map(name => <option key={name}>{name}</option>)}</select></label><div className="ml-auto flex gap-1" role="group" aria-label="Vista del calendario"><Button variant={view === "month" ? "default" : "outline"} aria-pressed={view === "month"} onClick={() => setView("month")}>Mes</Button><Button variant={view === "agenda" ? "default" : "outline"} aria-pressed={view === "agenda"} onClick={() => setView("agenda")}>Agenda</Button></div></div>
+      <div className="workspace-toolbar"><label>Curso<select value={course} onChange={event => { setCourse(event.target.value); setCohort(""); }}><option value="">Todos los cursos</option>{Array.from(new Set(events.map(event => event.courseName))).map(name => <option key={name}>{name}</option>)}</select></label><label>Edición<select value={cohort} onChange={event => setCohort(event.target.value)}><option value="">Todas las ediciones</option>{Array.from(new Set(events.filter(event => !course || event.courseName === course).map(event => event.cohortName))).map(name => <option key={name}>{name}</option>)}</select></label><div className="ml-auto flex gap-1" role="group" aria-label="Vista del calendario"><Button variant={view === "month" ? "default" : "outline"} aria-pressed={view === "month"} onClick={() => setView("month")}>Mes</Button><Button variant={view === "agenda" ? "default" : "outline"} aria-pressed={view === "agenda"} onClick={() => setView("agenda")}>Agenda</Button></div></div>
       <DataSection {...resource} label="calendario académico">
-      {view === "agenda" && <section className="dashboard-panel p-5"><div className="mb-4 flex items-center justify-between"><Button variant="ghost" aria-label="Mes anterior" onClick={prevMonth}><ChevronLeft className="h-4 w-4" /></Button><h2>{MONTH_NAMES[month]} {year}</h2><Button variant="ghost" aria-label="Mes siguiente" onClick={nextMonth}><ChevronRight className="h-4 w-4" /></Button></div><ol className="divide-y divide-border">{monthEvents.map(event => <li key={event.id} className="flex items-start gap-4 py-4"><time className="w-16 shrink-0 text-sm font-semibold text-primary">{new Date(event.date).toLocaleDateString("es-PE", { day: "numeric", month: "short" })}</time><div><p className="font-semibold">{event.title}</p><p className="text-sm text-muted-foreground">{event.courseName} · {event.cohortName}</p><p className="mt-1 text-xs text-muted-foreground">{event.type === "class" ? "Clase" : "Evaluación"} · {new Date(event.date).toLocaleTimeString("es-PE", { hour: "2-digit", minute: "2-digit" })}</p></div></li>)}</ol>{!monthEvents.length && <p className="py-12 text-center text-sm text-muted-foreground">Sin eventos para este mes y estos filtros.</p>}</section>}
+      <SummaryStrip items={[{ label: "Eventos del mes", value: monthEvents.length }, { label: "Sesiones de clase", value: monthEvents.filter(event => event.type === "class").length }, { label: "Evaluaciones y entregas", value: monthEvents.filter(event => event.type === "evaluation").length }]} />
+      {view === "agenda" && <section className="dashboard-panel p-5">
+        <div className="mb-4 flex items-center justify-between">
+          <Button variant="ghost" aria-label="Mes anterior" onClick={prevMonth}><ChevronLeft className="h-4 w-4" /></Button>
+          <h2>{MONTH_NAMES[month]} {year}</h2>
+          <Button variant="ghost" aria-label="Mes siguiente" onClick={nextMonth}><ChevronRight className="h-4 w-4" /></Button>
+        </div>
+        {isCurrentMonth && <label className="mb-4 flex w-fit items-center gap-2 text-sm"><input type="checkbox" checked={showEarlier} onChange={event => setShowEarlier(event.target.checked)} /> Mostrar días anteriores</label>}
+        <ol className="space-y-3">{agenda.map(event => <li key={event.id}>{renderEvent(event)}</li>)}</ol>
+        {!agenda.length && <p className="py-12 text-center text-sm text-muted-foreground">No hay eventos para las fechas y filtros seleccionados.</p>}
+      </section>}
       <div hidden={view !== "month"}>
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
         {/* Calendar Grid */}
@@ -148,7 +179,7 @@ export default function CalendarPage() {
             ))}
             {calendarDays.map((day, i) => {
               if (!day) return <div key={`empty-${i}`} />;
-              const dayEvents = getEventsForDay(day).filter(matches);
+              const dayEvents = getEventsForDay(day);
               const hasClass = dayEvents.some((e) => e.type === "class");
               const hasEval = dayEvents.some((e) => e.type === "evaluation");
               const selected = selectedDay === day;
@@ -171,7 +202,7 @@ export default function CalendarPage() {
                   {(hasClass || hasEval) && (
                     <div className="flex gap-0.5 mt-1">
                       {hasClass && (
-                        <span className={`w-1.5 h-1.5 rounded-full ${selected ? "bg-white" : "bg-blue-500"}`} />
+                        <span className={`w-1.5 h-1.5 rounded-full ${selected ? "bg-white" : "bg-primary"}`} />
                       )}
                       {hasEval && (
                         <span className={`w-1.5 h-1.5 rounded-full ${selected ? "bg-white" : "bg-amber-500"}`} />
@@ -184,7 +215,7 @@ export default function CalendarPage() {
           </div>
 
           <div className="flex items-center gap-4 mt-4 pt-4 border-t border-border/30 text-xs text-muted-foreground">
-            <span className="flex items-center gap-1.5"><span className="w-2 h-2 rounded-full bg-blue-500" /> Clase</span>
+            <span className="flex items-center gap-1.5"><span className="w-2 h-2 rounded-full bg-primary" /> Clase</span>
             <span className="flex items-center gap-1.5"><span className="w-2 h-2 rounded-full bg-amber-500" /> Evaluación</span>
           </div>
         </div>
@@ -202,45 +233,7 @@ export default function CalendarPage() {
             </p>
           ) : (
             <div className="space-y-3">
-              {selectedEvents.map((ev) => (
-                <div
-                  key={ev.id}
-                  className={`p-3 rounded-lg border-l-4 ${
-                    ev.type === "class"
-                      ? "border-l-blue-500 bg-blue-500/5"
-                      : "border-l-amber-500 bg-amber-500/5"
-                  }`}
-                >
-                  <div className="flex items-start gap-2">
-                    {ev.type === "class" ? (
-                      <Video className="h-4 w-4 text-blue-500 shrink-0 mt-0.5" />
-                    ) : (
-                      <ClipboardList className="h-4 w-4 text-amber-500 shrink-0 mt-0.5" />
-                    )}
-                    <div className="min-w-0">
-                      <p className="text-sm font-medium truncate">{ev.title}</p>
-                      <p className="text-xs text-muted-foreground">{ev.courseName} · {ev.cohortName}</p>
-                      <p className="mt-1 inline-flex items-center gap-1 text-xs font-medium text-muted-foreground">
-                        <Clock3 className="h-3 w-3" />
-                        {new Date(ev.date).toLocaleTimeString("es-PE", { hour: "2-digit", minute: "2-digit" })}
-                      </p>
-                      {ev.weight && (
-                        <span className="ml-2 text-xs text-amber-600">Peso: {ev.weight}%</span>
-                      )}
-                      {ev.meetLink && (
-                        <a
-                          href={ev.meetLink}
-                          target="_blank"
-                          rel="noopener noreferrer"
-                          className="flex items-center gap-1 text-xs text-blue-500 hover:underline mt-1"
-                        >
-                          <ExternalLink className="h-3 w-3" /> Google Meet
-                        </a>
-                      )}
-                    </div>
-                  </div>
-                </div>
-              ))}
+              {selectedEvents.map((event) => <div key={event.id}>{renderEvent(event)}</div>)}
             </div>
           )}
         </div>

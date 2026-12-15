@@ -16,7 +16,7 @@ describe('Recuperación de notificaciones con PostgreSQL', () => {
       sendTransactionalEmail: jest
         .fn()
         .mockImplementationOnce(() => new Promise(() => {}))
-        .mockResolvedValueOnce(true),
+        .mockResolvedValueOnce({ status: 'SENT' }),
     };
     const service = new NotificationsService(
       prisma as never,

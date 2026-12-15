@@ -361,6 +361,7 @@ export class ConversionAnalyticsService {
       pendingPayments,
       completedPayments,
       deliveries,
+      admissionsDeliveries,
     ] = await Promise.all([
       this.prisma.user.count({ where: { deletedAt: null, isActive: true } }),
       this.prisma.user.count({
@@ -385,6 +386,11 @@ export class ConversionAnalyticsService {
         where: { createdAt: { gte: since } },
         _count: { _all: true },
       }),
+      this.prisma.admissionsAlert.groupBy({
+        by: ['whatsappStatus'],
+        where: { createdAt: { gte: since }, whatsappAttempts: { gt: 0 } },
+        _count: { _all: true },
+      }),
     ]);
     return {
       days: safeDays,
@@ -394,11 +400,18 @@ export class ConversionAnalyticsService {
       completedEnrollments,
       pendingPayments,
       revenue: completedPayments.toFixed(2),
-      notificationDeliveries: deliveries.map((item) => ({
-        channel: item.channel,
-        status: item.status,
-        count: item._count._all,
-      })),
+      notificationDeliveries: [
+        ...deliveries.map((item) => ({
+          channel: item.channel,
+          status: item.status,
+          count: item._count._all,
+        })),
+        ...admissionsDeliveries.map((item) => ({
+          channel: 'WHATSAPP_ADMISSIONS',
+          status: item.whatsappStatus,
+          count: item._count._all,
+        })),
+      ],
     };
   }
 }

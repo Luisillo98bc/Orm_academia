@@ -126,7 +126,15 @@ describe('Monthly receipts and 2FA with PostgreSQL', () => {
         roles: ['ESTUDIANTE'],
       }),
     ).rejects.toBeInstanceOf(ForbiddenException);
-    await payments.approvePayment(payment.id);
+    await payments.uploadVoucher(
+      payment.id,
+      'storage://local/vouchers/second.pdf',
+      userId,
+    );
+    const review = await payments.getAllPendingPayments(1, 20, false, {
+      search: payment.id,
+    });
+    await payments.approvePayment(payment.id, review.data[0]?.approvalVersion);
     expect((await reports.getSummary()).totalRevenue).toBe(
       before.add(300).toFixed(2),
     );
@@ -142,7 +150,9 @@ describe('Monthly receipts and 2FA with PostgreSQL', () => {
     expect(
       (await reports.getSummary('2026-08-15', '2026-08-15')).totalRevenue,
     ).toBe('150.00');
-    expect(await reports.exportPaymentsCsv()).toContain('Receipt Fixture');
+    let csv = '';
+    for await (const chunk of reports.exportPaymentsCsv()) csv += chunk;
+    expect(csv).toContain('Receipt Fixture');
     await expect(
       payments.startNextInstallment(payment.id, userId, 'PLIN'),
     ).rejects.toBeInstanceOf(BadRequestException);
@@ -150,6 +160,87 @@ describe('Monthly receipts and 2FA with PostgreSQL', () => {
       (await db.payment.findUniqueOrThrow({ where: { id: payment.id } }))
         .status,
     ).toBe('COMPLETED');
+  });
+
+  it('streams batches of payments and students with tied dates and aggregates the period', async () => {
+    const date = new Date('2026-12-01T12:00:00Z');
+    const count = 251;
+    const bulkUsers = await db.user.createManyAndReturn({
+      data: Array.from({ length: count }, (_, index) => ({
+        email: 'report-batch-' + index + '@example.invalid',
+        firstName: 'Batch',
+        lastName: String(index),
+        passwordHash: 'fixture',
+      })),
+      select: { id: true },
+    });
+    const ids = bulkUsers.map((user) => user.id);
+    try {
+      const enrollments = await db.enrollment.createManyAndReturn({
+        data: ids.map((id) => ({
+          userId: id,
+          cohortId,
+          status: 'ACTIVE',
+          enrolledAt: date,
+        })),
+        select: { id: true },
+      });
+      await db.payment.createMany({
+        data: enrollments.map(({ id }) => ({
+          enrollmentId: id,
+          amount: '150.00',
+          method: 'YAPE',
+          status: 'COMPLETED',
+          createdAt: date,
+          validatedAt: date,
+        })),
+      });
+      const reports = new ReportsService(db as never);
+      for (const chunks of [
+        reports.exportStudentsCsv(cohortId, '2026-12-01', '2026-12-01'),
+        reports.exportPaymentsCsv('2026-12-01', '2026-12-01'),
+      ]) {
+        let csv = '';
+        for await (const chunk of chunks) csv += chunk;
+        const rows = csv.split('\n');
+        expect(rows).toHaveLength(count + 1);
+        expect(new Set(rows.slice(1)).size).toBe(count);
+      }
+      const profitability = await reports.getFinancialProfitability(
+        '2026-12-01',
+        '2026-12-01',
+      );
+      expect(profitability.byCourse).toContainEqual({
+        courseId,
+        course: 'Receipts fixture',
+        revenue: '37650.00',
+        enrollments: count,
+      });
+      const outstanding = await db.payment.update({
+        where: { enrollmentId: enrollments[0].id },
+        data: {
+          createdAt: new Date('2026-08-01T12:00:00Z'),
+          totalInstallments: 3,
+          installmentNumber: 1,
+          paidInstallments: 1,
+        },
+      });
+      const payments = new PaymentsService(
+        db as never,
+        {} as never,
+        {} as never,
+        {} as never,
+      );
+      const due = await payments.getAllPendingPayments(1, 20, false, {
+        due: true,
+        method: 'YAPE',
+      });
+      expect(due.pagination.total).toBe(1);
+      expect(due.data.map((payment) => payment.id)).toEqual([outstanding.id]);
+    } finally {
+      await db.enrollment.deleteMany({ where: { userId: { in: ids } } });
+      await db.user.deleteMany({ where: { id: { in: ids } } });
+    }
   });
 
   it('preserves a legacy single payment when applying the corrective migration', async () => {

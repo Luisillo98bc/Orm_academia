@@ -1,93 +1,70 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { ACADEMY_NAME } from "@/lib/brand";
+import Image from "next/image";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import {
   ArrowUpRight,
   BookOpenCheck,
-  ExternalLink,
-  GraduationCap,
   Mail,
-  QrCode,
   ShieldCheck,
-  Video,
 } from "lucide-react";
-import { fetchCatalogApi } from "@/lib/catalog-cache";
+import { AcademyEmblemIcon, CertificateSealIcon, IconBadge, LiveMeetIcon } from "@/components/ui/academy-icons";
+import { BrandLogo, usePublicBrand } from "./brand-logo";
 import { clearConsent } from "@/lib/consent";
 import { WhatsAppLogo } from "@/components/whatsapp-logo";
-import type { PlatformSettings } from "@/types/domain";
+import { admissionsWhatsAppNumber } from "@/lib/admissions-whatsapp";
 
 export function Footer() {
   const pathname = usePathname();
-  const [settings, setSettings] = useState<PlatformSettings | null>(null);
+  const isDashboard = pathname?.startsWith("/dashboard");
+  const settings = usePublicBrand(!isDashboard);
+  if (isDashboard) return null;
 
-  useEffect(() => {
-    if (pathname?.startsWith("/dashboard")) return;
-    let mounted = true;
-    fetchCatalogApi<PlatformSettings>("/settings/public", "settings")
-      .then((data) => {
-        if (mounted) setSettings(data);
-      })
-      .catch(() => {
-        if (mounted) setSettings(null);
-      });
-    return () => {
-      mounted = false;
-    };
-  }, [pathname]);
-
-  if (pathname?.startsWith("/dashboard")) return null;
-
-  const whatsappNumber = settings?.whatsappNumber?.replace(/\D/g, "");
+  const whatsappNumber = admissionsWhatsAppNumber(settings?.whatsappNumber);
   const socialLinks = [
-    { label: "Facebook", href: settings?.facebookUrl },
-    { label: "Instagram", href: settings?.instagramUrl },
-    { label: "LinkedIn", href: settings?.linkedinUrl },
-    { label: "YouTube", href: settings?.youtubeUrl },
-    { label: "TikTok", href: settings?.tiktokUrl },
-    { label: "X", href: settings?.xUrl },
+    { label: "Facebook", href: settings?.facebookUrl, logo: "facebook" },
+    { label: "Instagram", href: settings?.instagramUrl, logo: "instagram" },
+    { label: "LinkedIn", href: settings?.linkedinUrl, logo: "linkedin" },
+    { label: "YouTube", href: settings?.youtubeUrl, logo: "youtube" },
+    { label: "TikTok", href: settings?.tiktokUrl, logo: "tiktok" },
+    { label: "X", href: settings?.xUrl, logo: "x" },
   ].filter((social) => Boolean(social.href));
 
   return (
-    <footer className="public-footer border-t border-border bg-white text-slate-600 dark:bg-background dark:text-slate-300">
+    <footer className="public-footer border-t border-border bg-card text-muted-foreground">
       {/* Franja superior de sellos de garantía institucional */}
-      <div className="border-b border-border bg-slate-50/80 dark:bg-white/[0.03]">
-        <div className="mx-auto grid max-w-7xl gap-4 px-5 py-6 sm:grid-cols-3 sm:px-8">
-          <div className="flex items-center gap-3">
-            <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border border-blue-200 bg-blue-50 text-blue-700 dark:border-blue-400/20 dark:bg-blue-500/15 dark:text-blue-300">
-              <Video className="h-4 w-4" />
-            </span>
+      <div className="border-b border-border bg-muted/60">
+        <div className="public-content grid gap-4 py-6 sm:grid-cols-3">
+          <div className="flex items-center gap-3.5">
+            <IconBadge icon={LiveMeetIcon} tone="primary" size="md" />
             <div className="text-xs">
-              <p className="font-bold text-slate-950 dark:text-white">Clases en Vivo + Grabaciones</p>
-              <p className="text-slate-500 dark:text-slate-400">Acceso 24/7 al campus virtual interactivo</p>
+              <p className="font-bold text-foreground">Clases en vivo y grabaciones</p>
+              <p className="text-slate-500 dark:text-slate-400">Consulta los materiales en el aula virtual</p>
             </div>
           </div>
 
-          <div className="flex items-center gap-3">
-            <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border border-amber-200 bg-amber-50 text-amber-700 dark:border-amber-400/20 dark:bg-amber-500/15 dark:text-amber-300">
-              <QrCode className="h-4 w-4" />
-            </span>
+          <div className="flex items-center gap-3.5">
+            <IconBadge icon={CertificateSealIcon} tone="gold" size="md" />
             <div className="text-xs">
-              <p className="font-bold text-slate-950 dark:text-white">Certificados Oficiales con QR</p>
-              <p className="text-slate-500 dark:text-slate-400">Verificación pública instantánea en línea</p>
+              <p className="font-bold text-foreground">Certificados verificables con QR</p>
+              <p className="text-slate-500 dark:text-slate-400">Verificación pública del certificado</p>
             </div>
           </div>
 
-          <div className="flex items-center gap-3">
-            <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border border-emerald-200 bg-emerald-50 text-emerald-700 dark:border-emerald-400/20 dark:bg-emerald-500/15 dark:text-emerald-300">
-              <ShieldCheck className="h-4 w-4" />
-            </span>
+          <div className="flex items-center gap-3.5">
+            <IconBadge icon={ShieldCheck} tone="success" size="md" />
             <div className="text-xs">
-              <p className="font-bold text-slate-950 dark:text-white">Matrícula 100% Protegida</p>
-              <p className="text-slate-500 dark:text-slate-400">Pago único o en cuotas vía Yape, Plin o Banco</p>
+              <p className="font-bold text-foreground">Opciones de pago</p>
+              <p className="text-slate-500 dark:text-slate-400">Pago único o en cuotas por Yape, Plin o en efectivo</p>
             </div>
           </div>
         </div>
       </div>
 
       {/* Cuerpo principal del Footer */}
-      <div className="mx-auto max-w-7xl px-5 py-14 sm:px-8 lg:py-16">
+      <div className="public-content py-14 lg:py-16">
         <div
           className={`grid gap-10 ${
             socialLinks.length
@@ -97,21 +74,23 @@ export function Footer() {
         >
           {/* Columna 1: Identidad de Marca */}
           <div className="space-y-4">
-            <Link href="/" className="group inline-flex items-center gap-3 text-slate-950 dark:text-white">
-              <span className="flex h-11 w-11 items-center justify-center rounded-xl bg-blue-600 text-white shadow-md transition-transform group-hover:scale-105">
-                <GraduationCap className="h-6 w-6" />
-              </span>
-              <div>
-                <span className="block text-lg font-extrabold tracking-tight text-slate-950 dark:text-white">
-                  {settings?.academyName || "Academia Virtual"}
+            <Link href="/" className="group inline-flex items-center gap-3 text-foreground">
+              <BrandLogo settings={settings} compact className="size-11 shrink-0 rounded-xl object-contain" fallback={
+                <span className="flex h-11 w-11 items-center justify-center rounded-xl bg-primary text-primary-foreground shadow-md">
+                  <AcademyEmblemIcon className="h-6 w-6" />
                 </span>
-                <span className="block text-[11px] font-semibold uppercase tracking-widest text-blue-700 dark:text-blue-400">
+              } />
+              <div>
+                <span className="block text-lg font-extrabold tracking-tight text-foreground">
+                  {settings?.academyName || ACADEMY_NAME}
+                </span>
+                <span className="block text-[11px] font-semibold uppercase tracking-widest text-primary public-desktop:text-xs">
                   Educación Continua
                 </span>
               </div>
             </Link>
 
-            <p className="max-w-md text-sm leading-relaxed text-slate-600 dark:text-slate-400">
+            <p className="max-w-md text-sm leading-relaxed text-muted-foreground public-desktop:text-base">
               {settings?.description ||
                 "Cursos virtuales síncronos con clases en vivo, seguimiento docente y certificación digital verificable."}
             </p>
@@ -119,9 +98,9 @@ export function Footer() {
             <div className="pt-1">
               <Link
                 href="/libro-de-reclamaciones"
-                className="inline-flex items-center gap-2 rounded-xl border border-slate-200 bg-slate-50 px-3.5 py-2 text-xs font-bold text-slate-900 transition hover:border-blue-300 hover:bg-blue-50/70 dark:border-white/15 dark:bg-white/[0.04] dark:text-white dark:hover:border-blue-400/40 dark:hover:bg-white/[0.08]"
+                className="inline-flex items-center gap-2 rounded-xl border border-border bg-muted/60 px-3.5 py-2 text-xs font-bold text-foreground transition hover:border-primary/40 hover:bg-accent hover:text-accent-foreground"
               >
-                <BookOpenCheck className="h-4 w-4 text-blue-600 dark:text-blue-400" />
+                <BookOpenCheck className="h-4 w-4 text-primary" />
                 Libro de Reclamaciones Virtual
               </Link>
             </div>
@@ -129,23 +108,23 @@ export function Footer() {
 
           {/* Columna 2: Navegación Académica */}
           <div>
-            <h3 className="text-xs font-extrabold uppercase tracking-[0.18em] text-blue-700 dark:text-blue-400">
+            <h3 className="text-xs font-extrabold uppercase tracking-[0.18em] text-primary">
               Navegación
             </h3>
             <nav className="mt-5 flex flex-col gap-3 text-sm">
-              <Link href="/cursos" className="flex items-center gap-1 transition-colors hover:text-slate-950 dark:hover:text-white">
+              <Link href="/cursos" className="flex items-center gap-1 transition-colors hover:text-foreground">
                 Catálogo de programas <ArrowUpRight className="h-3.5 w-3.5 opacity-60" />
               </Link>
-              <Link href="/#cohortes" className="transition-colors hover:text-slate-950 dark:hover:text-white">
+              <Link href="/#cohortes" className="transition-colors hover:text-foreground">
                 Matrículas abiertas
               </Link>
-              <Link href="/#como-funciona" className="transition-colors hover:text-slate-950 dark:hover:text-white">
+              <Link href="/#como-funciona" className="transition-colors hover:text-foreground">
                 Cómo funciona
               </Link>
-              <Link href="/#faq" className="transition-colors hover:text-slate-950 dark:hover:text-white">
+              <Link href="/#faq" className="transition-colors hover:text-foreground">
                 Preguntas frecuentes
               </Link>
-              <Link href="/login" className="font-bold text-blue-700 transition-colors hover:text-blue-800 dark:text-amber-300 dark:hover:text-amber-200">
+              <Link href="/login" className="font-bold text-primary hover:underline">
                 Ingresar al Campus Virtual
               </Link>
             </nav>
@@ -153,7 +132,7 @@ export function Footer() {
 
           {/* Columna 3: Canales de Atención y Admisión */}
           <div>
-            <h3 className="text-xs font-extrabold uppercase tracking-[0.18em] text-blue-700 dark:text-blue-400">
+            <h3 className="text-xs font-extrabold uppercase tracking-[0.18em] text-primary">
               Admisión y Contacto
             </h3>
             <div className="mt-5 flex flex-col gap-3.5 text-sm">
@@ -171,9 +150,9 @@ export function Footer() {
               {settings?.supportEmail && (
                 <a
                   href={`mailto:${settings.supportEmail}`}
-                  className="flex items-center gap-2 text-slate-700 transition-colors hover:text-slate-950 dark:text-slate-300 dark:hover:text-white"
+                  className="flex items-center gap-2 text-slate-700 transition-colors hover:text-slate-950 dark:text-muted-foreground dark:hover:text-white"
                 >
-                  <Mail className="h-4 w-4 shrink-0 text-blue-600 dark:text-blue-400" />
+                  <Mail className="h-4 w-4 shrink-0 text-primary" />
                   <span className="truncate">{settings.supportEmail}</span>
                 </a>
               )}
@@ -191,7 +170,7 @@ export function Footer() {
           {/* Columna 4: Redes Sociales (si están configuradas) */}
           {socialLinks.length > 0 && (
             <div>
-              <h3 className="text-xs font-extrabold uppercase tracking-[0.18em] text-blue-700 dark:text-blue-400">
+              <h3 className="text-xs font-extrabold uppercase tracking-[0.18em] text-primary">
                 Comunidad
               </h3>
               <div className="mt-5 flex flex-col gap-3 text-sm">
@@ -201,9 +180,15 @@ export function Footer() {
                     href={social.href!}
                     target="_blank"
                     rel="noreferrer"
-                    className="flex items-center gap-2 text-slate-700 transition-colors hover:text-slate-950 dark:text-slate-300 dark:hover:text-white"
+                    className="flex items-center gap-2 text-slate-700 transition-colors hover:text-slate-950 dark:text-muted-foreground dark:hover:text-white"
                   >
-                    <ExternalLink className="h-4 w-4 text-blue-600 dark:text-blue-400" />
+                    <Image
+                      src={`/social/${social.logo}.png`}
+                      alt=""
+                      width={18}
+                      height={18}
+                      className="size-[18px] shrink-0 object-contain"
+                    />
                     {social.label}
                   </a>
                 ))}
@@ -215,23 +200,23 @@ export function Footer() {
         {/* Barra inferior de derechos y enlaces legales */}
         <div className="mt-12 flex flex-col gap-4 border-t border-border pt-7 text-xs text-slate-500 dark:text-slate-400 sm:flex-row sm:items-center sm:justify-between">
           <nav className="flex flex-wrap items-center gap-5" aria-label="Enlaces legales">
-            <Link href="/privacy" className="transition-colors hover:text-slate-950 dark:hover:text-white">
+            <Link href="/privacy" className="transition-colors hover:text-foreground">
               Privacidad
             </Link>
-            <Link href="/terms" className="transition-colors hover:text-slate-950 dark:hover:text-white">
+            <Link href="/terms" className="transition-colors hover:text-foreground">
               Términos y Condiciones
             </Link>
             <Link
               href="/libro-de-reclamaciones"
-              className="inline-flex items-center gap-1.5 font-semibold text-slate-800 transition-colors hover:text-blue-700 dark:text-slate-200 dark:hover:text-blue-300"
+              className="inline-flex items-center gap-1.5 font-semibold text-slate-800 transition-colors hover:text-primary dark:text-slate-200"
             >
-              <BookOpenCheck className="h-3.5 w-3.5 text-blue-600 dark:text-blue-400" />
+              <BookOpenCheck className="h-3.5 w-3.5 text-primary" />
               Libro de Reclamaciones
             </Link>
             <button
               type="button"
               onClick={clearConsent}
-              className="cursor-pointer transition-colors hover:text-slate-950 dark:hover:text-white"
+              className="cursor-pointer transition-colors hover:text-foreground"
             >
               Preferencias de privacidad
             </button>
@@ -239,14 +224,10 @@ export function Footer() {
 
           <p>
             © {new Date().getFullYear()}{" "}
-            {settings?.legalName || settings?.academyName || "Academia Virtual"}. Todos los derechos
+            {settings?.legalName || settings?.academyName || ACADEMY_NAME}. Todos los derechos
             reservados.
           </p>
 
-          <span className="inline-flex items-center gap-1.5 font-medium text-slate-700 dark:text-slate-300">
-            <ShieldCheck className="h-4 w-4 text-emerald-600 dark:text-emerald-400" />
-            Pagos procesados de forma segura
-          </span>
         </div>
       </div>
     </footer>

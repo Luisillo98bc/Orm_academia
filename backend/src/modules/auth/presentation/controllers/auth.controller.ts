@@ -44,6 +44,7 @@ import * as crypto from 'crypto';
 import * as bcrypt from 'bcrypt';
 import type { Request, Response } from 'express';
 import { AuthCookiesService } from '../../infrastructure/auth-cookies.service';
+import type { AuthenticatedUser } from '../../infrastructure/strategies/authenticated-user.type';
 import { RefreshSessionService } from '../../infrastructure/refresh-session.service';
 import { TwoFactorService } from '../../infrastructure/two-factor.service';
 import { Roles } from '../../infrastructure/guards/roles.decorator';
@@ -72,12 +73,7 @@ class TwoFactorCodeDto {
 }
 
 interface AuthenticatedRequest extends Request {
-  user: {
-    id: string;
-    email: string;
-    roles: string[];
-    permissions: string[];
-  };
+  user: AuthenticatedUser;
 }
 
 type PublicLoginResponse = Omit<LoginResponseDto, 'accessToken' | 'tokenType'>;
@@ -180,7 +176,10 @@ export class AuthController {
       throw new BadRequestException('La credencial de Google es requerida');
     }
 
-    const result = await this.googleLoginUseCase.execute(body.credential);
+    const result = await this.googleLoginUseCase.execute(
+      body.credential,
+      false,
+    );
     const admin = await this.prisma.user.findUnique({
       where: { id: result.user.id },
       select: { twoFactorEnabled: true, twoFactorSecret: true },
@@ -196,6 +195,18 @@ export class AuthController {
           body.otpCode,
         )
       ) {
+        void this.audit.log(
+          {
+            userId: result.user.id,
+            ipAddress: request.ip,
+            userAgent: request.get('user-agent'),
+          },
+          'LOGIN_FAILED',
+          'Auth',
+          result.user.id,
+          undefined,
+          { email: result.user.email, method: 'GOOGLE_2FA' },
+        );
         throw new UnauthorizedException(
           'El código 2FA no es válido o ya expiró',
         );
@@ -216,6 +227,22 @@ export class AuthController {
       refreshToken,
     );
     this.authCookies.set(response, accessToken, refreshToken);
+    void Promise.resolve(
+      this.prisma.user.update({
+        where: { id: result.user.id },
+        data: { lastLoginAt: new Date() },
+      }),
+    ).catch(() => undefined);
+    void this.audit.log(
+      {
+        userId: result.user.id,
+        ipAddress: request.ip,
+        userAgent: request.get('user-agent'),
+      },
+      'LOGIN',
+      'User',
+      result.user.id,
+    );
 
     return { user: result.user, permissions: result.permissions };
   }
@@ -280,6 +307,25 @@ export class AuthController {
     const hasAccess = Boolean(this.authCookies.getAccessToken?.(request));
     const hasRefresh = Boolean(this.authCookies.getRefreshToken?.(request));
     return { authenticated: hasAccess || hasRefresh };
+  }
+
+  @Get('activity')
+  @UseGuards(JwtAuthGuard)
+  getActivity(@Req() request: AuthenticatedRequest) {
+    return {
+      idleExpiresAt: request.user.sessionIdleExpiresAt ?? null,
+      serverTime: new Date(),
+    };
+  }
+
+  @Post('activity')
+  @UseGuards(JwtAuthGuard)
+  @HttpCode(HttpStatus.OK)
+  markActivity(@Req() request: AuthenticatedRequest) {
+    return this.refreshSessions.markActivity(
+      request.user.id,
+      request.user.sessionId,
+    );
   }
 
   @Post('refresh')
@@ -425,8 +471,8 @@ export class AuthController {
       where: { email: normalizedEmail },
     });
 
-    // Siempre devolver OK para no revelar si el email existe
-    if (!user) {
+    // Siempre devolver OK para no revelar si el email existe o está inactivo
+    if (!user || user.isActive === false || user.deletedAt) {
       return {
         message: 'Si el correo existe, recibirás un enlace de recuperación.',
       };

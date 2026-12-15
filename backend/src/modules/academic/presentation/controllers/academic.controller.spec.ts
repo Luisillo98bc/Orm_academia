@@ -129,6 +129,8 @@ describe('AcademicController', () => {
       level: 'BASIC',
       durationHours: 10,
       imageUrl: null,
+      publicOutlineUrl: '/temarios/curso.pdf',
+      requiresGuardian: false,
     };
     manageCourse.getPublicCourses.mockResolvedValue([course]);
     manageCourse.createCourse.mockResolvedValue(course);

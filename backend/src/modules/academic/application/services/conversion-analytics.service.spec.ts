@@ -20,6 +20,7 @@ describe('ConversionAnalyticsService', () => {
     materialProgress: { findMany: jest.fn() },
     user: { count: jest.fn() },
     notificationDelivery: { groupBy: jest.fn() },
+    admissionsAlert: { groupBy: jest.fn() },
   };
 
   let service: ConversionAnalyticsService;
@@ -231,6 +232,9 @@ describe('ConversionAnalyticsService', () => {
     prisma.notificationDelivery.groupBy.mockResolvedValue([
       { channel: 'EMAIL', status: 'SENT', _count: { _all: 4 } },
     ]);
+    prisma.admissionsAlert.groupBy.mockResolvedValue([
+      { whatsappStatus: 'UNCERTAIN', _count: { _all: 1 } },
+    ]);
 
     await expect(service.getOperationalOverview(0)).resolves.toEqual({
       days: 30,
@@ -240,7 +244,10 @@ describe('ConversionAnalyticsService', () => {
       completedEnrollments: 1,
       pendingPayments: 3,
       revenue: '300.00',
-      notificationDeliveries: [{ channel: 'EMAIL', status: 'SENT', count: 4 }],
+      notificationDeliveries: [
+        { channel: 'EMAIL', status: 'SENT', count: 4 },
+        { channel: 'WHATSAPP_ADMISSIONS', status: 'UNCERTAIN', count: 1 },
+      ],
     });
   });
 });

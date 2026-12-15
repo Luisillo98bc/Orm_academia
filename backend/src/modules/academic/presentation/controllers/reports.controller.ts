@@ -5,9 +5,10 @@ import {
   Get,
   Query,
   UseGuards,
-  Res,
+  StreamableFile,
   Post,
   Param,
+  ParseUUIDPipe,
 } from '@nestjs/common';
 import {
   ApiTags,
@@ -21,7 +22,7 @@ import { Roles } from '../../../auth/infrastructure/guards/roles.decorator';
 import { ReportsService } from '../../application/services/reports.service';
 import { Permissions } from '../../../auth/infrastructure/guards/permissions.decorator';
 import { PermissionsGuard } from '../../../auth/infrastructure/guards/permissions.guard';
-import * as express from 'express';
+import { Readable } from 'node:stream';
 import { EnrollmentsQueryDto } from '../../application/dtos/enrollments-query.dto';
 import { CurrentUser } from '../../../auth/infrastructure/strategies/current-user.decorator';
 
@@ -139,82 +140,61 @@ export class ReportsController {
   @Get('export/students')
   @ApiOperation({ summary: 'Exportar alumnos matriculados como CSV' })
   @ApiQuery({ name: 'cohortId', required: true })
-  async exportStudents(
-    @Query('cohortId') cohortId: string,
+  exportStudents(
+    @Query('cohortId', ParseUUIDPipe) cohortId: string,
     @Query('startDate') startDate: string,
     @Query('endDate') endDate: string,
-    @Res() res: express.Response,
   ) {
-    const csv = await this.reportsService.exportStudentsCsv(
-      cohortId,
-      startDate,
-      endDate,
+    return this.csvDownload(
+      this.reportsService.exportStudentsCsv(cohortId, startDate, endDate),
+      'alumnos_' + cohortId.slice(0, 8) + '.csv',
     );
-    res.setHeader('Content-Type', 'text/csv; charset=utf-8');
-    res.setHeader(
-      'Content-Disposition',
-      `attachment; filename=alumnos_${cohortId.slice(0, 8)}.csv`,
-    );
-    res.send('\uFEFF' + csv); // BOM for Excel compatibility
   }
 
   @Get('export/grades')
   @ApiOperation({ summary: 'Exportar calificaciones consolidadas como CSV' })
   @ApiQuery({ name: 'cohortId', required: true })
-  async exportGrades(
-    @Query('cohortId') cohortId: string,
+  exportGrades(
+    @Query('cohortId', ParseUUIDPipe) cohortId: string,
     @Query('startDate') startDate: string,
     @Query('endDate') endDate: string,
-    @Res() res: express.Response,
   ) {
-    const csv = await this.reportsService.exportGradesCsv(
-      cohortId,
-      startDate,
-      endDate,
+    return this.csvDownload(
+      this.reportsService.exportGradesCsv(cohortId, startDate, endDate),
+      'notas_' + cohortId.slice(0, 8) + '.csv',
     );
-    res.setHeader('Content-Type', 'text/csv; charset=utf-8');
-    res.setHeader(
-      'Content-Disposition',
-      `attachment; filename=notas_${cohortId.slice(0, 8)}.csv`,
-    );
-    res.send('\uFEFF' + csv);
   }
 
   @Get('export/attendance')
   @ApiOperation({ summary: 'Exportar asistencia como CSV' })
   @ApiQuery({ name: 'cohortId', required: true })
-  async exportAttendance(
-    @Query('cohortId') cohortId: string,
+  exportAttendance(
+    @Query('cohortId', ParseUUIDPipe) cohortId: string,
     @Query('startDate') startDate: string,
     @Query('endDate') endDate: string,
-    @Res() res: express.Response,
   ) {
-    const csv = await this.reportsService.exportAttendanceCsv(
-      cohortId,
-      startDate,
-      endDate,
+    return this.csvDownload(
+      this.reportsService.exportAttendanceCsv(cohortId, startDate, endDate),
+      'asistencia_' + cohortId.slice(0, 8) + '.csv',
     );
-    res.setHeader('Content-Type', 'text/csv; charset=utf-8');
-    res.setHeader(
-      'Content-Disposition',
-      `attachment; filename=asistencia_${cohortId.slice(0, 8)}.csv`,
-    );
-    res.send('\uFEFF' + csv);
   }
 
   @Get('export/payments')
   @ApiOperation({ summary: 'Exportar reporte financiero de pagos como CSV' })
-  async exportPayments(
+  exportPayments(
     @Query('startDate') startDate: string,
     @Query('endDate') endDate: string,
-    @Res() res: express.Response,
   ) {
-    const csv = await this.reportsService.exportPaymentsCsv(startDate, endDate);
-    res.setHeader('Content-Type', 'text/csv; charset=utf-8');
-    res.setHeader(
-      'Content-Disposition',
-      'attachment; filename=reporte_financiero_pagos.csv',
+    return this.csvDownload(
+      this.reportsService.exportPaymentsCsv(startDate, endDate),
+      'reporte_financiero_pagos.csv',
     );
-    res.send('\uFEFF' + csv);
+  }
+
+  private csvDownload(csv: AsyncIterable<string>, filename: string) {
+    return new StreamableFile(Readable.from(csv, { objectMode: false }), {
+      type: 'text/csv; charset=utf-8',
+      disposition: 'attachment; filename=' + filename,
+    });
   }
 }

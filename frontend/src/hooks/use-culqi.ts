@@ -161,13 +161,13 @@ export function useCulqi({ onToken, onError, onClose }: UseCulqiOptions) {
       },
       style: {
         logo: null, // Puedes poner la URL del logo de tu academia aquí
-        bannerColor: "#7c3aed", // Color violeta (primario de la plataforma)
-        buttonBackground: "#7c3aed",
-        menuColor: "#7c3aed",
-        linksColor: "#7c3aed",
+        bannerColor: "#064883",
+        buttonBackground: "#064883",
+        menuColor: "#064883",
+        linksColor: "#064883",
         buttonText: "Pagar",
         buttonTextColor: "#ffffff",
-        priceColor: "#7c3aed",
+        priceColor: "#064883",
       },
     });
 

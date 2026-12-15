@@ -44,9 +44,9 @@ if (missing.length > 0) {
       const result = await transporter.sendMail({
         from: process.env.MAIL_FROM,
         to: recipient,
-        subject: '[Prueba] Academia Virtual — SMTP operativo',
-        text: 'Este correo confirma que las alertas automáticas de Academia Virtual pueden enviarse correctamente.',
-        html: '<p>Este correo confirma que las alertas automáticas de <strong>Academia Virtual</strong> pueden enviarse correctamente.</p>',
+        subject: '[Prueba] VALECODE — SMTP operativo',
+        text: 'Este correo confirma que las alertas automáticas de VALECODE pueden enviarse correctamente.',
+        html: '<p>Este correo confirma que las alertas automáticas de <strong>VALECODE</strong> pueden enviarse correctamente.</p>',
       });
       if (!result.accepted?.length || result.rejected?.length) {
         throw new Error('El servidor no aceptó todos los destinatarios');

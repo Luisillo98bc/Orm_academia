@@ -83,6 +83,12 @@ export class ClassroomGradeDto {
 export class ReturnSubmissionDto {
   @IsString() @MinLength(1) @MaxLength(10000) feedback: string;
 }
+export class StartQuizDto {
+  @IsOptional()
+  @IsUUID()
+  attemptId?: string;
+}
+
 export class QuizAnswersDto {
   @IsArray()
   @ArrayMaxSize(100)

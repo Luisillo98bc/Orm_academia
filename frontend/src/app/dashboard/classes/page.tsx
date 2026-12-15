@@ -21,9 +21,10 @@ import { PageHeader } from "@/components/dashboard/page-header";
 import { EmptyState } from "@/components/dashboard/empty-state";
 import { SummaryStrip } from "@/components/dashboard/workspace-tabs";
 import { getCohortImageUrl } from "@/lib/media";
+import { QueryState } from "@/components/dashboard/query-state";
 
 const LEVEL_LABELS: Record<string, string> = {
-  BEGINNER: "Nivel Inicial",
+  BEGINNER: "Desde cero",
   INTERMEDIATE: "Nivel Intermedio",
   ADVANCED: "Nivel Avanzado",
 };
@@ -31,6 +32,7 @@ const LEVEL_LABELS: Record<string, string> = {
 export default function TeacherClassesPage() {
   const { user } = useAuth();
   const [classes, setClasses] = useState<Cohort[]>([]);
+  const [courseId, setCourseId] = useState("");
   const [loadedUserId, setLoadedUserId] = useState<string | null>(null);
   const loading = !user || loadedUserId !== user.id;
 
@@ -71,25 +73,27 @@ export default function TeacherClassesPage() {
       <EmptyState
         icon={<BookOpen className="h-6 w-6" />}
         title="Sin clases asignadas"
-        description="Aún no se te ha asignado ninguna cohorte para enseñar. Contacta a la administración."
+        description="Aún no se te ha asignado ninguna edición para enseñar. Contacta a la administración."
       />
     );
   }
 
-  const totalStudents = classes.reduce(
+  const visibleClasses = courseId ? classes.filter(cls => cls.courseId === courseId) : classes;
+  const totalStudents = visibleClasses.reduce(
     (sum, cls) => sum + (cls.enrolledCount ?? cls.enrollmentCount ?? 0),
     0,
   );
-  const activeCount = classes.filter(
+  const activeCount = visibleClasses.filter(
     (cls) => cls.isActive && new Date(cls.endDate) >= new Date(),
   ).length;
 
   return (
     <div className="space-y-6">
+      <QueryState onChange={params => setCourseId(params.get("course") ?? "")} />
       <PageHeader
         eyebrow="Operación docente"
         title="Mis clases"
-        description="Selecciona una cohorte para gestionar sílabo, asistencia, evaluaciones y acompañar a tus estudiantes."
+        description="Selecciona una edición para gestionar sílabo, asistencia, evaluaciones y acompañar a tus estudiantes."
         actions={
           <Button asChild variant="outline" size="sm" className="gap-2">
             <Link href="/dashboard/classes/evaluations">
@@ -101,14 +105,18 @@ export default function TeacherClassesPage() {
 
       <SummaryStrip
         items={[
-          { label: "Cohortes asignadas", value: classes.length },
+          { label: "Ediciones asignadas", value: visibleClasses.length },
           { label: "En curso / Activas", value: activeCount },
           { label: "Estudiantes a cargo", value: totalStudents },
         ]}
       />
 
+      {courseId && <div className="flex flex-wrap items-center gap-3 text-sm">
+        <span>{visibleClasses[0]?.course?.name ?? "No hay clases asignadas para este curso."}</span>
+        <Button asChild variant="outline" size="sm"><Link href="/dashboard/classes">Ver todas mis clases</Link></Button>
+      </div>}
       <div className="grid grid-cols-1 gap-6 md:grid-cols-2 lg:grid-cols-3">
-        {classes.map((cls) => {
+        {visibleClasses.map((cls) => {
           const enrolled = cls.enrolledCount ?? cls.enrollmentCount ?? 0;
           const capacity = cls.maxStudents || cls.maxCapacity || 30;
           const occupancyPct = Math.min(Math.round((enrolled / capacity) * 100), 100);
@@ -118,7 +126,7 @@ export default function TeacherClassesPage() {
               key={cls.id}
               className="group flex flex-col overflow-hidden rounded-xl border border-border/60 bg-card shadow-sm transition-all hover:border-primary/40 hover:shadow-md"
             >
-              <div className="relative h-36 overflow-hidden bg-gradient-to-br from-slate-900 via-blue-950 to-primary/80">
+              <div className="relative h-36 overflow-hidden bg-muted">
                 {getCohortImageUrl(cls) ? (
                   <Image
                     unoptimized
@@ -130,10 +138,10 @@ export default function TeacherClassesPage() {
                   />
                 ) : (
                   <div className="absolute inset-0 flex items-center justify-center opacity-30">
-                    <BookOpen className="h-14 w-14 text-white" aria-hidden="true" />
+                    <BookOpen className="h-14 w-14 text-muted-foreground" aria-hidden="true" />
                   </div>
                 )}
-                <div className="absolute inset-0 bg-gradient-to-t from-slate-950/75 to-transparent" />
+                <div className="pointer-events-none absolute inset-x-0 bottom-0 h-14 bg-gradient-to-t from-black/55 to-transparent" />
                 <span className="absolute left-4 top-4 rounded-md bg-white/95 px-2.5 py-1 text-[11px] font-semibold uppercase tracking-wide text-slate-900">
                   {(cls.course?.level && LEVEL_LABELS[cls.course.level]) || cls.course?.level || "Programa"}
                 </span>

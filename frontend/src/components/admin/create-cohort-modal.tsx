@@ -98,21 +98,21 @@ export function CreateCohortModal({
       onSuccess();
       onClose();
     } catch (err: unknown) {
-      setError(getErrorMessage(err, "Error al crear cohorte"));
+      setError(getErrorMessage(err, "Error al crear edición"));
     } finally {
       setLoading(false);
     }
   };
 
   return (
-    <Modal title="Crear cohorte" onClose={() => { if (!loading) onClose(); }}>
+    <Modal title="Crear edición" onClose={() => { if (!loading) onClose(); }}>
 
       <Card className="w-full max-w-md bg-background shadow-2xl border-border relative max-h-[90vh] overflow-y-auto animate-scale-in">
         <button type="button" onClick={onClose} aria-label="Cerrar formulario" className="absolute right-4 top-4 text-muted-foreground hover:text-foreground">
           <X className="h-5 w-5" />
         </button>
         <CardHeader>
-          <CardTitle>Abrir Nueva Cohorte</CardTitle>
+          <CardTitle>Abrir nueva edición</CardTitle>
         </CardHeader>
         <CardContent>
           {fetching ? (
@@ -158,8 +158,8 @@ export function CreateCohortModal({
                 </div>
               </div>
               <div className="space-y-2">
-                <label htmlFor="admin-create-cohort-modal-3" className="text-sm">Nombre de Cohorte</label>
-                <Input id="admin-create-cohort-modal-3" required value={formData.name} onChange={(e) => setFormData({...formData, name: e.target.value})} placeholder="Ej. Promoción 2026-I" />
+                <label htmlFor="admin-create-cohort-modal-3" className="text-sm">Nombre de la edición</label>
+                <Input id="admin-create-cohort-modal-3" required value={formData.name} onChange={(e) => setFormData({...formData, name: e.target.value})} placeholder="Ej. Verano 2027 · Grupo de la mañana" />
               </div>
               <div className="grid grid-cols-2 gap-4">
                 <div className="space-y-2">
@@ -228,7 +228,7 @@ export function CreateCohortModal({
                 </div>
               </div>
               <div className="space-y-2">
-                <label htmlFor="admin-create-cohort-modal-12" className="text-sm font-bold text-blue-500">Flyer de la Cohorte (Opcional)</label>
+                <label htmlFor="admin-create-cohort-modal-12" className="text-sm font-bold text-primary">Flyer de la Edición (Opcional)</label>
                 <Input id="admin-create-cohort-modal-12"
                   type="file"
                   accept="image/*"

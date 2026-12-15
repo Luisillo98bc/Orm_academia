@@ -27,7 +27,15 @@ export class DirectMessagesController {
   @Get('contacts')
   @ApiOperation({ summary: 'Obtener contactos disponibles para chat' })
   async getContacts(@CurrentUser() user: AuthenticatedUser) {
-    return this.dmService.getContacts(user.id, user.roles?.[0] || 'ESTUDIANTE');
+    const roles = user.roles ?? [];
+    const role = roles.includes('ADMIN')
+      ? 'ADMIN'
+      : roles.includes('DOCENTE')
+        ? 'DOCENTE'
+        : roles.includes('RRHH')
+          ? 'RRHH'
+          : roles[0] || 'ESTUDIANTE';
+    return this.dmService.getContacts(user.id, role);
   }
 
   @Get('unread')

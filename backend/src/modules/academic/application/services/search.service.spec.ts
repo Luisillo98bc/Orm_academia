@@ -73,6 +73,31 @@ describe('SearchService', () => {
     expect(result.prospects).toEqual([]);
     expect(prisma.user.findMany).not.toHaveBeenCalled();
     expect(prisma.prospect.findMany).not.toHaveBeenCalled();
+    expect(prisma.cohort.findMany).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: expect.objectContaining({
+          AND: [
+            {
+              OR: [
+                {
+                  enrollments: {
+                    some: {
+                      userId: 'student-1',
+                      deletedAt: null,
+                      status: { in: ['ACTIVE', 'COMPLETED'] },
+                    },
+                  },
+                },
+                {
+                  isActive: true,
+                  course: { isPublished: true, deletedAt: null },
+                },
+              ],
+            },
+          ],
+        }) as jest.AsymmetricMatcher,
+      }),
+    );
     expect(prisma.payment.findMany).toHaveBeenCalledWith(
       expect.objectContaining({
         where: expect.objectContaining({
@@ -107,7 +132,7 @@ describe('SearchService', () => {
     expect(prisma.cohort.findMany).toHaveBeenCalledWith(
       expect.objectContaining({
         where: expect.objectContaining({
-          teachers: { some: { id: 'teacher-1' } },
+          AND: [{ teachers: { some: { id: 'teacher-1' } } }],
         }) as jest.AsymmetricMatcher,
       }),
     );

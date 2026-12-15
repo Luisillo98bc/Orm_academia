@@ -1,9 +1,12 @@
 "use client";
 
+import { QueryState } from "@/components/dashboard/query-state";
+
 import type { Role, User } from "@/types/domain";
 
 import { useState, useEffect, useEffectEvent } from "react";
 import { fetchApi, getErrorMessage } from "@/lib/api";
+import { subscribeLiveSync } from "@/lib/live-sync";
 import { useAuth } from "@/components/auth-provider";
 import { Button } from "@/components/ui/button";
 import { Loader2, AlertCircle, PlusCircle, Mail, UserCircle, Pencil, Trash2, X, CheckCircle2 } from "lucide-react";
@@ -57,7 +60,13 @@ export default function UsersPage() {
     const timeoutId = window.setTimeout(() => {
       loadUsersEffect();
     }, 250);
-    return () => window.clearTimeout(timeoutId);
+    const unsubscribe = subscribeLiveSync(() => {
+      void loadUsersEffect();
+    });
+    return () => {
+      window.clearTimeout(timeoutId);
+      unsubscribe();
+    };
   }, [filterRole, page, search]);
 
   const handleEdit = (u: User) => {
@@ -112,12 +121,25 @@ export default function UsersPage() {
     }
   };
 
-  if (!user || user.roles[0] !== "ADMIN") {
-    return <div className="p-8 text-center text-red-500 font-bold">Acceso Denegado</div>;
+  if (!user || !user.roles?.includes("ADMIN")) {
+    return <div className="p-8 text-center text-destructive font-bold">Acceso Denegado</div>;
   }
 
   return (
     <div className="space-y-6">
+      <QueryState onChange={params => {
+        const userId = params.get("user");
+        const email = params.get("search");
+        if (!userId || !email) return;
+        setSearch(email);
+        setFilterRole("");
+        setPage(1);
+        const filter = new URLSearchParams({ search: email, limit: "20" });
+        void fetchApi("/users?" + filter).then((response: { data: User[] }) => {
+          const match = response.data.find(entry => entry.id === userId);
+          if (match && new URLSearchParams(window.location.search).get("user") === userId) setRecord(match);
+        }).catch(error => setError(getErrorMessage(error, "No se pudo abrir la ficha del usuario")));
+      }} />
       <PageHeader eyebrow="Acceso y roles" title="Directorio de usuarios" description="Gestiona docentes, estudiantes y administradores desde un directorio centralizado." actions={<Button onClick={() => setIsModalOpen(true)} className="gap-2">
           <PlusCircle className="h-4 w-4" /> Registrar Usuario
         </Button>} />
@@ -154,7 +176,7 @@ export default function UsersPage() {
         {loading ? (
            <div className="flex justify-center p-8"><Loader2 className="h-6 w-6 animate-spin text-primary" /></div>
         ) : (
-          <table className="w-full text-sm text-left">
+          <table data-mobile-records className="w-full text-sm text-left">
             <thead className="text-xs text-muted-foreground uppercase bg-muted/50 border-b border-border/50">
               <tr>
                 <th className="px-6 py-4 font-medium">Nombre Completo</th>
@@ -174,20 +196,20 @@ export default function UsersPage() {
               ) : (
                 usersList.map((u) => (
                   <tr key={u.id} className="hover:bg-muted/30 transition-colors">
-                    <td className="px-6 py-4">
-                      <div className="flex items-center gap-3">
-                        <UserCircle className="h-8 w-8 text-muted-foreground/50" />
-                        <button type="button" onClick={() => setRecord(u)} className="text-left font-semibold text-primary hover:underline" aria-label={`Ver ficha de ${u.firstName} ${u.lastName}`}>{u.firstName} {u.lastName}<span className="mt-0.5 block text-xs font-normal text-muted-foreground">Ver ficha</span></button>
+                    <td data-label="Nombre Completo" className="px-6 py-4">
+                      <div className="flex items-center gap-3 min-w-0">
+                        <UserCircle className="h-8 w-8 shrink-0 text-muted-foreground/50" />
+                        <button type="button" onClick={() => setRecord(u)} className="min-w-0 text-left font-semibold [overflow-wrap:anywhere] text-primary hover:underline" aria-label={`Ver ficha de ${u.firstName} ${u.lastName}`}>{u.firstName} {u.lastName}<span className="mt-0.5 block text-xs font-normal text-muted-foreground">Ver ficha</span></button>
                       </div>
                     </td>
-                    <td className="px-6 py-4">
-                      <div className="flex items-center gap-2 text-muted-foreground">
-                        <Mail className="h-4 w-4" />
-                        {u.email}
+                    <td data-label="Correo Electrónico" className="px-6 py-4">
+                      <div className="flex items-center gap-2 min-w-0 text-muted-foreground">
+                        <Mail className="h-4 w-4 shrink-0" />
+                        <span className="min-w-0 [overflow-wrap:anywhere]">{u.email}</span>
                       </div>
                     </td>
-                    <td className="px-6 py-4">
-                      <div className="flex gap-1">
+                    <td data-label="Rol Principal" className="px-6 py-4">
+                      <div className="flex flex-wrap gap-1">
                         {(u.roles || []).map((r: string | Role, idx: number) => {
                           const roleName = typeof r === 'string' ? r : r.name;
                           return (
@@ -198,13 +220,13 @@ export default function UsersPage() {
                         })}
                       </div>
                     </td>
-                    <td className="px-6 py-4">
+                    <td data-label="Estado" className="px-6 py-4">
                       <button onClick={() => handleToggleActive(u)} className="flex items-center gap-2 cursor-pointer hover:opacity-80 transition-opacity">
                         <span className={`w-2 h-2 rounded-full ${u.isActive ? 'bg-green-500' : 'bg-red-500'}`}></span>
                         <span>{u.isActive ? "Activo" : "Inactivo"}</span>
                       </button>
                     </td>
-                    <td className="px-6 py-4 text-right">
+                    <td data-label="Acciones" className="px-6 py-4 text-right">
                       <div className="flex items-center justify-end gap-2">
                         <Button size="sm" variant="ghost" onClick={() => handleEdit(u)} title="Editar">
                           <Pencil className="h-4 w-4" />

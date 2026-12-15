@@ -1,7 +1,7 @@
 "use client";
 
 import { useState, useEffect, useEffectEvent, useRef, useId } from "react";
-import { API_ORIGIN, fetchApi, getErrorMessage } from "@/lib/api";
+import { API_ORIGIN, fetchApi, getErrorMessage, getTabAccessToken } from "@/lib/api";
 import { Bell, Check, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
@@ -98,6 +98,9 @@ export function NotificationsBell() {
     // Connect to WebSocket using the unified API base URL
     const socket = io(`${API_ORIGIN}/notifications`, {
       withCredentials: true,
+      auth: (cb) => {
+        cb({ token: getTabAccessToken() });
+      },
     });
     let reconnectTimer: number | undefined;
     let disposed = false;
@@ -178,7 +181,7 @@ export function NotificationsBell() {
 
       {open && (
         <>
-          <div id={panelId} role="region" tabIndex={-1} aria-label="Notificaciones recientes" className="fixed right-4 top-16 sm:absolute sm:right-0 sm:top-full mt-2 w-[calc(100vw-2rem)] sm:w-80 bg-background rounded-xl border shadow-xl z-50 overflow-hidden">
+          <div id={panelId} role="region" tabIndex={-1} aria-label="Notificaciones recientes" className="fixed right-4 top-16 sm:absolute sm:right-0 sm:top-full mt-2 w-[calc(100vw-2rem)] sm:w-80 origin-top-right animate-[var(--animate-scale-in)] bg-background rounded-xl border border-border/60 shadow-[var(--shadow-raised)] z-50 overflow-hidden">
             <div className="flex items-center justify-between px-4 py-3 border-b border-border/50">
               <h3 className="font-semibold">Notificaciones</h3>
               <div className="flex items-center gap-3">
@@ -192,7 +195,7 @@ export function NotificationsBell() {
               </Button>
               </div>
             </div>
-            <div className="max-h-[300px] overflow-y-auto">
+            <div className="max-h-[300px] overflow-y-auto overscroll-contain">
               {notifications.length === 0 ? (
                 <div className="p-4 text-center text-sm text-muted-foreground">
                   No tienes notificaciones
@@ -225,7 +228,7 @@ export function NotificationsBell() {
                           </Link>
                         )}
                         {!n.isRead && (
-                          <Button variant="ghost" size="sm" className="h-5 px-2 text-[10px] ml-auto opacity-0 group-hover:opacity-100" onClick={() => markAsRead(n.id)}>
+                          <Button variant="ghost" size="sm" className="h-6 px-2 text-[11px] ml-auto opacity-100 sm:opacity-0 sm:group-hover:opacity-100 sm:group-focus-within:opacity-100 focus-visible:opacity-100" onClick={() => markAsRead(n.id)}>
                             Marcar leída
                           </Button>
                         )}

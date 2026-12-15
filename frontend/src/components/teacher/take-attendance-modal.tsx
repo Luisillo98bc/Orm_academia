@@ -16,11 +16,13 @@ export function TakeAttendanceModal({
   onClose,
   cohort,
   sessions,
+  initialSessionId = "",
 }: {
   isOpen: boolean;
   onClose: () => void;
   cohort: Cohort;
   sessions: ClassSession[];
+  initialSessionId?: string;
 }) {
   type AttendanceState = {
     isPresent: boolean;
@@ -29,7 +31,7 @@ export function TakeAttendanceModal({
     observation: string;
   };
 
-  const [selectedSessionId, setSelectedSessionId] = useState("");
+  const [selectedSessionId, setSelectedSessionId] = useState(initialSessionId);
   const [students, setStudents] = useState<User[]>([]);
   const [attendance, setAttendance] = useState<Record<string, AttendanceState>>({});
   const [hasExistingRecord, setHasExistingRecord] = useState(false);
@@ -201,9 +203,9 @@ export function TakeAttendanceModal({
         <CardContent className="pt-4 flex-1 overflow-y-auto space-y-4" id="printable-attendance">
           {/* Cabecera Oficial Imprimible */}
           <div className="hidden print:block mb-6 text-center border-b pb-4">
-            <h1 className="text-2xl font-black uppercase tracking-wider">ACADEMIA VIRTUAL — PLANILLA DE ASISTENCIA</h1>
+            <h1 className="text-2xl font-black uppercase tracking-wider">VALECODE — PLANILLA DE ASISTENCIA</h1>
             <p className="mt-1 text-sm font-semibold text-foreground">
-              Curso: <strong>{cohort?.course?.name}</strong> | Cohorte: <strong>{cohort?.name}</strong>
+              Curso: <strong>{cohort?.course?.name}</strong> | Edición: <strong>{cohort?.name}</strong>
             </p>
             <p className="text-xs text-muted-foreground">
               Sesión: <strong>{selectedSession?.title}</strong> | Fecha: <strong>{sessionDate}</strong> | Total Matriculados: <strong>{students.length}</strong>
@@ -236,11 +238,11 @@ export function TakeAttendanceModal({
             </div>
 
             {hasExistingRecord ? (
-              <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-bold bg-amber-500/10 text-amber-600 dark:text-amber-400 border border-amber-500/20">
+              <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-bold bg-warning text-warning-foreground border border-warning-foreground/25">
                 <Edit3 className="h-3.5 w-3.5" /> Modo Edición (Asistencia Ya Registrada)
               </span>
             ) : (
-              <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-bold bg-blue-500/10 text-blue-600 dark:text-blue-400 border border-blue-500/20">
+              <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-bold bg-primary/10 text-primary border border-primary/20">
                 <Check className="h-3.5 w-3.5" /> Nueva Sesión de Clase
               </span>
             )}
@@ -248,13 +250,13 @@ export function TakeAttendanceModal({
 
           {/* Resumen KPI Rápido */}
           <div className="grid grid-cols-2 gap-2 text-center text-xs font-bold no-print sm:grid-cols-4">
-            <div className="p-2 rounded-xl bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border border-emerald-500/20">
+            <div className="p-2 rounded-xl bg-success text-success-foreground border border-success-foreground/25">
               Presentes: {presentCount}
             </div>
-            <div className="p-2 rounded-xl bg-amber-500/10 text-amber-600 dark:text-amber-400 border border-amber-500/20">
+            <div className="p-2 rounded-xl bg-warning text-warning-foreground border border-warning-foreground/25">
               Justificados: {excusedCount}
             </div>
-            <div className="p-2 rounded-xl bg-red-500/10 text-red-600 dark:text-red-400 border border-red-500/20">
+            <div className="p-2 rounded-xl bg-[var(--error-surface)] text-[var(--error-text)] border border-[var(--error-text)]/25">
               Ausentes: {absentCount}
             </div>
             <div className="rounded-xl border border-border bg-muted/50 p-2 text-muted-foreground">
@@ -277,22 +279,22 @@ export function TakeAttendanceModal({
           ) : sessions.length === 0 && students.length === 0 ? (
             <div className="rounded-xl border border-dashed border-border bg-muted/20 p-8 text-center text-sm text-muted-foreground">
               <p className="font-semibold text-foreground">
-                No hay sesiones programadas para esta cohorte.
+                No hay sesiones programadas para esta edición.
               </p>
               <p className="mt-2">
                 {students.length > 0
                   ? `${students.length} estudiante(s) matriculado(s) activo(s). Programa primero una clase para poder tomar asistencia.`
-                  : "Programa primero una clase y verifica que existan matrículas activas para esta cohorte."}
+                  : "Programa primero una clase y verifica que existan matrículas activas para esta edición."}
               </p>
             </div>
           ) : students.length === 0 ? (
             <div className="rounded-xl border border-dashed border-border bg-muted/20 p-8 text-center text-sm">
-              <AlertCircle className="mx-auto mb-3 h-6 w-6 text-amber-500" />
+              <AlertCircle className="mx-auto mb-3 h-6 w-6 text-warning-foreground" />
               <p className="font-semibold text-foreground">
-                No hay estudiantes con matrícula activa en esta cohorte.
+                No hay estudiantes con matrícula activa en esta edición.
               </p>
               <p className="mx-auto mt-2 max-w-lg text-muted-foreground">
-                Crear la cuenta del estudiante no lo matricula automáticamente. Administración o RRHH debe matricularlo en esta cohorte exacta y aprobar el pago si corresponde.
+                Crear la cuenta del estudiante no lo matricula automáticamente. Administración o RRHH debe matricularlo en esta edición exacta y aprobar el pago si corresponde.
               </p>
               <Button variant="outline" size="sm" onClick={loadData} className="mt-4">
                 Actualizar lista
@@ -301,7 +303,7 @@ export function TakeAttendanceModal({
           ) : (
             <>
               {sessions.length === 0 && (
-                <div className="rounded-xl border border-amber-500/30 bg-amber-500/10 p-4 text-center text-sm" role="status">
+                <div className="rounded-xl border border-warning-foreground/25 bg-warning p-4 text-center text-sm" role="status">
                   <p className="font-semibold text-foreground">Hay {students.length} estudiantes matriculados.</p>
                   <p className="mt-1 text-muted-foreground">Programa una sesión de clase para habilitar los botones y guardar la asistencia.</p>
                 </div>
@@ -320,7 +322,7 @@ export function TakeAttendanceModal({
                         {idx + 1}. {student.firstName} {student.lastName}
                       </p>
                       <p className="text-xs text-muted-foreground">{student.email}</p>
-                      {!state.isMarked && <p className="mt-1 text-xs font-semibold text-amber-600 dark:text-amber-400">Pendiente de marcar</p>}
+                      {!state.isMarked && <p className="mt-1 text-xs font-semibold text-warning-foreground ">Pendiente de marcar</p>}
                     </div>
 
                     <div className="flex flex-wrap items-center justify-end gap-1.5 no-print">
@@ -328,7 +330,7 @@ export function TakeAttendanceModal({
                         size="sm"
                         disabled={!selectedSession}
                         variant={state.isMarked && state.isPresent ? "default" : "outline"}
-                        className={state.isMarked && state.isPresent ? "bg-emerald-600 font-bold text-white hover:bg-emerald-700" : "text-xs"}
+                        className={state.isMarked && state.isPresent ? "bg-success font-bold text-success-foreground hover:bg-success/80" : "text-xs"}
                         onClick={() =>
                           setAttendance((prev) => ({
                             ...prev,
@@ -343,7 +345,7 @@ export function TakeAttendanceModal({
                         size="sm"
                         disabled={!selectedSession}
                         variant={state.isMarked && !state.isPresent && state.isExcused ? "default" : "outline"}
-                        className={!state.isPresent && state.isExcused ? "bg-amber-600 hover:bg-amber-700 text-white font-bold" : "text-xs"}
+                        className={!state.isPresent && state.isExcused ? "bg-warning hover:bg-warning/80 text-warning-foreground font-bold" : "text-xs"}
                         onClick={() =>
                           setAttendance((prev) => ({
                             ...prev,

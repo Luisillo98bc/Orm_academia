@@ -20,6 +20,7 @@ import { RolesGuard } from '../src/modules/auth/infrastructure/guards/roles.guar
 import { PermissionsGuard } from '../src/modules/auth/infrastructure/guards/permissions.guard';
 
 describe('Voucher multipart and antivirus integration', () => {
+  const paymentId = '5830ac53-5525-4386-8eae-c5c72c13cdc8';
   let app: INestApplication;
   let scanner: Server | undefined;
   let root: string;
@@ -137,7 +138,7 @@ describe('Voucher multipart and antivirus integration', () => {
       const response = await request(
         app.getHttpServer() as Parameters<typeof request>[0],
       )
-        .post('/api/v1/payments/fixture-payment/voucher')
+        .post(`/api/v1/payments/${paymentId}/voucher`)
         .attach('file', buffer, { filename: name, contentType })
         .timeout(10000)
         .expect(201);
@@ -147,7 +148,7 @@ describe('Voucher multipart and antivirus integration', () => {
         readFileSync(join(root, 'vouchers', body.voucherUrl.split('/').pop()!)),
       ).toEqual(buffer);
       expect(uploadVoucher).toHaveBeenLastCalledWith(
-        'fixture-payment',
+        paymentId,
         body.voucherUrl,
         'fixture-student',
       );
@@ -160,7 +161,7 @@ describe('Voucher multipart and antivirus integration', () => {
       closeWithoutResult = true;
       try {
         await request(app.getHttpServer() as Parameters<typeof request>[0])
-          .post('/api/v1/payments/fixture-payment/voucher')
+          .post(`/api/v1/payments/${paymentId}/voucher`)
           .attach('file', Buffer.from('%PDF-1.7\nfixture'), {
             filename: 'voucher.pdf',
             contentType: 'application/pdf',

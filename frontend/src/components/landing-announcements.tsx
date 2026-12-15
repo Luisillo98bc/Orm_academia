@@ -2,6 +2,7 @@
 
 import { useEffect, useState, useCallback } from "react";
 import { API_URL } from "@/lib/api";
+import { subscribeLiveSync } from "@/lib/live-sync";
 import {
   ArrowRight,
   ChevronLeft,
@@ -10,7 +11,7 @@ import {
   Pause,
   Play,
 } from "lucide-react";
-import { motion, AnimatePresence } from "framer-motion";
+import { motion, AnimatePresence, useReducedMotion } from "framer-motion";
 import Link from "next/link";
 import { Button } from "@/components/ui/button";
 import Image from "next/image";
@@ -25,6 +26,7 @@ interface LandingAnnouncement {
 }
 
 export function LandingAnnouncements() {
+  const shouldReduceMotion = useReducedMotion();
   const [announcements, setAnnouncements] = useState<LandingAnnouncement[]>([]);
   const [current, setCurrent] = useState(0);
   const [direction, setDirection] = useState(0);
@@ -33,11 +35,30 @@ export function LandingAnnouncements() {
   const [isLoading, setIsLoading] = useState(true);
 
   useEffect(() => {
-    fetch(`${API_URL}/communication/announcements/public`)
-      .then((res) => (res.ok ? res.json() : []))
-      .then((data) => setAnnouncements(data || []))
-      .catch(() => setAnnouncements([]))
-      .finally(() => setIsLoading(false));
+    let mounted = true;
+    const loadPublicAnnouncements = () => {
+      fetch(`${API_URL}/communication/announcements/public`, { cache: "no-store" })
+        .then((res) => (res.ok ? res.json() : []))
+        .then((data) => {
+          if (!mounted) return;
+          const nextList = Array.isArray(data) ? data : [];
+          setAnnouncements(nextList);
+          setCurrent((prev) => (nextList.length ? prev % nextList.length : 0));
+        })
+        .catch(() => {
+          if (mounted) setAnnouncements([]);
+        })
+        .finally(() => {
+          if (mounted) setIsLoading(false);
+        });
+    };
+
+    loadPublicAnnouncements();
+    const unsubscribe = subscribeLiveSync(loadPublicAnnouncements);
+    return () => {
+      mounted = false;
+      unsubscribe();
+    };
   }, []);
 
   const next = useCallback(() => {
@@ -63,9 +84,9 @@ export function LandingAnnouncements() {
 
   if (isLoading) {
     return (
-      <section className="landing-announcements-section mx-auto max-w-7xl px-5 py-14 sm:px-8 lg:py-16" aria-label="Cargando anuncios" aria-busy="true">
-        <div className="mb-7 h-14 max-w-xl animate-pulse rounded-xl bg-slate-200/70 dark:bg-slate-800/70" />
-        <div className="min-h-[360px] animate-pulse rounded-[2rem] border border-slate-200 bg-slate-100/80 shadow-sm dark:border-slate-800 dark:bg-slate-900/60" />
+      <section className="public-content landing-announcements-section py-14 lg:py-16" aria-label="Cargando anuncios" aria-busy="true">
+        <div className="mb-7 h-14 max-w-xl animate-pulse rounded-xl bg-muted/70" />
+        <div className="min-h-[360px] animate-pulse rounded-[2rem] border border-border/60 bg-card/70 shadow-[var(--shadow-raised)]" />
       </section>
     );
   }
@@ -90,7 +111,7 @@ export function LandingAnnouncements() {
 
   const variants = {
     enter: (dir: number) => ({
-      x: dir > 0 ? 200 : -200,
+      x: shouldReduceMotion ? 0 : dir > 0 ? 48 : -48,
       opacity: 0,
     }),
     center: {
@@ -98,7 +119,7 @@ export function LandingAnnouncements() {
       opacity: 1,
     },
     exit: (dir: number) => ({
-      x: dir > 0 ? -200 : 200,
+      x: shouldReduceMotion ? 0 : dir > 0 ? -48 : 48,
       opacity: 0,
     }),
   };
@@ -107,7 +128,7 @@ export function LandingAnnouncements() {
     <section
       aria-label="Anuncios destacados"
       aria-roledescription="carrusel"
-      className="landing-announcements-section mx-auto max-w-7xl px-5 py-14 sm:px-8 lg:py-16"
+      className="public-content landing-announcements-section py-14 lg:py-16"
       onMouseEnter={() => setIsInteracting(true)}
       onMouseLeave={() => setIsInteracting(false)}
       onFocus={() => setIsInteracting(true)}
@@ -115,25 +136,17 @@ export function LandingAnnouncements() {
     >
       <div className="mb-7 flex flex-col justify-between gap-4 sm:flex-row sm:items-end">
         <div>
-          <p className="mb-2 text-xs font-bold uppercase tracking-[0.2em] text-rose-800 dark:text-rose-300">
-            Novedades y ofertas
-          </p>
-          <h2 className="text-2xl font-extrabold tracking-[-0.04em] text-slate-950 dark:text-white sm:text-3xl">
+          <h2 className="text-2xl font-extrabold tracking-[-0.04em] text-foreground sm:text-3xl">
             Promociones y próximas convocatorias
           </h2>
         </div>
-        <div className="inline-flex w-fit items-center gap-2 rounded-full border border-rose-200 bg-rose-50 px-3.5 py-2 text-xs font-bold text-rose-950 shadow-sm dark:border-rose-400/30 dark:bg-rose-400/10 dark:text-rose-200">
-          <span className="h-2 w-2 rounded-full bg-rose-800" />
-          {announcements.length} {announcements.length === 1 ? "oferta vigente" : "ofertas vigentes"}
-        </div>
       </div>
 
-      <div className="relative overflow-hidden rounded-[2rem] border border-rose-200 bg-gradient-to-br from-[#fffaf7] via-[#faf7f5] to-[#f5e7e5] p-5 shadow-[0_28px_64px_-24px_rgba(76,29,49,0.2)] sm:p-8 lg:p-10">
-        <div className="pointer-events-none absolute inset-x-0 top-0 h-1.5 bg-gradient-to-r from-slate-800 via-rose-900 to-rose-700" />
+      <div className="overflow-hidden rounded-3xl border border-border bg-card p-5 sm:p-8 lg:p-10">
 
         <div className="relative z-10 pt-1">
           <div className="mb-8 flex flex-wrap items-center justify-between gap-4">
-            <div className="inline-flex items-center gap-2 rounded-full bg-rose-950 px-3.5 py-1.5 text-[11px] font-extrabold uppercase tracking-[0.18em] text-white shadow-sm">
+            <div className="inline-flex items-center gap-2 rounded-full bg-primary/10 px-3.5 py-1.5 text-xs font-semibold text-primary">
               <Megaphone className="h-3.5 w-3.5" />
               <span>Oferta destacada</span>
             </div>
@@ -142,7 +155,7 @@ export function LandingAnnouncements() {
               <div className="flex items-center gap-2" aria-label="Controles de anuncios">
                 <button
                   onClick={() => setIsPaused((paused) => !paused)}
-                  className="focus-ring flex h-11 w-11 items-center justify-center rounded-full border border-slate-900/15 bg-white/70 text-slate-900 transition hover:border-rose-800/40 hover:bg-white"
+                  className="focus-ring flex h-11 w-11 items-center justify-center rounded-full border border-border bg-background text-foreground transition-colors hover:bg-muted"
                   aria-label={isPaused ? "Reanudar anuncios" : "Pausar anuncios"}
                   aria-pressed={isPaused}
                 >
@@ -150,17 +163,17 @@ export function LandingAnnouncements() {
                 </button>
                 <button
                   onClick={prev}
-                  className="focus-ring flex h-11 w-11 items-center justify-center rounded-full border border-slate-900/15 bg-white/70 text-slate-900 transition hover:border-rose-800/40 hover:bg-white"
+                  className="focus-ring flex h-11 w-11 items-center justify-center rounded-full border border-border bg-background text-foreground transition-colors hover:bg-muted"
                   aria-label="Anuncio anterior"
                 >
                   <ChevronLeft className="h-5 w-5" />
                 </button>
-                <span className="min-w-12 text-center text-xs font-bold tabular-nums text-stone-900" aria-live="polite">
+                <span className="min-w-12 text-center text-xs font-bold tabular-nums text-foreground" aria-live="polite">
                   {String(current + 1).padStart(2, "0")} / {String(announcements.length).padStart(2, "0")}
                 </span>
                 <button
                   onClick={next}
-                  className="focus-ring flex h-11 w-11 items-center justify-center rounded-full border border-slate-900/15 bg-white/70 text-slate-900 transition hover:border-rose-800/40 hover:bg-white"
+                  className="focus-ring flex h-11 w-11 items-center justify-center rounded-full border border-border bg-background text-foreground transition-colors hover:bg-muted"
                   aria-label="Siguiente anuncio"
                 >
                   <ChevronRight className="h-5 w-5" />
@@ -177,24 +190,23 @@ export function LandingAnnouncements() {
               initial="enter"
               animate="center"
               exit="exit"
-              transition={{ duration: 0.35, ease: "easeInOut" }}
+              transition={{ duration: shouldReduceMotion ? 0.15 : 0.25, ease: [0.23, 1, 0.32, 1] }}
               role="group"
               aria-roledescription="anuncio"
               aria-label={`${current + 1} de ${announcements.length}`}
               className="grid items-center gap-8 md:grid-cols-12 lg:gap-12"
             >
               <div className="space-y-5 md:col-span-7">
-                <p className="text-xs font-bold uppercase tracking-[0.22em] text-rose-900">Beneficio por tiempo limitado</p>
-                <h3 className="max-w-2xl text-3xl font-extrabold leading-[1.08] tracking-[-0.04em] text-stone-900 sm:text-4xl lg:text-[2.75rem]">
+                <h3 className="max-w-2xl text-3xl font-extrabold leading-[1.08] tracking-[-0.04em] text-foreground sm:text-4xl lg:text-[2.75rem]">
                   {slide.title}
                 </h3>
-                <p className="max-w-xl text-sm leading-7 text-stone-700 sm:text-base">
+                <p className="max-w-xl text-sm leading-7 text-muted-foreground sm:text-base">
                   {slide.content}
                 </p>
 
                 {slide.ctaText && slide.ctaUrl && (
                   <div className="pt-2">
-                    <Button asChild className="h-12 rounded-full bg-rose-950 px-6 text-sm font-extrabold text-white shadow-lg transition hover:bg-rose-900">
+                    <Button asChild className="h-12 rounded-full px-6 text-sm font-semibold">
                       <Link href={targetUrl}>
                         <span>{slide.ctaText}</span>
                         <ArrowRight className="ml-2 h-4 w-4" />
@@ -206,23 +218,18 @@ export function LandingAnnouncements() {
 
               <div className="flex items-center justify-center md:col-span-5">
                 {slide.imageUrl ? (
-                  <div className="group relative aspect-[16/10] w-full max-w-md overflow-hidden rounded-[1.35rem] border-2 border-rose-300/60 bg-slate-950/20 shadow-[0_24px_50px_-20px_rgba(15,23,42,0.55)]">
+                  <div className="group relative aspect-[16/10] w-full max-w-md overflow-hidden rounded-[1.35rem] border border-border bg-muted">
                     <Image
                       unoptimized
                       fill
                       sizes="(min-width: 1024px) 36vw, (min-width: 768px) 42vw, 100vw"
                       src={slide.imageUrl}
                       alt={slide.title}
-                      className="object-cover transition-transform duration-700 group-hover:scale-[1.03]"
+                      className="object-cover transition-transform duration-200 ease-[var(--ease-out)] group-hover:scale-[1.03]"
                     />
-                    <div className="pointer-events-none absolute inset-0 bg-gradient-to-tr from-slate-950/25 via-transparent to-white/10" />
-                    <div className="absolute bottom-3 left-3 inline-flex items-center gap-2 rounded-full border border-white/20 bg-slate-950/75 px-3 py-1.5 text-[10px] font-semibold uppercase tracking-[0.16em] text-white backdrop-blur-md">
-                      <span className="h-1.5 w-1.5 rounded-full bg-rose-300" />
-                      NTS KIDS
-                    </div>
                   </div>
-                  ) : (
-                  <div className="flex aspect-[16/10] w-full max-w-md items-center justify-center rounded-[1.35rem] border border-rose-200 bg-white/55 text-rose-900">
+                ) : (
+                  <div className="flex aspect-[16/10] w-full max-w-md items-center justify-center rounded-[1.35rem] border border-border bg-muted text-primary">
                     <Megaphone className="h-16 w-16" />
                   </div>
                 )}

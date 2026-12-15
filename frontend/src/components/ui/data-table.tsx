@@ -1,8 +1,9 @@
 "use client";
 
-import { isValidElement, useId, useState } from "react";
+import { isValidElement, useId, useRef, useState } from "react";
 import { Search, ChevronLeft, ChevronRight, Loader2, Filter } from "lucide-react";
 import { cn } from "@/lib/utils";
+import { usePanelDismissal } from "@/lib/use-panel-dismissal";
 
 export interface DataTableColumn<T> {
   key: string;
@@ -65,6 +66,16 @@ export function DataTable<T extends object>({
   const [page, setPage] = useState(1);
   const [activeFilters, setActiveFilters] = useState<Record<string, string>>({});
   const [showFilters, setShowFilters] = useState(false);
+  const filterPanel = useRef<HTMLDivElement>(null);
+  const filterButton = useRef<HTMLButtonElement>(null);
+
+  usePanelDismissal({
+    open: showFilters && filters.length > 0,
+    panel: filterPanel,
+    trigger: filterButton,
+    media: "(max-width: 47.999rem), (pointer: coarse)",
+    onClose: () => setShowFilters(false),
+  });
 
   const isServerPaginated = Boolean(serverPagination);
   const currentSearch = serverPagination?.search ?? search;
@@ -138,13 +149,15 @@ export function DataTable<T extends object>({
         {/* Filter toggle */}
         {filters.length > 0 && (
           <button
-            onClick={() => setShowFilters(!showFilters)}
+            ref={filterButton}
+            type="button"
+            onClick={() => setShowFilters((previous) => !previous)}
             aria-expanded={showFilters}
             aria-controls={filterId}
             className={cn(
               "flex h-11 items-center gap-2 rounded-lg border px-4 text-sm transition-colors",
               hasActiveFilters
-                ? "border-primary/50 bg-primary/10 text-primary"
+                ? "border-primary/50 bg-accent text-accent-foreground"
                 : "border-border/50 bg-muted/30 text-muted-foreground hover:bg-muted"
             )}
           >
@@ -156,7 +169,7 @@ export function DataTable<T extends object>({
 
       {/* Filter dropdowns */}
       {showFilters && filters.length > 0 && (
-        <div id={filterId} className="flex flex-wrap gap-3 rounded-lg border border-border/70 bg-muted/20 p-4">
+        <div ref={filterPanel} id={filterId} className="flex flex-wrap gap-3 rounded-lg border border-border/70 bg-muted/20 p-4">
           {filters.map((filter) => (
             <div key={filter.key} className="flex flex-col gap-1">
               <label className="text-xs font-medium text-muted-foreground" htmlFor={`${filterId}-${filter.key}`}>{filter.label}</label>
@@ -215,7 +228,7 @@ export function DataTable<T extends object>({
       ) : (
         <div className="dashboard-panel overflow-hidden">
           <div className="overflow-x-auto">
-            <table className="w-full text-sm">
+            <table data-mobile-records className="w-full text-sm">
               <thead>
                 <tr className="border-b border-border/70 bg-muted/30">
                   {columns.map((col) => (
@@ -235,10 +248,10 @@ export function DataTable<T extends object>({
                   return (
                   <tr
                     key={typeof itemId === "string" || typeof itemId === "number" ? itemId : idx}
-                    className="border-b border-border/50 last:border-0 transition-colors hover:bg-muted/25"
+                    className="border-b border-border/50 last:border-0 transition-colors hover:bg-accent"
                   >
                     {columns.map((col) => (
-                      <td key={col.key} className={cn("px-4 py-3", col.className)}>
+                      <td data-label={col.header} key={col.key} className={cn("px-4 py-3", col.className)}>
                         {col.render ? col.render(item) : renderCellValue(getProperty(item, col.key))}
                       </td>
                     ))}
@@ -254,7 +267,7 @@ export function DataTable<T extends object>({
       {/* Pagination */}
       {!loading && total > effectivePageSize && (
         <div className="flex items-center justify-between px-1">
-          <p className="text-xs text-muted-foreground">
+          <p className="text-xs text-muted-foreground tabular-nums">
             Mostrando {(safeCurrentPage - 1) * effectivePageSize + 1}–{Math.min(safeCurrentPage * effectivePageSize, total)} de {total}
           </p>
           <div className="flex items-center gap-1">

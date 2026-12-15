@@ -1,4 +1,4 @@
-import { Inject, Injectable } from '@nestjs/common';
+import { BadRequestException, Inject, Injectable } from '@nestjs/common';
 import type { ICohortRepository } from '../../domain/repositories/cohort.repository.interface';
 import { COHORT_REPOSITORY } from '../../domain/repositories/cohort.repository.interface';
 import { CreateCohortDto } from '../dtos/create-cohort.dto';
@@ -12,6 +12,11 @@ export class ManageCohortUseCase {
   ) {}
 
   async createCohort(dto: CreateCohortDto): Promise<CohortEntity> {
+    if (dto.endDate && dto.startDate && dto.endDate < dto.startDate) {
+      throw new BadRequestException(
+        'La fecha de fin debe ser igual o posterior a la fecha de inicio',
+      );
+    }
     return this.cohortRepository.create(dto);
   }
 
@@ -50,10 +55,42 @@ export class ManageCohortUseCase {
       endDate?: Date;
       isActive?: boolean;
       discountPercentage?: number;
-      discountEndsAt?: Date;
+      discountEndsAt?: Date | null;
       imageUrl?: string;
     },
   ): Promise<CohortEntity> {
+    if (
+      data.startDate !== undefined ||
+      data.endDate !== undefined ||
+      data.maxStudents !== undefined
+    ) {
+      const existing = await this.cohortRepository.findById(id);
+      if (existing) {
+        const nextStart = data.startDate ?? existing.startDate;
+        const nextEnd = data.endDate ?? existing.endDate;
+        if (nextEnd < nextStart) {
+          throw new BadRequestException(
+            'La fecha de fin debe ser igual o posterior a la fecha de inicio',
+          );
+        }
+        if (
+          data.maxStudents !== undefined &&
+          data.maxStudents < (existing.enrollmentCount ?? 0)
+        ) {
+          throw new BadRequestException(
+            'No puedes reducir los cupos por debajo de las matrículas vigentes',
+          );
+        }
+      } else if (
+        data.startDate &&
+        data.endDate &&
+        data.endDate < data.startDate
+      ) {
+        throw new BadRequestException(
+          'La fecha de fin debe ser igual o posterior a la fecha de inicio',
+        );
+      }
+    }
     return this.cohortRepository.update(id, data);
   }
 

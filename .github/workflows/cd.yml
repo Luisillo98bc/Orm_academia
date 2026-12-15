@@ -33,6 +33,7 @@ jobs:
           test -n "$DEPLOY_PATH"
           cd "$DEPLOY_PATH"
           set -a
+          . deploy/.env.production
           . deploy/.env.tunnel
           set +a
 
@@ -51,8 +52,8 @@ jobs:
           compose exec -T db pg_dump -U postgres -d academia_virtual -Fc \
             > "backups/pre-deploy-$RELEASE_SHA.dump"
           compose build backend frontend
-          compose run --rm backend npx prisma migrate deploy \
+          compose run --rm -e DIRECT_URL backend npx prisma migrate deploy \
             --schema=../database/prisma/schema.prisma
           compose up -d --wait --wait-timeout 180 backend frontend clamav cloudflared
-          compose exec -T backend node -e "fetch('http://127.0.0.1:3000/api/v1/health/ready').then(r=>{if(!r.ok)process.exit(1)}).catch(()=>process.exit(1))"
+          compose exec -T frontend node --input-type=module - < deploy/smoke.mjs
           compose ps

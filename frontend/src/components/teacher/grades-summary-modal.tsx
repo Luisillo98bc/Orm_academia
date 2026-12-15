@@ -14,7 +14,7 @@ import {
   Printer,
   Award,
 } from "lucide-react";
-import type { Cohort, Deliverable, Evaluation, User } from "@/types/domain";
+import type { Cohort, Evaluation, User } from "@/types/domain";
 import { toast } from "sonner";
 
 interface GradeSummaryCell {
@@ -28,7 +28,11 @@ interface StudentGradeSummary {
   gradesMap: Record<string, GradeSummaryCell>;
   finalGrade: number;
   isPassed: boolean;
-  attendanceRate: number;
+  missingGrades: number;
+  readyForGradesCertificate: boolean;
+  readyForCompletionCertificate: boolean;
+  reason?: string;
+  attendanceRate: number | null;
   totalClasses: number;
   presentCount: number;
 }
@@ -49,6 +53,7 @@ export function GradesSummaryModal({
   cohort: Cohort;
 }) {
   const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState("");
   const [data, setData] = useState<GradesSummaryData | null>(null);
   const [issuingCertificate, setIssuingCertificate] = useState<string | null>(
     null,
@@ -56,95 +61,12 @@ export function GradesSummaryModal({
 
   const loadGradesSummary = async () => {
     setLoading(true);
+    setLoadError("");
     try {
-      let res;
-      try {
-        res = await fetchApi(`/academic/cohorts/${cohort.id}/grades-summary`);
-      } catch {
-        try {
-          res = await fetchApi(
-            `/evaluations/cohort/${cohort.id}/grades-summary`,
-          );
-        } catch {
-          // Fallback resiliente en frontend si el proceso backend está desactualizado
-          const [studentsList, evaluationsRaw] = await Promise.all([
-            fetchApi(`/academic/cohorts/${cohort.id}/students`).catch(
-              () => cohort.students || [],
-            ),
-            fetchApi(`/evaluations/cohort/${cohort.id}`).catch(() => []),
-          ]);
-
-          const evaluations = Array.isArray(evaluationsRaw)
-            ? evaluationsRaw
-            : evaluationsRaw?.data || [];
-          const students = Array.isArray(studentsList) ? studentsList : [];
-          const totalWeight = evaluations.reduce(
-            (acc: number, evaluation: Evaluation) =>
-              acc + (evaluation.weight || 0),
-            0,
-          );
-
-          const studentsSummary = students.map((student: User) => {
-            let weightedScore = 0;
-            const gradesMap: Record<string, GradeSummaryCell> = {};
-
-            evaluations.forEach((ev: Evaluation) => {
-              const deliverables = ev.deliverables || [];
-              const deliverable = deliverables.find(
-                (item: Deliverable) => item.studentId === student.id,
-              );
-              const grade = deliverable?.grade;
-
-              if (grade && grade.score !== undefined && grade.score !== null) {
-                const normScore =
-                  (grade.score / (ev.maxScore || 20)) * (ev.weight || 0);
-                weightedScore += normScore;
-                gradesMap[ev.id] = {
-                  score: grade.score,
-                  feedback: grade.feedback ?? null,
-                  status: grade.status || "GRADED",
-                };
-              } else if (deliverable) {
-                gradesMap[ev.id] = {
-                  score: null,
-                  feedback: null,
-                  status: "PENDING_GRADE",
-                };
-              } else {
-                gradesMap[ev.id] = {
-                  score: null,
-                  feedback: null,
-                  status: "NOT_SUBMITTED",
-                };
-              }
-            });
-
-            const finalGrade =
-              totalWeight > 0
-                ? Math.round((weightedScore / totalWeight) * 20 * 100) / 100
-                : 0;
-
-            return {
-              student,
-              gradesMap,
-              finalGrade,
-              isPassed: finalGrade >= 13,
-              attendanceRate: 100,
-              totalClasses: 0,
-              presentCount: 0,
-            };
-          });
-
-          res = {
-            evaluations,
-            studentsSummary,
-            totalWeight,
-          };
-        }
-      }
-      setData(res);
+      const summary = await fetchApi(`/academic/cohorts/${cohort.id}/grades-summary`) as GradesSummaryData;
+      setData(summary);
     } catch (err) {
-      console.error("Error al cargar acta de notas:", err);
+      setLoadError(err instanceof Error ? err.message : "No se pudo cargar el acta de notas.");
     } finally {
       setLoading(false);
     }
@@ -257,10 +179,10 @@ export function GradesSummaryModal({
           {/* Cabecera Oficial de Impresión */}
           <div className="hidden print:block mb-6 text-center border-b pb-4">
             <h1 className="text-2xl font-black uppercase tracking-wider">
-              ACADEMIA VIRTUAL — ACTA CONSOLIDADA DE NOTAS
+              VALECODE — ACTA CONSOLIDADA DE NOTAS
             </h1>
             <p className="mt-1 text-sm font-semibold text-foreground">
-              Curso: <strong>{cohort?.course?.name}</strong> | Cohorte:{" "}
+              Curso: <strong>{cohort?.course?.name}</strong> | Edición:{" "}
               <strong>{cohort?.name}</strong>
             </p>
             <p className="text-xs text-muted-foreground">
@@ -277,10 +199,14 @@ export function GradesSummaryModal({
                 Calculando promedios y consolidado de evaluaciones...
               </p>
             </div>
+          ) : loadError ? (
+            <div role="alert" className="rounded-xl border border-destructive/30 bg-destructive/10 p-6 text-center text-sm text-destructive">
+              {loadError}
+            </div>
           ) : !data || data.studentsSummary?.length === 0 ? (
             <div className="text-center py-16 text-muted-foreground text-sm">
               No hay estudiantes matriculados o evaluaciones registradas en esta
-              cohorte.
+              edición.
             </div>
           ) : (
             <div className="space-y-4">
@@ -312,7 +238,7 @@ export function GradesSummaryModal({
                   <p className="text-2xl font-black text-red-600 dark:text-red-400">
                     {
                       data.studentsSummary.filter(
-                        (student) => !student.isPassed,
+                         (student) => data.evaluations.length > 0 && student.missingGrades === 0 && !student.isPassed,
                       ).length
                     }
                   </p>
@@ -330,7 +256,7 @@ export function GradesSummaryModal({
               {/* Grades Table */}
               <div className="border border-border/60 rounded-xl overflow-hidden shadow-sm">
                 <div className="overflow-x-auto">
-                  <table className="w-full text-xs text-left border-collapse">
+                  <table data-mobile-records className="w-full text-xs text-left border-collapse">
                     <thead className="bg-muted/70 text-foreground font-bold uppercase border-b border-border/60">
                       <tr>
                         <th className="p-3 min-w-[180px]">Estudiante</th>
@@ -362,7 +288,7 @@ export function GradesSummaryModal({
                           key={item.student.id}
                           className="hover:bg-muted/30 transition-colors"
                         >
-                          <td className="p-3 font-semibold text-foreground">
+                          <td data-label="Estudiante" className="p-3 font-semibold text-foreground">
                             <div>
                               {item.student.firstName} {item.student.lastName}
                             </div>
@@ -370,15 +296,17 @@ export function GradesSummaryModal({
                               {item.student.email}
                             </span>
                           </td>
-                          <td className="p-3 text-center font-semibold">
+                          <td data-label="Asistencia" className="p-3 text-center font-semibold">
                             <span
                               className={`px-2 py-0.5 rounded-full text-[11px] ${
-                                item.attendanceRate >= 80
+                                item.attendanceRate === null
+                                  ? "bg-muted text-muted-foreground"
+                                  : item.attendanceRate >= 80
                                   ? "bg-emerald-500/10 text-emerald-600 dark:text-emerald-400"
                                   : "bg-amber-500/10 text-amber-600 dark:text-amber-400"
                               }`}
                             >
-                              {item.attendanceRate}%
+                              {item.attendanceRate === null ? "Sin registro" : `${item.attendanceRate}%`}
                             </span>
                           </td>
 
@@ -387,7 +315,7 @@ export function GradesSummaryModal({
                             const score = gradeInfo?.score;
 
                             return (
-                              <td
+                              <td data-label={ev.title}
                                 key={ev.id}
                                 className="p-3 text-center font-medium"
                               >
@@ -408,12 +336,17 @@ export function GradesSummaryModal({
                             );
                           })}
 
-                          <td className="p-3 text-center bg-primary/5 font-black text-sm text-primary">
-                            {item.finalGrade} / 20
+                          <td data-label="Promedio final" className="p-3 text-center bg-primary/5 font-black text-sm text-primary">
+                            {data.evaluations.length === 0 ? "—" : `${item.finalGrade} / 20`}
+                            {item.missingGrades > 0 && <span className="block text-xs font-medium text-muted-foreground">Provisional</span>}
                           </td>
 
-                          <td className="p-3 text-center">
-                            {item.isPassed ? (
+                          <td data-label="Estado" className="p-3 text-center">
+                            {data.evaluations.length === 0 || item.missingGrades > 0 ? (
+                              <span className="text-xs font-semibold text-muted-foreground">
+                                {item.missingGrades > 0 ? "Notas pendientes" : "Sin evaluaciones"}
+                              </span>
+                            ) : item.isPassed ? (
                               <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-emerald-500/10 text-emerald-600 dark:text-emerald-400">
                                 <CheckCircle2 className="h-3 w-3" /> Aprobado
                               </span>
@@ -423,21 +356,21 @@ export function GradesSummaryModal({
                               </span>
                             )}
                           </td>
-                          <td className="p-3 text-center no-print">
+                          <td data-label="Certificados" className="p-3 text-center no-print">
                             <Button
                               type="button"
                               variant="outline"
                               size="sm"
                               className="gap-1"
                               disabled={
-                                !item.isPassed || issuingCertificate !== null
+                                !item.readyForGradesCertificate || issuingCertificate !== null
                               }
                               onClick={() =>
                                 void issueCertificate(item.student.id, "GRADES")
                               }
                               title={
-                                !item.isPassed
-                                  ? "Disponible para estudiantes aprobados"
+                                !item.readyForGradesCertificate
+                                  ? item.reason ?? "Requiere notas publicadas"
                                   : "Emitir certificado de notas"
                               }
                             >
@@ -455,7 +388,7 @@ export function GradesSummaryModal({
                               size="sm"
                               className="gap-1"
                               disabled={
-                                !item.isPassed || issuingCertificate !== null
+                                !item.readyForCompletionCertificate || issuingCertificate !== null
                               }
                               onClick={() =>
                                 void issueCertificate(
@@ -464,8 +397,8 @@ export function GradesSummaryModal({
                                 )
                               }
                               title={
-                                !item.isPassed
-                                  ? "Disponible para estudiantes aprobados"
+                                !item.readyForCompletionCertificate
+                                  ? item.reason
                                   : "Emitir certificado de finalización"
                               }
                             >
@@ -477,6 +410,7 @@ export function GradesSummaryModal({
                               )}
                               Curso
                             </Button>
+                            {item.reason && <p className="mt-1 text-xs text-muted-foreground">{item.reason}</p>}
                           </td>
                         </tr>
                       ))}

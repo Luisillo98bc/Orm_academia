@@ -4,4 +4,6 @@ export interface AuthenticatedUser {
   email: string;
   roles: string[];
   permissions: string[];
+  sessionId?: string;
+  sessionIdleExpiresAt?: Date | null;
 }

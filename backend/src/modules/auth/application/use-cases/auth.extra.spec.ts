@@ -143,6 +143,7 @@ describe('RefreshSessionService', () => {
   });
 
   it('rotates a valid session and binds access to the replacement session', async () => {
+    const idleExpiresAt = new Date(Date.now() + 120_000);
     const transaction = {
       refreshSession: {
         findUnique: jest.fn().mockResolvedValue({
@@ -168,7 +169,7 @@ describe('RefreshSessionService', () => {
             ],
           },
         }),
-        updateMany: jest.fn().mockResolvedValue({ count: 1 }),
+        updateManyAndReturn: jest.fn().mockResolvedValue([{ idleExpiresAt }]),
         create: jest.fn().mockResolvedValue({}),
       },
     };
@@ -189,13 +190,26 @@ describe('RefreshSessionService', () => {
       sub: 'user-1',
       sid: expect.stringMatching(/^[a-f0-9]{64}$/) as jest.AsymmetricMatcher,
     });
+    expect(transaction.refreshSession.create).toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: expect.objectContaining({
+          idleExpiresAt,
+        }) as jest.AsymmetricMatcher,
+      }),
+    );
   });
 
   it('rejects invalid, reused, expired and concurrently revoked sessions', async () => {
     const findUnique = jest.fn();
     const updateMany = jest.fn().mockResolvedValue({ count: 1 });
+    const updateManyAndReturn = jest.fn().mockResolvedValue([]);
     const transaction = {
-      refreshSession: { findUnique, updateMany, create: jest.fn() },
+      refreshSession: {
+        findUnique,
+        updateMany,
+        updateManyAndReturn,
+        create: jest.fn(),
+      },
     };
     (prisma.$transaction as jest.Mock).mockImplementation(
       (callback: (tx: unknown) => unknown) => callback(transaction),
@@ -224,7 +238,6 @@ describe('RefreshSessionService', () => {
       expiresAt: new Date(Date.now() + 1000),
       user: { isActive: true, deletedAt: null, roles: [] },
     });
-    updateMany.mockResolvedValue({ count: 0 });
     await expect(service.rotate('race', {})).rejects.toThrow(
       'La sesión ya fue utilizada',
     );

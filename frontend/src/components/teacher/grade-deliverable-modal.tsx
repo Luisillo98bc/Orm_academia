@@ -52,7 +52,7 @@ export function GradeDeliverableModal({ isOpen, onClose, onSuccess, evaluation, 
 
           <div className="bg-muted/50 p-4 rounded-lg mb-6 border border-border/50">
             <h4 className="text-sm font-semibold mb-2">Trabajo Entregado</h4>
-            <a href={resolveFileUrl(deliverable.fileUrl)} target="_blank" rel="noreferrer" className="text-sm text-blue-500 hover:underline break-all">
+            <a href={resolveFileUrl(deliverable.fileUrl)} target="_blank" rel="noreferrer" className="text-sm text-primary hover:underline break-all">
               {deliverable.fileUrl}
             </a>
             <p className="text-xs text-muted-foreground mt-2">{`“${deliverable.comment || 'Sin comentarios'}”`}</p>

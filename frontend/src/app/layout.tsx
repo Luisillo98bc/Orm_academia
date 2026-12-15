@@ -1,4 +1,5 @@
-import type { Metadata } from "next";
+import { ACADEMY_NAME, VALECODE_ASSETS } from "@/lib/brand";
+import type { Metadata, Viewport } from "next";
 import "./globals.css";
 import { ThemeProvider } from "@/components/theme-provider";
 import { Navbar } from "@/components/navbar";
@@ -7,17 +8,29 @@ import { FloatingWhatsApp } from "@/components/floating-whatsapp";
 import { AuthProvider } from "@/components/auth-provider";
 import { ConfirmProvider } from "@/components/confirm-provider";
 import { PrivacyConsentBanner } from "@/components/privacy-consent-banner";
-import { PwaRegister } from "@/components/pwa-register";
+import { PwaProvider } from "@/components/pwa-provider";
 import { OfflineIndicator } from "@/components/offline-indicator";
 import { GoogleAnalytics } from "@/components/google-analytics";
 import {
   absoluteSiteUrl,
+  absoluteMediaUrl,
   getPublicCourses,
   getPublicSettings,
   siteUrl,
 } from "@/lib/public-seo";
 
-import { Toaster } from "sonner";
+import { AcademyToaster } from "@/components/ui/academy-toaster";
+
+export const viewport: Viewport = {
+  width: "device-width",
+  initialScale: 1,
+  viewportFit: "cover",
+  interactiveWidget: "resizes-content",
+  themeColor: [
+    { media: "(prefers-color-scheme: light)", color: "#f5f8fb" },
+    { media: "(prefers-color-scheme: dark)", color: "#101c2b" },
+  ],
+};
 
 export async function generateMetadata(): Promise<Metadata> {
   const [settings, courses] = await Promise.all([
@@ -25,7 +38,7 @@ export async function generateMetadata(): Promise<Metadata> {
     getPublicCourses(),
   ]);
 
-  const academyName = settings?.academyName || "NTS KIDS";
+  const academyName = settings?.academyName || ACADEMY_NAME;
   const courseNames = Array.from(
     new Set(courses.map((course) => course.name).filter(Boolean)),
   );
@@ -48,9 +61,12 @@ export async function generateMetadata(): Promise<Metadata> {
       template: `%s | ${academyName}`,
     },
     description,
+    icons: {
+      apple: [{ url: VALECODE_ASSETS.icon180, sizes: "180x180" }],
+      icon: absoluteMediaUrl(settings?.faviconUrl) || VALECODE_ASSETS.icon192,
+    },
     keywords: [
       academyName,
-      "NTS KIDS",
       "cursos de programación para niños",
       "cursos de programación para adolescentes y jóvenes",
       "talleres de robótica educativa",
@@ -92,11 +108,13 @@ export async function generateMetadata(): Promise<Metadata> {
       siteName: academyName,
       title,
       description,
+      images: [{ url: absoluteSiteUrl(VALECODE_ASSETS.light), alt: academyName }],
     },
     twitter: {
       card: "summary_large_image",
       title,
       description,
+      images: [absoluteSiteUrl(VALECODE_ASSETS.light)],
     },
   };
 }
@@ -121,18 +139,19 @@ export default function RootLayout({
         >
           <AuthProvider>
             <ConfirmProvider>
-              <Toaster position="top-right" richColors closeButton />
-              <GoogleAnalytics />
-              <PwaRegister />
-              <OfflineIndicator />
-              <Navbar />
-              <a href="#main-content" className="skip-link">Saltar al contenido</a>
-              <main id="main-content" tabIndex={-1} className="flex-1 flex flex-col min-h-0 outline-none">
-                {children}
-              </main>
-              <Footer />
-              <FloatingWhatsApp />
-              <PrivacyConsentBanner />
+              <PwaProvider>
+                <AcademyToaster />
+                <GoogleAnalytics />
+                <OfflineIndicator />
+                <Navbar />
+                <a href="#main-content" className="skip-link">Saltar al contenido</a>
+                <PrivacyConsentBanner />
+                <main id="main-content" tabIndex={-1} className="flex-1 flex flex-col min-h-0 min-w-0 overflow-x-clip outline-none">
+                  {children}
+                </main>
+                <Footer />
+                <FloatingWhatsApp />
+              </PwaProvider>
             </ConfirmProvider>
           </AuthProvider>
         </ThemeProvider>

@@ -1,10 +1,17 @@
 import { INestApplication, ValidationPipe } from '@nestjs/common';
 import { Test } from '@nestjs/testing';
+import { ConfigService } from '@nestjs/config';
 import request from 'supertest';
 import type { Server } from 'node:http';
 import * as bcrypt from 'bcrypt';
 import { AppModule } from '../src/app.module';
 import { PrismaService } from '../src/shared/infrastructure/prisma/prisma.service';
+import { AdmissionsAlertsService } from '../src/modules/communication/admissions-alerts.service';
+import * as webPush from 'web-push';
+
+jest.mock('web-push', () => ({
+  sendNotification: jest.fn().mockResolvedValue({ statusCode: 201 }),
+}));
 
 describe('Compra y matrícula (E2E)', () => {
   let app: INestApplication;
@@ -15,6 +22,13 @@ describe('Compra y matrícula (E2E)', () => {
   let freeCohortId = '';
   let paidCohortId = '';
   let paymentId = '';
+  let campaignCohortId = '';
+  let campaignPaymentId = '';
+  let guardianCohortId = '';
+  let guardianPaymentId = '';
+  let guardianEnrollmentId = '';
+  let admissionsAlerts: AdmissionsAlertsService;
+  let admissionsProspectId: string | undefined;
   const suffix = Date.now();
   const email = `e2e_purchase_${suffix}@academia.edu`;
   const adminEmail = `e2e_admin_${suffix}@academia.edu`;
@@ -50,7 +64,20 @@ describe('Compra y matrícula (E2E)', () => {
       imports: [AppModule],
     }).compile();
     app = fixture.createNestApplication();
+    const config = fixture.get(ConfigService);
+    for (const [key, value] of Object.entries({
+      FRONTEND_URL: 'https://academia.example.invalid',
+      WEB_PUSH_PUBLIC_KEY: 'fixture-public-key',
+      WEB_PUSH_PRIVATE_KEY: 'fixture-private-key',
+      WEB_PUSH_SUBJECT: 'mailto:fixture@example.invalid',
+      ADMISSIONS_WHATSAPP_RECIPIENT: '51900011133',
+      ADMISSIONS_WHATSAPP_PHONE_NUMBER_ID: '12345',
+      ADMISSIONS_WHATSAPP_TOKEN: 'fixture-token',
+      ADMISSIONS_WHATSAPP_GRAPH_VERSION: 'v23.0',
+      ADMISSIONS_WHATSAPP_TEMPLATE: 'aviso_admision',
+    })) config.set(key, value);
     prisma = fixture.get(PrismaService);
+    admissionsAlerts = fixture.get(AdmissionsAlertsService);
     app.setGlobalPrefix('api/v1');
     app.useGlobalPipes(
       new ValidationPipe({ whitelist: true, transform: true }),
@@ -119,16 +146,35 @@ describe('Compra y matrícula (E2E)', () => {
   });
 
   afterAll(async () => {
+    if (!prisma) return;
+    const cohortIds = [
+      freeCohortId,
+      paidCohortId,
+      campaignCohortId,
+      guardianCohortId,
+    ].filter(Boolean);
+    const paymentIds = [
+      paymentId,
+      campaignPaymentId,
+      guardianPaymentId,
+      guardianEnrollmentId,
+    ].filter(Boolean);
     await prisma.auditLog.deleteMany({
-      where: { entityId: paymentId || undefined },
+      where: { entityId: { in: paymentIds } },
+    });
+    await prisma.prospect.deleteMany({
+      where: { OR: [
+        { cohortId: { in: cohortIds } },
+        ...(admissionsProspectId ? [{ id: admissionsProspectId }] : []),
+      ] },
     });
     await prisma.enrollment.deleteMany({
-      where: { cohortId: { in: [freeCohortId, paidCohortId] } },
+      where: { cohortId: { in: cohortIds } },
     });
     await prisma.cohort.deleteMany({
-      where: { id: { in: [freeCohortId, paidCohortId] } },
+      where: { id: { in: cohortIds } },
     });
-    await prisma.course.deleteMany({ where: { id: courseId } });
+    if (courseId) await prisma.course.deleteMany({ where: { id: courseId } });
     await prisma.user.deleteMany({ where: { email } });
     await prisma.user.deleteMany({ where: { email: adminEmail } });
     await app.close();
@@ -236,5 +282,204 @@ describe('Compra y matrícula (E2E)', () => {
         where: { action: 'APPROVE_PAYMENT', entityId: paymentId },
       }),
     ).toBe(1);
+  });
+
+  it('convierte una consulta de campaña en matrícula y acceso al aula tras validar Yape', async () => {
+    const phone = '900123456';
+    const cohort = await prisma.cohort.create({
+      data: {
+        courseId,
+        name: 'Cohorte de campaña E2E',
+        price: 100,
+        startDate: new Date(Date.now() + 86_400_000),
+        endDate: new Date(Date.now() + 30 * 86_400_000),
+      },
+    });
+    campaignCohortId = cohort.id;
+    await prisma.user.update({ where: { email }, data: { phone } });
+    await request(httpServer())
+      .post('/api/v1/prospects')
+      .send({
+        name: 'Compra E2E',
+        phone,
+        cohortId: cohort.id,
+        source: 'FACEBOOK',
+        privacyConsent: true,
+      })
+      .expect(201);
+    const prospect = await prisma.prospect.findFirstOrThrow({
+      where: { cohortId: cohort.id, name: 'Compra E2E', phone: `+51${phone}` },
+    });
+    expect(prospect).toMatchObject({ source: 'FACEBOOK', status: 'NEW' });
+    const sibling = await prisma.prospect.create({
+      data: { cohortId: cohort.id, name: 'Hermano E2E', phone, source: 'INSTAGRAM' },
+    });
+
+    const checkout = await request(httpServer())
+      .post('/api/v1/payments/checkout')
+      .set('Cookie', studentCookies)
+      .send({ cohortId: cohort.id, method: 'YAPE' })
+      .expect(201);
+    const payment = checkoutBody(checkout.body).payment;
+    if (!payment) throw new Error('No se generó el pago de prueba');
+    campaignPaymentId = payment.id;
+    expect(payment.status).toBe('PENDING');
+    const classroomUrl = `/api/v1/classroom/cohorts/${cohort.id}/evaluations`;
+    await request(httpServer())
+      .get(classroomUrl)
+      .set('Cookie', studentCookies)
+      .expect(403);
+
+    const voucher = Buffer.from(
+      'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+a8x8AAAAASUVORK5CYII=',
+      'base64',
+    );
+    await request(httpServer())
+      .post(`/api/v1/payments/${payment.id}/voucher`)
+      .set('Cookie', studentCookies)
+      .attach('file', voucher, {
+        filename: 'yape-prueba.png',
+        contentType: 'image/png',
+      })
+      .expect(201);
+    await request(httpServer())
+      .get(classroomUrl)
+      .set('Cookie', studentCookies)
+      .expect(403);
+    const review = await request(httpServer())
+      .get('/api/v1/payments/pending')
+      .query({ search: payment.id })
+      .set('Cookie', adminCookies)
+      .expect(200);
+    const { approvalVersion } = (review.body as { data: Array<{ approvalVersion: string }> }).data[0];
+    await request(httpServer())
+      .patch(`/api/v1/payments/${payment.id}/approve`)
+      .set('Cookie', adminCookies)
+      .send({ approvalVersion })
+      .expect(200);
+    await request(httpServer())
+      .get(classroomUrl)
+      .set('Cookie', studentCookies)
+      .expect(200);
+
+    const savedPayment = await prisma.payment.findUniqueOrThrow({
+      where: { id: payment.id },
+      include: { enrollment: true },
+    });
+    expect(savedPayment.status).toBe('COMPLETED');
+    expect(savedPayment.enrollment.status).toBe('ACTIVE');
+    expect(savedPayment.voucherUrl).toMatch(/^storage:\/\//);
+    let converted = prospect;
+    for (let attempt = 0; attempt < 20 && converted.status !== 'ENROLLED'; attempt += 1) {
+      await new Promise((resolve) => setTimeout(resolve, 50));
+      converted = await prisma.prospect.findUniqueOrThrow({ where: { id: prospect.id } });
+    }
+    expect(converted).toMatchObject({ status: 'ENROLLED', source: 'FACEBOOK', enrollmentId: savedPayment.enrollment.id });
+    expect(await prisma.prospect.findUniqueOrThrow({ where: { id: sibling.id } })).toMatchObject({ status: 'NEW', enrollmentId: null });
+  });
+
+  it('aprueba el pago y activa el acceso al aula directamente sin exigir autorización del apoderado', async () => {
+    await prisma.course.update({
+      where: { id: courseId },
+      data: { requiresGuardian: true },
+    });
+    const student = await prisma.user.findUniqueOrThrow({ where: { email } });
+    const cohort = await prisma.cohort.create({
+      data: {
+        courseId,
+        name: 'Cohorte directa E2E',
+        price: 200,
+        startDate: new Date(Date.now() + 86_400_000),
+        endDate: new Date(Date.now() + 30 * 86_400_000),
+      },
+    });
+    guardianCohortId = cohort.id;
+    const reservation = {
+      studentId: student.id,
+      cohortId: cohort.id,
+      method: 'EFECTIVO',
+    };
+    await request(httpServer())
+      .post('/api/v1/academic/enrollment-management/assisted-reservation')
+      .set('Cookie', studentCookies)
+      .send(reservation)
+      .expect(403);
+    const checkout = await request(httpServer())
+      .post('/api/v1/academic/enrollment-management/assisted-reservation')
+      .set('Cookie', adminCookies)
+      .send(reservation)
+      .expect(201);
+    const payment = checkoutBody(checkout.body).payment;
+    if (!payment) throw new Error('No se generó el pago asistido');
+    guardianPaymentId = payment.id;
+    const enrollment = await prisma.enrollment.findUniqueOrThrow({
+      where: { userId_cohortId: { userId: student.id, cohortId: cohort.id } },
+    });
+    guardianEnrollmentId = enrollment.id;
+    expect(enrollment.status).toBe('PENDING_PAYMENT');
+    const approveUrl = `/api/v1/payments/${payment.id}/approve`;
+    await request(httpServer())
+      .patch(approveUrl)
+      .set('Cookie', adminCookies)
+      .expect(200);
+    expect(await prisma.payment.findUniqueOrThrow({ where: { id: payment.id } })).toMatchObject({ status: 'COMPLETED' });
+    expect(
+      await prisma.enrollment.findUniqueOrThrow({
+        where: { id: enrollment.id },
+      }),
+    ).toMatchObject({ status: 'ACTIVE' });
+  });
+
+  it('manda avisos de admisión a dispositivos autorizados y evita avisos duplicados', async () => {
+    const endpoint = 'https://fcm.googleapis.com/fcm/send/synthetic-device';
+    const subscription = {
+      endpoint,
+      p256dh: Buffer.concat([Buffer.from([4]), Buffer.alloc(64, 1)]).toString('base64url'),
+      auth: Buffer.alloc(16, 2).toString('base64url'),
+    };
+    const baseUrl = '/api/v1/communication/device-push';
+    await request(httpServer()).post(`${baseUrl}/subscription`).send(subscription).expect(401);
+    await request(httpServer()).post(`${baseUrl}/subscription`).set('Cookie', adminCookies)
+      .send({ ...subscription, endpoint: 'https://127.0.0.1/private' }).expect(400);
+    await request(httpServer()).post(`${baseUrl}/subscription`).set('Cookie', adminCookies).send(subscription).expect(201);
+    await request(httpServer()).post(`${baseUrl}/test`).set('Cookie', studentCookies).send({ endpoint }).expect(201, { accepted: false });
+    const prospectData = { name: 'Contacto sintético', phone: '900000222', source: 'FACEBOOK', privacyConsent: true };
+    await request(httpServer()).post('/api/v1/prospects').send(prospectData).expect(201);
+    await request(httpServer()).post('/api/v1/prospects').send(prospectData).expect(201, { received: true, duplicate: true });
+    const prospect = await prisma.prospect.findFirstOrThrow({ where: { phone: `+51${prospectData.phone}` } });
+    admissionsProspectId = prospect.id;
+
+    const external = jest.spyOn(global, 'fetch').mockResolvedValue(new Response(null, { status: 200 }));
+    try {
+      await admissionsAlerts.process();
+      await admissionsAlerts.process();
+      const admin = await prisma.user.findUniqueOrThrow({ where: { email: adminEmail } });
+      const notifications = await prisma.notification.findMany({ where: { userId: admin.id } });
+      const signup = notifications.filter(item => item.type === 'admissions_signup');
+      const inquiry = notifications.filter(item => item.actionUrl === `/dashboard/prospects?prospect=${prospect.id}`);
+      expect(signup).toHaveLength(1);
+      expect(inquiry.map(item => item.title).sort()).toEqual([
+        'Nueva solicitud de información',
+        'Un prospecto volvió a solicitar información',
+      ]);
+      const pushed = jest.mocked(webPush.sendNotification).mock.calls.map(call => call[1]);
+      expect(pushed).toEqual(expect.arrayContaining([expect.stringContaining('Nueva solicitud de información')]));
+      expect(pushed.join(' ')).not.toContain(prospectData.phone);
+      const student = await prisma.user.findUniqueOrThrow({ where: { email } });
+      const templateRequests = external.mock.calls.filter(([url, options]) => {
+        const body = String(options?.body);
+        return String(url).includes('graph.facebook.com') && (
+          body.includes(`/dashboard/prospects?prospect=${prospect.id}`) ||
+          body.includes(`/dashboard/users?user=${student.id}`)
+        );
+      });
+      expect(templateRequests).toHaveLength(3);
+      const [, options] = templateRequests[0];
+      expect(options?.body).toEqual(expect.stringContaining('"to":"51900011133"'));
+      expect(options?.body).toEqual(expect.stringContaining('"type":"template"'));
+    } finally {
+      external.mockRestore();
+      await request(httpServer()).delete(`${baseUrl}/subscription`).set('Cookie', adminCookies).send({ endpoint }).expect(200);
+    }
   });
 });

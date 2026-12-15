@@ -37,6 +37,7 @@ import { LocalStorageService } from './infrastructure/services/local-storage.ser
 import { EvaluationController } from './presentation/controllers/evaluation.controller';
 import { ClassroomController } from './presentation/controllers/classroom.controller';
 import { ClassroomService } from './application/services/classroom.service';
+import { QuizExpirationSchedulerService } from './quiz-expiration-scheduler.service';
 
 @Module({
   imports: [
@@ -47,6 +48,7 @@ import { ClassroomService } from './application/services/classroom.service';
   controllers: [EvaluationController, ClassroomController],
   providers: [
     ClassroomService,
+    QuizExpirationSchedulerService,
     // ── Casos de uso ──
     SubmitDeliverableUseCase,
     GradeDeliverableUseCase,

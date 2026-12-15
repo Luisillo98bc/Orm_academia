@@ -7,6 +7,7 @@ import { PrismaService } from '../../../shared/infrastructure/prisma/prisma.serv
 import { ConfigService } from '@nestjs/config';
 import * as crypto from 'crypto';
 import * as QRCode from 'qrcode';
+import { ACADEMY_NAME } from '../../../shared/brand';
 
 const BASE32_ALPHABET = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ234567';
 const ENCRYPTED_PREFIX = 'enc:v1:';
@@ -33,7 +34,7 @@ export class TwoFactorService {
       );
     }
 
-    const issuer = 'Academia Virtual';
+    const issuer = ACADEMY_NAME;
     const otpauthUrl = `otpauth://totp/${encodeURIComponent(`${issuer}:${email}`)}?secret=${secret}&issuer=${encodeURIComponent(issuer)}&algorithm=SHA1&digits=6&period=30`;
     const qrCodeDataUrl = await QRCode.toDataURL(otpauthUrl, {
       margin: 1,

@@ -1,4 +1,11 @@
-import { IsIn, IsOptional, IsString, MaxLength } from 'class-validator';
+import { PaymentMethod } from '@prisma/client';
+import {
+  IsEnum,
+  IsOptional,
+  IsString,
+  IsUUID,
+  MaxLength,
+} from 'class-validator';
 import { PaginationQueryDto } from '../../../../shared/pagination/pagination-query.dto';
 
 export class PaymentsQueryDto extends PaginationQueryDto {
@@ -8,6 +15,12 @@ export class PaymentsQueryDto extends PaginationQueryDto {
   search?: string;
 
   @IsOptional()
-  @IsIn(['TARJETA', 'YAPE', 'PLIN', 'EFECTIVO'])
-  method?: 'TARJETA' | 'YAPE' | 'PLIN' | 'EFECTIVO';
+  @IsEnum(PaymentMethod)
+  method?: PaymentMethod;
+}
+
+export class MyPaymentsQueryDto extends PaginationQueryDto {
+  @IsOptional()
+  @IsUUID()
+  paymentId?: string;
 }

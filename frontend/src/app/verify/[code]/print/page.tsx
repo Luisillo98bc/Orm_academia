@@ -1,36 +1,32 @@
 "use client";
 
-import type { Certificate, Cohort, Enrollment, User } from "@/types/domain";
-
-import { useEffect, useState } from "react";
+import { ACADEMY_NAME } from "@/lib/brand";
+import { useEffect, useRef } from "react";
 import { useParams } from "next/navigation";
-import { fetchApi } from "@/lib/api";
+import { BrandLogo, usePublicBrand } from "@/components/brand-logo";
+import { formatCourseDate } from "@/lib/course-date";
+import { useCertificateVerification } from "@/lib/use-certificate-verification";
 import { Loader2 } from "lucide-react";
-
-type VerifiedCertificate = Omit<Certificate, "enrollment"> & {
-  enrollment: Enrollment & { user: User; cohort: Cohort };
-};
-
-interface CertificateResponse { data: VerifiedCertificate }
+import { Button } from "@/components/ui/button";
+import Link from "next/link";
 
 export default function PrintCertificatePage() {
-  const params = useParams();
-  const code = params.code as string;
-  const [loading, setLoading] = useState(true);
-  const [cert, setCert] = useState<VerifiedCertificate | null>(null);
+  const { code } = useParams<{ code: string }>();
+  const { verification, retry } = useCertificateVerification(code);
+  const brand = usePublicBrand();
+  const academyName = brand?.academyName || ACADEMY_NAME;
+  const printedCode = useRef<string | null>(null);
 
   useEffect(() => {
-    fetchApi(`/certificates/verify/${code}`)
-      .then((res: CertificateResponse) => {
-        setCert(res.data);
-        // Auto print after loading
-        setTimeout(() => window.print(), 500);
-      })
-      .catch(() => {})
-      .finally(() => setLoading(false));
-  }, [code]);
+    if (verification.status !== "verified" || printedCode.current === code) return;
+    const timer = window.setTimeout(() => {
+      printedCode.current = code;
+      window.print();
+    }, 500);
+    return () => window.clearTimeout(timer);
+  }, [verification, code, academyName]);
 
-  if (loading) {
+  if (verification.status === "loading") {
     return (
       <div className="min-h-screen flex items-center justify-center">
         <Loader2 className="h-12 w-12 animate-spin text-primary" />
@@ -38,14 +34,17 @@ export default function PrintCertificatePage() {
     );
   }
 
-  if (!cert) {
+  if (verification.status !== "verified") {
+    const unavailable = verification.status === "unavailable";
     return (
-      <div className="min-h-screen flex items-center justify-center">
-        <p className="text-xl font-bold text-red-500">Certificado no encontrado</p>
+      <div className="flex min-h-[60vh] flex-col items-center justify-center gap-4 p-5 text-center">
+        <h1 className="text-xl font-semibold">{unavailable ? "No pudimos verificar el certificado" : "Certificado no encontrado"}</h1>
+        {unavailable ? <Button onClick={retry}>Reintentar</Button> : <Button asChild variant="outline"><Link href={`/verify/${encodeURIComponent(code)}`}>Volver a verificación</Link></Button>}
       </div>
     );
   }
 
+  const cert = verification.certificate;
   const { enrollment } = cert;
   const { user, cohort } = enrollment;
 
@@ -67,9 +66,9 @@ export default function PrintCertificatePage() {
         <div className="no-print mb-4 flex gap-3">
           <button
             onClick={() => window.print()}
-            className="px-6 py-2 bg-primary text-white rounded-lg font-medium hover:bg-primary/90 transition-colors"
+            className="px-6 py-2 bg-primary text-primary-foreground rounded-lg font-medium hover:bg-primary/90 transition-colors"
           >
-            🖨️ Imprimir / Guardar PDF
+            Imprimir / Guardar PDF
           </button>
           <button
             onClick={() => window.close()}
@@ -81,50 +80,27 @@ export default function PrintCertificatePage() {
 
         {/* Diploma - landscape oriented */}
         <div
-          className="w-full bg-white text-black relative overflow-hidden"
+          className="relative w-full bg-white p-4 text-black [overflow-wrap:anywhere] sm:aspect-[1.414] sm:p-12 print:aspect-[1.414] print:p-12"
           style={{
             maxWidth: "1100px",
-            aspectRatio: "1.414 / 1",
-            border: "8px solid",
-            borderImage: "linear-gradient(135deg, #0ea5e9, #8b5cf6, #f59e0b) 1",
-            padding: "60px 80px",
+            border: "4px double #064883",
           }}
         >
-          {/* Corner decorations */}
-          <div className="absolute top-0 left-0 w-40 h-40 opacity-10" style={{
-            background: "radial-gradient(circle at 0% 0%, #0ea5e9 0%, transparent 70%)"
-          }} />
-          <div className="absolute top-0 right-0 w-40 h-40 opacity-10" style={{
-            background: "radial-gradient(circle at 100% 0%, #8b5cf6 0%, transparent 70%)"
-          }} />
-          <div className="absolute bottom-0 left-0 w-40 h-40 opacity-10" style={{
-            background: "radial-gradient(circle at 0% 100%, #f59e0b 0%, transparent 70%)"
-          }} />
-          <div className="absolute bottom-0 right-0 w-40 h-40 opacity-10" style={{
-            background: "radial-gradient(circle at 100% 100%, #0ea5e9 0%, transparent 70%)"
-          }} />
-
           <div className="relative z-10 h-full flex flex-col items-center justify-center text-center">
-            {/* Logo */}
-            <div className="mb-4">
-              <span className="text-5xl">🎓</span>
-            </div>
-
-            <h1 className="text-4xl font-serif font-bold text-slate-800 tracking-wide mb-1">
+            <BrandLogo settings={brand} compact className="mb-2 size-12 rounded-lg object-contain" />
+            <h1 className="mb-1 text-balance font-serif text-2xl font-bold text-slate-800 sm:text-4xl print:text-4xl">
               CERTIFICADO DE FINALIZACIÓN
             </h1>
-            <p className="text-lg text-slate-400 tracking-[0.3em] uppercase mb-10">
-              Academia Virtual
+            <p className="mb-6 text-base font-medium text-slate-600 sm:text-lg">
+              {academyName}
             </p>
 
             <p className="text-base text-slate-500 mb-3">Se otorga el presente certificado a:</p>
-            <h2 className="text-3xl font-bold mb-8" style={{
-              borderBottom: "3px solid #0ea5e9",
+            <h2 className="mb-6 max-w-full px-2 text-2xl font-bold sm:px-8 sm:text-3xl" style={{
+              borderBottom: "3px solid #064883",
               paddingBottom: "8px",
               display: "inline-block",
-              color: "#0ea5e9",
-              paddingLeft: "32px",
-              paddingRight: "32px",
+              color: "#064883",
             }}>
               {user.firstName} {user.lastName}
             </h2>
@@ -138,7 +114,7 @@ export default function PrintCertificatePage() {
             <p className="text-sm text-slate-400 mb-10">{cohort.name}</p>
 
             {/* Footer */}
-            <div className="w-full flex justify-between items-end mt-auto pt-6" style={{ borderTop: "1px solid #e2e8f0" }}>
+            <div className="mt-auto grid w-full gap-4 pt-6 sm:grid-cols-3 sm:items-end print:grid-cols-3" style={{ borderTop: "1px solid #e2e8f0" }}>
               <div className="text-left">
                 <p className="text-xs text-slate-400">Código de Verificación</p>
                 <p className="font-mono text-sm text-slate-600 font-bold">{cert.code}</p>
@@ -150,11 +126,7 @@ export default function PrintCertificatePage() {
               <div className="text-right">
                 <p className="text-xs text-slate-400">Fecha de Emisión</p>
                 <p className="text-sm text-slate-600 font-bold">
-                  {new Date(cert.issueDate).toLocaleDateString("es-PE", {
-                    year: "numeric",
-                    month: "long",
-                    day: "numeric",
-                  })}
+                  {formatCourseDate(cert.issueDate, "long")}
                 </p>
               </div>
             </div>

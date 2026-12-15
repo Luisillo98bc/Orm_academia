@@ -5,6 +5,7 @@ import {
   Patch,
   Body,
   Param,
+  ParseUUIDPipe,
   UseGuards,
   UseInterceptors,
   UploadedFile,
@@ -29,15 +30,19 @@ import { Permissions } from '../../../auth/infrastructure/guards/permissions.dec
 import { PermissionsGuard } from '../../../auth/infrastructure/guards/permissions.guard';
 import { AuditService } from '../../../audit/audit.service';
 import type { AuthenticatedUser } from '../../../auth/infrastructure/strategies/authenticated-user.type';
-import { PaginationQueryDto } from '../../../../shared/pagination/pagination-query.dto';
 import { CheckoutDto } from '../../application/dtos/checkout.dto';
 import {
+  ApprovePaymentDto,
   ChargeTokenDto,
   CreateCulqiOrderDto,
   NextInstallmentDto,
   RejectPaymentDto,
+  ResolveCulqiReviewDto,
 } from '../../application/dtos/payments-operations.dto';
-import { PaymentsQueryDto } from '../../application/dtos/payments-query.dto';
+import {
+  MyPaymentsQueryDto,
+  PaymentsQueryDto,
+} from '../../application/dtos/payments-query.dto';
 
 @ApiTags('Payments')
 @ApiBearerAuth()
@@ -61,7 +66,7 @@ export class PaymentsController {
   ) {
     const onlineMode = process.env.PAYMENTS_MODE?.toLowerCase() === 'online';
     const allowedMethods = onlineMode
-      ? ['TARJETA', 'YAPE', 'PLIN', 'EFECTIVO']
+      ? ['TARJETA', 'YAPE', 'PLIN', 'EFECTIVO', 'YAPE_ONLINE', 'PLIN_QR']
       : ['EFECTIVO', 'YAPE', 'PLIN'];
     if (!allowedMethods.includes(body.method)) {
       throw new BadRequestException(
@@ -77,6 +82,31 @@ export class PaymentsController {
       body.analyticsSessionId,
       body.idempotencyKey,
     );
+  }
+
+  @Get('checkout/:cohortId')
+  @Roles('ESTUDIANTE', 'ADMIN')
+  @ApiOperation({ summary: 'Recuperar mi reserva vigente de una cohorte' })
+  async getCheckoutReservation(
+    @CurrentUser() user: AuthenticatedUser,
+    @Param('cohortId', ParseUUIDPipe) cohortId: string,
+  ) {
+    return this.paymentsService.getCheckoutReservation(user.id, cohortId);
+  }
+
+  @Get('checkout-options')
+  @Roles('ESTUDIANTE', 'ADMIN', 'DOCENTE', 'RRHH')
+  getCheckoutOptions() {
+    return this.paymentsService.getCheckoutOptions();
+  }
+
+  @Get(':id/online-status')
+  @Roles('ESTUDIANTE', 'ADMIN')
+  getOnlineStatus(
+    @CurrentUser() user: AuthenticatedUser,
+    @Param('id', ParseUUIDPipe) id: string,
+  ) {
+    return this.paymentsService.getOnlinePaymentStatus(id, user.id);
   }
 
   // ─── 2. Crear Orden en Culqi (para Yape, PagoEfectivo, etc.) ───────────
@@ -129,7 +159,7 @@ export class PaymentsController {
   @ApiOperation({ summary: 'Subir comprobante de pago (Voucher)' })
   @UseInterceptors(FileInterceptor('file', voucherMulterConfig))
   async uploadVoucher(
-    @Param('id') paymentId: string,
+    @Param('id', ParseUUIDPipe) paymentId: string,
     @UploadedFile() file: Express.Multer.File,
     @CurrentUser() user: AuthenticatedUser,
   ) {
@@ -181,7 +211,7 @@ export class PaymentsController {
       'Habilitar el pago de la siguiente mensualidad o cambiar método de la cuota pendiente',
   })
   async startNextInstallment(
-    @Param('id') paymentId: string,
+    @Param('id', ParseUUIDPipe) paymentId: string,
     @Body() body: NextInstallmentDto,
     @CurrentUser() user: AuthenticatedUser,
   ) {
@@ -198,11 +228,15 @@ export class PaymentsController {
   @Permissions('payments:update')
   @ApiOperation({ summary: 'Aprobar pago manualmente (Admin/RRHH)' })
   async approvePayment(
-    @Param('id') paymentId: string,
+    @Param('id', ParseUUIDPipe) paymentId: string,
     @CurrentUser() user: AuthenticatedUser,
     @Req() req: Request,
+    @Body() body?: ApprovePaymentDto,
   ) {
-    const payment = await this.paymentsService.approvePayment(paymentId);
+    const payment = await this.paymentsService.approvePayment(
+      paymentId,
+      body?.approvalVersion,
+    );
     await this.audit.log(
       {
         userId: user.id,
@@ -223,7 +257,7 @@ export class PaymentsController {
   @Permissions('payments:update')
   @ApiOperation({ summary: 'Rechazar un pago pendiente indicando el motivo' })
   async rejectPayment(
-    @Param('id') paymentId: string,
+    @Param('id', ParseUUIDPipe) paymentId: string,
     @Body() body: RejectPaymentDto,
     @CurrentUser() user: AuthenticatedUser,
     @Req() req: Request,
@@ -247,18 +281,19 @@ export class PaymentsController {
     return payment;
   }
 
-  // ─── 6. Mis pagos (Estudiante) ─────────────────────────────────────────
+  // ─── 6. Mis pagos ────────────────────────────────────────────────────────
   @Get('my-payments')
-  @Roles('ESTUDIANTE')
+  @Roles('ESTUDIANTE', 'ADMIN', 'DOCENTE', 'RRHH')
   @ApiOperation({ summary: 'Ver mis pagos' })
   async getMyPayments(
     @CurrentUser() user: AuthenticatedUser,
-    @Query() pagination: PaginationQueryDto,
+    @Query() pagination: MyPaymentsQueryDto,
   ) {
     return this.paymentsService.getMyPayments(
       user.id,
       pagination.page,
       pagination.limit,
+      ...(pagination.paymentId ? [pagination.paymentId] : []),
     );
   }
 
@@ -279,6 +314,67 @@ export class PaymentsController {
       pagination.page,
       pagination.limit,
     );
+  }
+
+  @Get('culqi-review')
+  @Roles('ADMIN', 'RRHH')
+  @Permissions('payments:read')
+  @ApiOperation({ summary: 'Listar cobros de Culqi que requieren revisión' })
+  async getCulqiReview(@Query() pagination: PaymentsQueryDto) {
+    return this.paymentsService.getAllPendingPayments(
+      pagination.page,
+      pagination.limit,
+      true,
+      {
+        search: pagination.search,
+        method: pagination.method,
+        review: true,
+      },
+    );
+  }
+
+  @Get('due')
+  @Roles('ADMIN', 'RRHH')
+  @Permissions('payments:read')
+  @ApiOperation({ summary: 'Listar mensualidades por cobrar' })
+  getDuePayments(@Query() pagination: PaymentsQueryDto) {
+    return this.paymentsService.getAllPendingPayments(
+      pagination.page,
+      pagination.limit,
+      false,
+      { search: pagination.search, method: pagination.method, due: true },
+    );
+  }
+
+  @Patch(':id/culqi-review')
+  @Roles('ADMIN', 'RRHH')
+  @Permissions('payments:update')
+  @ApiOperation({
+    summary: 'Registrar cómo se atendió un cargo tardío de Culqi',
+  })
+  async resolveCulqiReview(
+    @Param('id', ParseUUIDPipe) paymentId: string,
+    @Body() body: ResolveCulqiReviewDto,
+    @CurrentUser() user: AuthenticatedUser,
+    @Req() req: Request,
+  ) {
+    const resolution = await this.paymentsService.resolveCulqiReview(
+      paymentId,
+      body.resolution,
+    );
+    await this.audit.log(
+      {
+        userId: user.id,
+        ipAddress: req.ip,
+        userAgent: req.headers['user-agent'],
+      },
+      'RESOLVE_CULQI_PAYMENT_REVIEW',
+      'Payment',
+      paymentId,
+      undefined,
+      resolution,
+    );
+    return resolution;
   }
 
   @Get('history')

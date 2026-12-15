@@ -208,15 +208,41 @@ function announceExpiredSession() {
   }
 }
 
-async function errorFromResponse(response: Response): Promise<Error> {
-  let message = "Ocurrió un error en la solicitud";
-  try {
-    const errorData = await response.clone().json();
-    message = errorData.message || message;
-  } catch {
-    // La respuesta puede no ser JSON.
+export class ApiError extends Error {
+  constructor(
+    message: string,
+    readonly status: number,
+    readonly requestId?: string,
+    readonly code?: string,
+  ) {
+    super(message);
+    this.name = "ApiError";
   }
-  return new Error(message);
+}
+
+export function getErrorReference(error: unknown) {
+  if (error instanceof ApiError) return error.requestId;
+  if (error instanceof Error && "digest" in error && typeof error.digest === "string") {
+    return error.digest;
+  }
+}
+
+async function errorFromResponse(response: Response): Promise<ApiError> {
+  let message = "Ocurrió un error en la solicitud";
+  let requestId = response.headers.get("X-Request-Id") ?? undefined;
+  let code: string | undefined;
+  try {
+    const data = await response.json() as { message?: unknown; requestId?: unknown; code?: unknown };
+    if (typeof data.message === "string" && data.message) message = data.message;
+    if (Array.isArray(data.message)) {
+      message = data.message.filter((item): item is string => typeof item === "string").join(". ") || message;
+    }
+    if (!requestId && typeof data.requestId === "string") requestId = data.requestId;
+    if (typeof data.code === "string" && data.code) code = data.code;
+  } catch {
+    // La respuesta del proxy puede no ser JSON.
+  }
+  return new ApiError(message, response.status, requestId, code);
 }
 
 export async function fetchApiResponse(
@@ -227,6 +253,7 @@ export async function fetchApiResponse(
   const sessionRevision = readSessionRevision();
   const response = await fetch(`${API_URL}${endpoint}`, {
     ...options,
+    cache: options.cache ?? "no-store",
     headers: buildHeaders(options, endpoint),
     credentials: "include",
   });
@@ -252,6 +279,19 @@ export async function fetchApiResponse(
   }
 
   if (!response.ok) throw await errorFromResponse(response);
+  const requestMethod = (options.method || "GET").toUpperCase();
+  if (
+    typeof window !== "undefined" &&
+    requestMethod !== "GET" &&
+    requestMethod !== "HEAD" &&
+    requestMethod !== "OPTIONS"
+  ) {
+    window.dispatchEvent(
+      new CustomEvent("academy:api-mutation", {
+        detail: { method: requestMethod, endpoint },
+      }),
+    );
+  }
   return response;
 }
 

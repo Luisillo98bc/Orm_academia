@@ -1,6 +1,12 @@
 import { Prisma } from '@prisma/client';
 import { ReportsService } from './reports.service';
 
+async function collectCsv(chunks: AsyncIterable<string>) {
+  let csv = '';
+  for await (const chunk of chunks) csv += chunk;
+  return csv;
+}
+
 describe('ReportsService', () => {
   const prisma = {
     $queryRaw: jest.fn(),
@@ -15,6 +21,7 @@ describe('ReportsService', () => {
     },
     grade: { findMany: jest.fn() },
     operatingCost: {
+      aggregate: jest.fn(),
       findMany: jest.fn(),
       create: jest.fn(),
       delete: jest.fn(),
@@ -175,21 +182,21 @@ describe('ReportsService', () => {
   });
 
   it('calcula rentabilidad, costos y proyección por curso', async () => {
-    prisma.$queryRaw.mockResolvedValue([
+    prisma.$queryRaw.mockResolvedValueOnce([
       {
         amount: new Prisma.Decimal('100.00'),
         courseId: 'course-1',
         course: 'Curso 1',
-        enrollmentId: 'enrollment-1',
+        enrollments: 1,
       },
     ]);
-    prisma.operatingCost.findMany.mockResolvedValue([
-      { amount: new Prisma.Decimal('25.00'), label: 'Hosting' },
+    prisma.operatingCost.aggregate.mockResolvedValue({
+      _sum: { amount: new Prisma.Decimal('25.00') },
+      _count: 1,
+    });
+    prisma.$queryRaw.mockResolvedValueOnce([
+      { amount: new Prisma.Decimal('120.00') },
     ]);
-    prisma.enrollment.findMany.mockResolvedValue([
-      { cohort: { price: new Prisma.Decimal('120.00') } },
-    ]);
-
     await expect(service.getFinancialProfitability()).resolves.toEqual({
       revenue: '100.00',
       costs: '25.00',
@@ -295,13 +302,14 @@ describe('ReportsService', () => {
       },
     ]);
 
-    const payments = await service.exportPaymentsCsv(
-      '2026-08-01',
-      '2026-08-31',
+    const payments = await collectCsv(
+      service.exportPaymentsCsv('2026-08-01', '2026-08-31'),
     );
-    const students = await service.exportStudentsCsv('cohort-1');
-    const grades = await service.exportGradesCsv('cohort-1');
-    const attendance = await service.exportAttendanceCsv('cohort-1');
+    const students = await collectCsv(service.exportStudentsCsv('cohort-1'));
+    const grades = await collectCsv(service.exportGradesCsv('cohort-1'));
+    const attendance = await collectCsv(
+      service.exportAttendanceCsv('cohort-1'),
+    );
 
     expect(payments.startsWith('\uFEFF')).toBe(true);
     expect(payments).toContain('Ana Prueba');

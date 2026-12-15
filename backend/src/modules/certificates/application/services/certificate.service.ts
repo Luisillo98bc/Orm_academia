@@ -2,12 +2,19 @@ import {
   Injectable,
   NotFoundException,
   BadRequestException,
+  ForbiddenException,
 } from '@nestjs/common';
 import { PrismaService } from '../../../../shared/infrastructure/prisma/prisma.service';
 import { MailService } from '../../../../shared/infrastructure/mail/mail.service';
 import * as crypto from 'crypto';
+import { existsSync } from 'node:fs';
+import { ACADEMY_MARK_PATH, ACADEMY_NAME } from '../../../../shared/brand';
 import PDFDocument from 'pdfkit';
 import * as QRCode from 'qrcode';
+import {
+  certificateEligibility,
+  hasCohortEnded,
+} from '../../../academic/domain/certificate-eligibility';
 import {
   DEFAULT_CERTIFICATE_TEMPLATE,
   SettingsService,
@@ -42,7 +49,9 @@ export class CertificateService {
       },
     });
 
-    if (!enrollment) throw new NotFoundException('Matrícula no encontrada');
+    if (!enrollment || enrollment.deletedAt || enrollment.cohort.deletedAt) {
+      throw new NotFoundException('Matrícula no encontrada');
+    }
     if (
       enrollment.certificates.some((certificate) => certificate.type === type)
     )
@@ -51,6 +60,7 @@ export class CertificateService {
       );
 
     if (
+      !issuerRoles.some((role) => role === 'ADMIN' || role === 'RRHH') &&
       issuerRoles.includes('DOCENTE') &&
       !enrollment.cohort.teachers.some((teacher) => teacher.id === issuerId)
     ) {
@@ -73,25 +83,30 @@ export class CertificateService {
       );
     }
 
-    if (type === 'COMPLETION' && enrollment.status !== 'COMPLETED') {
-      await this.prisma.enrollment.update({
-        where: { id: enrollmentId },
-        data: { status: 'COMPLETED', completedAt: new Date() },
-      });
-    }
-
     const code = this.generateUniqueCode();
-
-    const certificate = await this.prisma.certificate.create({
-      data: {
-        code,
-        enrollmentId,
-        type,
-        issuedBy: issuerId,
-        finalGrade: snapshot.finalGrade,
-        attendanceRate: snapshot.attendanceRate,
-        templateVersion: template.version,
-      },
+    const certificate = await this.prisma.$transaction(async (tx) => {
+      if (type === 'COMPLETION' && enrollment.status === 'ACTIVE') {
+        const updated = await tx.enrollment.updateMany({
+          where: { id: enrollmentId, status: 'ACTIVE', deletedAt: null },
+          data: { status: 'COMPLETED', completedAt: new Date() },
+        });
+        if (!updated.count) {
+          throw new BadRequestException(
+            'La matrícula cambió. Vuelve a revisar su estado.',
+          );
+        }
+      }
+      return tx.certificate.create({
+        data: {
+          code,
+          enrollmentId,
+          type,
+          issuedBy: issuerId,
+          finalGrade: snapshot.finalGrade,
+          attendanceRate: snapshot.attendanceRate,
+          templateVersion: template.version,
+        },
+      });
     });
 
     // Enviar email al alumno
@@ -110,7 +125,7 @@ export class CertificateService {
   /**
    * Genera un certificado automáticamente si cumple los requisitos
    */
-  async generateAutoCertificate(enrollmentId: string) {
+  async generateAutoCertificate(enrollmentId: string, studentId?: string) {
     const enrollment = await this.prisma.enrollment.findUnique({
       where: { id: enrollmentId },
       include: {
@@ -122,7 +137,14 @@ export class CertificateService {
       },
     });
 
-    if (!enrollment) throw new NotFoundException('Matrícula no encontrada');
+    if (!enrollment || enrollment.deletedAt || enrollment.cohort.deletedAt) {
+      throw new NotFoundException('Matrícula no encontrada');
+    }
+    if (studentId && enrollment.userId !== studentId) {
+      throw new ForbiddenException(
+        'No puedes emitir un certificado para una matrícula que no te pertenece',
+      );
+    }
     const existing = enrollment.certificates.find(
       (certificate) => certificate.type === 'COMPLETION',
     );
@@ -183,8 +205,31 @@ export class CertificateService {
   /**
    * Genera el buffer PDF del certificado con QR de verificación
    */
-  async generateCertificatePdf(certificateCode: string): Promise<Buffer> {
-    const cert = await this.verifyCertificate(certificateCode);
+  async generateCertificatePdf(
+    certificateCode: string,
+    actor?: { id: string; roles?: string[] },
+  ): Promise<Buffer> {
+    const cert = await this.verifyCertificate(certificateCode, true);
+    if (actor) {
+      const roles = actor.roles ?? [];
+      const isAdminOrHr = roles.includes('ADMIN') || roles.includes('RRHH');
+      if (!isAdminOrHr) {
+        const teachers =
+          (cert.enrollment.cohort as { teachers?: Array<{ id: string }> })
+            .teachers ?? [];
+        const isAssignedTeacher =
+          roles.includes('DOCENTE') &&
+          teachers.some((teacher) => teacher.id === actor.id);
+        if (!isAssignedTeacher && cert.enrollment.userId !== actor.id) {
+          throw new ForbiddenException(
+            'No tienes permisos para descargar este certificado',
+          );
+        }
+      }
+    }
+    if (cert.revokedAt) {
+      throw new BadRequestException('Este certificado fue revocado');
+    }
     const template = await this.getTemplate();
     const frontendUrl = this.getPrimaryFrontendUrl();
     const verifyUrl = `${frontendUrl}/verify-certificate/${cert.code}`;
@@ -244,14 +289,25 @@ export class CertificateService {
           .lineWidth(1)
           .stroke('#cbd5e1');
 
-        // Sello de marca.
-        doc.circle(76, 76, 33).fill(styledPrimary);
-        doc.circle(76, 76, 25).lineWidth(1.5).stroke('#ffffff');
-        doc
-          .font('Helvetica-Bold')
-          .fontSize(15)
-          .fillColor('#ffffff')
-          .text('AV', 51, 68, { width: 50, align: 'center' });
+        const academyLabel = template.academyLabel.trim().toUpperCase();
+        if (academyLabel === ACADEMY_NAME && existsSync(ACADEMY_MARK_PATH)) {
+          doc.image(ACADEMY_MARK_PATH, 43, 43, { width: 66, height: 66 });
+        } else {
+          const academyWords = academyLabel.split(/\s+/);
+          const brandMark = /^\p{L}&\p{L}$/u.test(academyWords[0])
+            ? academyWords[0]
+            : academyWords
+                .slice(0, 3)
+                .map((word) => word[0])
+                .join('');
+          doc.circle(76, 76, 33).fill(styledPrimary);
+          doc.circle(76, 76, 25).lineWidth(1.5).stroke('#ffffff');
+          doc
+            .font('Helvetica-Bold')
+            .fontSize(brandMark.length > 2 ? 14 : 15)
+            .fillColor('#ffffff')
+            .text(brandMark, 51, 68, { width: 50, align: 'center' });
+        }
 
         // Encabezado.
         doc
@@ -443,7 +499,7 @@ export class CertificateService {
         enrollment: {
           include: {
             cohort: {
-              include: { course: true },
+              include: { course: true, teachers: { select: { id: true } } },
             },
           },
         },
@@ -455,23 +511,26 @@ export class CertificateService {
   /**
    * Verifica un certificado por su código único público
    */
-  async verifyCertificate(code: string) {
+  async verifyCertificate(code: string, includeRevoked = false) {
     const certificate = await this.prisma.certificate.findUnique({
       where: { code },
       include: {
         enrollment: {
           include: {
-            user: { select: { firstName: true, lastName: true, email: true } },
+            user: { select: { firstName: true, lastName: true } },
             cohort: {
-              include: { course: true },
+              include: { course: true, teachers: { select: { id: true } } },
             },
           },
         },
       },
     });
 
-    if (!certificate)
-      throw new NotFoundException('Certificado inválido o no encontrado');
+    if (!certificate || (!includeRevoked && certificate.revokedAt)) {
+      throw new NotFoundException(
+        'Certificado inválido, revocado o no encontrado',
+      );
+    }
     return certificate;
   }
 
@@ -500,7 +559,7 @@ export class CertificateService {
           include: {
             user: { select: { firstName: true, lastName: true, email: true } },
             cohort: {
-              include: { course: true },
+              include: { course: true, teachers: { select: { id: true } } },
             },
           },
         },
@@ -625,12 +684,24 @@ export class CertificateService {
   private async getAcademicSnapshot(enrollmentId: string) {
     const enrollment = await this.prisma.enrollment.findUnique({
       where: { id: enrollmentId },
-      select: { userId: true, cohortId: true },
+      select: {
+        userId: true,
+        cohortId: true,
+        status: true,
+        deletedAt: true,
+        cohort: { select: { endDate: true, deletedAt: true } },
+      },
     });
-    if (!enrollment) throw new NotFoundException('Matrícula no encontrada');
+    if (!enrollment || enrollment.deletedAt || enrollment.cohort.deletedAt) {
+      throw new NotFoundException('Matrícula no encontrada');
+    }
 
     const evaluations = await this.prisma.evaluation.findMany({
-      where: { cohortId: enrollment.cohortId, deletedAt: null },
+      where: {
+        cohortId: enrollment.cohortId,
+        deletedAt: null,
+        isPublished: true,
+      },
       select: {
         id: true,
         weight: true,
@@ -645,7 +716,12 @@ export class CertificateService {
     });
     const missing = evaluations.filter((evaluation) => {
       const grade = evaluation.deliverables[0]?.grade;
-      return !grade || grade.deletedAt || grade.status !== 'PUBLISHED';
+      return (
+        !grade ||
+        grade.deletedAt ||
+        grade.status !== 'PUBLISHED' ||
+        grade.score == null
+      );
     });
     const totalWeight = evaluations.reduce(
       (sum, evaluation) => sum + evaluation.weight,
@@ -653,7 +729,13 @@ export class CertificateService {
     );
     const weightedScore = evaluations.reduce((sum, evaluation) => {
       const grade = evaluation.deliverables[0]?.grade;
-      if (!grade || grade.deletedAt || grade.status !== 'PUBLISHED') return sum;
+      if (
+        !grade ||
+        grade.deletedAt ||
+        grade.status !== 'PUBLISHED' ||
+        grade.score == null
+      )
+        return sum;
       return (
         sum + (grade.score / (evaluation.maxScore || 20)) * evaluation.weight
       );
@@ -673,21 +755,17 @@ export class CertificateService {
               attendances.length) *
               10000,
           ) / 100
-        : 100;
-    const ready =
-      evaluations.length === 0 ||
-      (missing.length === 0 && (finalGrade ?? 0) >= 13);
+        : null;
     return {
       finalGrade,
       attendanceRate,
-      readyForGradesCertificate: evaluations.length > 0 && ready,
-      readyForCompletionCertificate: ready,
-      reason:
-        missing.length > 0
-          ? `Faltan ${missing.length} calificación(es) publicada(s).`
-          : finalGrade !== null && finalGrade < 13
-            ? 'La nota final mínima para aprobar es 13.'
-            : undefined,
+      ...certificateEligibility({
+        enrollmentStatus: enrollment.status,
+        cohortEnded: hasCohortEnded(enrollment.cohort.endDate),
+        evaluationCount: evaluations.length,
+        missingGrades: missing.length,
+        finalGrade,
+      }),
     };
   }
 

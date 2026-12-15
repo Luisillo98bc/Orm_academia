@@ -1,5 +1,7 @@
 "use client";
 
+import { StatusBadge, type StatusTone } from "@/components/ui/status-badge";
+
 import { useEffect, useEffectEvent, useState } from "react";
 import {
   CheckCircle2,
@@ -48,17 +50,13 @@ const typeLabels: Record<string, string> = {
   FREELANCE: "Locación de servicios",
 };
 
-function statusClass(status: string) {
-  if (status === "APPROVED")
-    return "bg-emerald-500/10 text-emerald-700 dark:text-emerald-300";
-  if (status === "SIGNED")
-    return "bg-blue-500/10 text-blue-700 dark:text-blue-300";
-  if (status === "SENT")
-    return "bg-amber-500/10 text-amber-700 dark:text-amber-300";
-  if (status === "REJECTED")
-    return "bg-red-500/10 text-red-700 dark:text-red-300";
-  return "bg-muted text-muted-foreground";
-}
+const statusTone: Record<string, StatusTone> = {
+  APPROVED: "success",
+  SIGNED: "info",
+  SENT: "warning",
+  REJECTED: "error",
+  EXPIRED: "error",
+};
 
 export default function ContractsPage() {
   const [contracts, setContracts] = useState<Contract[]>([]);
@@ -138,8 +136,8 @@ export default function ContractsPage() {
       />
 
       {expiringContracts.length > 0 && (
-        <section className="rounded-xl border border-amber-500/30 bg-amber-500/10 p-5" role="status">
-          <div className="flex items-start gap-3"><AlertTriangle className="mt-0.5 h-5 w-5 shrink-0 text-amber-600" /><div className="min-w-0"><h2 className="font-semibold text-amber-800 dark:text-amber-200">Contratos próximos a vencer</h2><p className="mt-1 text-sm text-amber-700 dark:text-amber-300">{expiringContracts.length} contrato(s) requieren revisión dentro de los próximos 30 días.</p><div className="mt-3 flex flex-wrap gap-2">{expiringContracts.slice(0, 4).map((contract) => <button key={contract.id} type="button" onClick={() => setSearch(contract.worker.user.email)} className="rounded-lg border border-amber-500/30 bg-background/60 px-3 py-1.5 text-left text-xs font-semibold text-amber-900 hover:bg-background dark:text-amber-100">{contract.worker.user.firstName} {contract.worker.user.lastName} · {new Date(contract.endDate!).toLocaleDateString("es-PE")}</button>)}</div></div></div>
+        <section className="rounded-xl border border-warning-foreground/25 bg-warning p-5" role="status">
+          <div className="flex items-start gap-3"><AlertTriangle className="mt-0.5 h-5 w-5 shrink-0 text-warning-foreground" /><div className="min-w-0"><h2 className="font-semibold text-warning-foreground ">Contratos próximos a vencer</h2><p className="mt-1 text-sm text-warning-foreground ">{expiringContracts.length} contrato(s) requieren revisión dentro de los próximos 30 días.</p><div className="mt-3 flex flex-wrap gap-2">{expiringContracts.slice(0, 4).map((contract) => <button key={contract.id} type="button" onClick={() => setSearch(contract.worker.user.email)} className="rounded-lg border border-warning-foreground/25 bg-background/60 px-3 py-1.5 text-left text-xs font-semibold text-warning-foreground hover:bg-background ">{contract.worker.user.firstName} {contract.worker.user.lastName} · {new Date(contract.endDate!).toLocaleDateString("es-PE")}</button>)}</div></div></div>
         </section>
       )}
 
@@ -167,7 +165,7 @@ export default function ContractsPage() {
       {success && (
         <div
           role="status"
-          className="flex items-center gap-2 rounded-lg border border-emerald-500/30 bg-emerald-500/10 p-4 text-emerald-700 dark:text-emerald-300"
+          className="flex items-center gap-2 rounded-lg border border-success-foreground/25 bg-success p-4 text-success-foreground "
         >
           <CheckCircle2 className="h-5 w-5" />
           {success}
@@ -176,7 +174,7 @@ export default function ContractsPage() {
       {error && (
         <div
           role="alert"
-          className="flex items-center gap-2 rounded-lg border border-red-500/30 bg-red-500/10 p-4 text-red-700 dark:text-red-300"
+          className="flex items-center gap-2 rounded-lg border border-[var(--error-text)]/25 bg-[var(--error-surface)] p-4 text-[var(--error-text)] "
         >
           <XCircle className="h-5 w-5" />
           {error}
@@ -212,7 +210,7 @@ export default function ContractsPage() {
           </div>
         ) : (
           <div className="overflow-x-auto">
-            <table className="w-full text-sm">
+            <table data-mobile-records className="w-full text-sm">
               <thead className="bg-muted/40 text-left text-xs uppercase tracking-wide text-muted-foreground">
                 <tr>
                   <th className="p-4">Trabajador</th>
@@ -225,43 +223,39 @@ export default function ContractsPage() {
               <tbody>
                 {filtered.map((contract) => (
                   <tr key={contract.id} className="border-t border-border/70">
-                    <td className="p-4">
-                      <p className="font-semibold">
+                    <td data-label="Trabajador" className="p-4">
+                      <p className="font-semibold [overflow-wrap:anywhere]">
                         {contract.worker.user.firstName}{" "}
                         {contract.worker.user.lastName}
                       </p>
-                      <p className="text-xs text-muted-foreground">
+                      <p className="text-xs [overflow-wrap:anywhere] text-muted-foreground">
                         {contract.worker.user.email}
                       </p>
                     </td>
-                    <td className="p-4">
+                    <td data-label="Contrato" className="p-4">
                       <p className="font-medium">
                         {typeLabels[contract.type] || contract.type}
                       </p>
-                      <p className="text-xs text-muted-foreground">
+                      <p className="text-xs tabular-nums text-muted-foreground">
                         S/ {Number(contract.agreedSalary).toFixed(2)}
                       </p>
                     </td>
-                    <td className="p-4 text-muted-foreground">
+                    <td data-label="Vigencia" className="p-4 tabular-nums text-muted-foreground">
                       {new Date(contract.startDate).toLocaleDateString("es-PE")}{" "}
                       —{" "}
                       {contract.endDate
                         ? new Date(contract.endDate).toLocaleDateString("es-PE")
                         : "sin término"}
                     </td>
-                    <td className="p-4">
-                      <span
-                        className={`inline-flex rounded-full px-2.5 py-1 text-xs font-semibold ${statusClass(contract.status)}`}
-                      >
-                        {statusLabels[contract.status] || contract.status}
-                      </span>
+                    <td data-label="Estado" className="p-4">
+                      <StatusBadge tone={statusTone[contract.status] ?? "neutral"}>{statusLabels[contract.status] || contract.status}</StatusBadge>
                       {contract.rejectionReason && (
-                        <p className="mt-1 max-w-48 text-xs text-red-600 dark:text-red-300">
+                        <p className="mt-1 max-w-48 text-xs text-[var(--error-text)] ">
                           {contract.rejectionReason}
                         </p>
                       )}
                     </td>
-                    <td className="p-4">
+                    <td data-label="Acciones" className="p-4">
                       <div className="flex justify-end gap-1">
                         <Button size="sm" variant="outline" onClick={() => setPreview(contract.id)}>Ver documento</Button>
                         <Button

@@ -49,10 +49,14 @@ gestionados y no debe usarse para esta arquitectura.
    ejecutarse antes de arrancar el backend:
 
    ```bash
+   set -a; . deploy/.env.production; . deploy/.env.tunnel; set +a
    docker compose --env-file deploy/.env.production \
-     -f docker-compose.yml -f compose.production.yaml run --rm backend \
+     -f docker-compose.yml -f compose.production.yaml run --rm -e DIRECT_URL backend \
      npx prisma migrate deploy --schema=../database/prisma/schema.prisma
    ```
+
+   Después de la primera migración, preparar el rol PostgreSQL del backend con
+   el procedimiento de abajo antes de ejecutar el paso 9.
 
 9. En la primera instalacion, crear los roles y el administrador inicial. El
    comando es idempotente, pero no debe formar parte de cada despliegue. La
@@ -93,6 +97,39 @@ gestionados y no debe usarse para esta arquitectura.
 
 La arquitectura productiva inicial es `inline`: el backend ejecuta alertas y
 certificados programados. No se levanta `worker` en este despliegue.
+
+### Separar la conexión del backend de las migraciones
+
+En la base `academia_virtual`, entrar a `psql` con el propietario que aplica
+las migraciones. Crear el rol de aplicación una sola vez y asignarle una clave
+distinta de la del propietario. `\password` solicita la clave sin mostrarla.
+
+```sql
+CREATE ROLE academia_app LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION;
+\password academia_app
+```
+
+Aplicar `deploy/grant-runtime-db-role.sql` en esa misma base y como ese mismo
+propietario. Los privilegios por defecto cubren las tablas y secuencias de
+migraciones futuras. Usar `academia_app` en `DATABASE_URL` y mantener la conexión
+del propietario en `DIRECT_URL`. Codificar en la URL los caracteres reservados
+de la contraseña. `DATABASE_URL` usa la conexión directa al PostgreSQL de Docker
+para los bloqueos de tareas programadas.
+
+En una actualización, verificar la conexión con el rol de aplicación antes de
+recrear el backend. Después del arranque, revisar la ruta de disponibilidad y
+comprobar una lectura y una escritura normal del campus. El contenedor de
+aplicación recibe `DIRECT_URL` vacío. Solo el contenedor temporal de
+migraciones lo recibe por medio de `run -e DIRECT_URL`.
+
+### WhatsApp de Admisión
+
+Completar las variables `ADMISSIONS_WHATSAPP_*` del ejemplo de producción con
+el identificador del teléfono remitente, el token, una versión de Graph API
+habilitada para la cuenta y el nombre e idioma de la plantilla aprobada. La
+plantilla debe aceptar dos campos en el cuerpo, para el título del aviso y el
+enlace al campus. El número de destino configurado en el ejemplo es
+`+51 914 067 799`. Verificar la configuración en **Sistema → WhatsApp de Admisión**.
 
 ## Actualizaciones
 

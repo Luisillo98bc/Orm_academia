@@ -48,12 +48,14 @@ describe('AcademicExtrasService — progreso y seguimiento', () => {
               id: 'session-past',
               title: 'Pasada',
               date: new Date(Date.now() - 86_400_000),
+              durationMinutes: 60,
               meetLink: null,
             },
             {
               id: 'session-next',
               title: 'Próxima clase',
               date: new Date(Date.now() + 86_400_000),
+              durationMinutes: 60,
               meetLink: 'https://meet.test',
             },
           ],
@@ -79,7 +81,7 @@ describe('AcademicExtrasService — progreso y seguimiento', () => {
   it('evalúa docentes, consulta matrículas y actualiza progreso de materiales', async () => {
     prisma.enrollment.findMany.mockResolvedValue([{ userId: 'student-1' }]);
     prisma.cohort.findFirst.mockResolvedValue({
-      teachers: [{ id: 'teacher-1' }],
+      teachers: [{ id: 'teacher-1' }, { id: 'teacher-2' }],
     });
     prisma.cohort.findUnique.mockResolvedValue({
       teachers: [{ id: 'teacher-1' }],
@@ -87,10 +89,43 @@ describe('AcademicExtrasService — progreso y seguimiento', () => {
     prisma.teacherEvaluation.upsert.mockResolvedValue({ id: 'evaluation-1' });
     await expect(
       service.evaluateTeacher('cohort-1', 'student-1', {
+        teacherId: 'teacher-1',
         score: 5,
         comment: 'Muy buen acompañamiento',
       }),
     ).resolves.toEqual({ id: 'evaluation-1' });
+    await service.evaluateTeacher('cohort-1', 'student-1', {
+      teacherId: 'teacher-2',
+      score: 3,
+    });
+    await expect(
+      service.evaluateTeacher('cohort-1', 'student-1', { score: 4 }),
+    ).rejects.toThrow('Selecciona el docente que deseas evaluar');
+    expect(prisma.teacherEvaluation.upsert).toHaveBeenNthCalledWith(
+      1,
+      expect.objectContaining({
+        where: {
+          cohortId_teacherId_studentId: {
+            cohortId: 'cohort-1',
+            teacherId: 'teacher-1',
+            studentId: 'student-1',
+          },
+        },
+      }),
+    );
+    expect(prisma.teacherEvaluation.upsert).toHaveBeenNthCalledWith(
+      2,
+      expect.objectContaining({
+        where: {
+          cohortId_teacherId_studentId: {
+            cohortId: 'cohort-1',
+            teacherId: 'teacher-2',
+            studentId: 'student-1',
+          },
+        },
+        update: { score: 3, comment: undefined, isPublished: false },
+      }),
+    );
 
     prisma.enrollment.findMany.mockResolvedValue([{ id: 'enrollment-1' }]);
     await expect(service.getMyActiveCohorts('student-1')).resolves.toEqual([
@@ -163,6 +198,26 @@ describe('AcademicExtrasService — progreso y seguimiento', () => {
     );
   });
 
+  it('mantiene primero una sesión iniciada hasta el final de su duración', async () => {
+    const enrollment = learningEnrollment();
+    enrollment.cohort.syllabusModules[0].sessions.push({
+      id: 'session-live',
+      title: 'En curso',
+      date: new Date(Date.now() - 75 * 60_000),
+      durationMinutes: 90,
+      meetLink: 'https://meet.test',
+    });
+    prisma.enrollment.findMany.mockResolvedValue([enrollment]);
+
+    const overview = await service.getLearningOverview('student-1');
+
+    expect(overview.nextClass?.id).toBe('session-live');
+    expect(overview.upcomingClasses.map((session) => session.id)).toEqual([
+      'session-live',
+      'session-next',
+    ]);
+  });
+
   it('consolida calendario para administración y estudiantes', async () => {
     prisma.cohort.findMany.mockResolvedValue([{ id: 'cohort-1' }]);
     prisma.enrollment.findMany.mockResolvedValue([{ cohortId: 'cohort-1' }]);
@@ -194,6 +249,13 @@ describe('AcademicExtrasService — progreso y seguimiento', () => {
     await expect(
       service.getCalendarEvents('student-1', 'ESTUDIANTE'),
     ).resolves.toHaveLength(2);
+    expect(prisma.evaluation.findMany).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        where: expect.objectContaining({
+          isPublished: true,
+        }) as jest.AsymmetricMatcher,
+      }),
+    );
     prisma.cohort.findMany.mockResolvedValue([{ id: 'cohort-2' }]);
     await expect(
       service.getCalendarEvents('teacher-1', 'DOCENTE'),

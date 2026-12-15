@@ -1,3 +1,4 @@
+import { ACADEMY_NAME } from "@/lib/brand";
 import type { Metadata } from "next";
 import {
   absoluteMediaUrl,
@@ -17,7 +18,7 @@ export async function generateMetadata({
     getPublicCohort(id),
     getPublicSettings(),
   ]);
-  const academyName = settings?.academyName || "NTS KIDS";
+  const academyName = settings?.academyName || ACADEMY_NAME;
   const courseName = cohort?.course?.name || cohort?.name || "Programa académico";
   const title = `Matrícula Abierta: ${courseName} (${cohort?.name || "Edición en vivo"}) | ${academyName}`;
   const description =

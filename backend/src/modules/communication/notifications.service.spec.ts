@@ -7,10 +7,12 @@ describe('NotificationsService', () => {
     notification: {
       create: jest.fn(),
       findMany: jest.fn(),
+      groupBy: jest.fn(),
       count: jest.fn(),
       updateMany: jest.fn(),
     },
     notificationDelivery: {
+      updateMany: jest.fn().mockResolvedValue({ count: 1 }),
       create: jest.fn(),
       update: jest.fn(),
       findMany: jest.fn(),
@@ -19,6 +21,11 @@ describe('NotificationsService', () => {
   };
   const gateway = { sendNotificationToUser: jest.fn() };
   const mail = { sendTransactionalEmail: jest.fn() };
+  const mailSent = { status: 'SENT', errorMessage: null };
+  const mailSkipped = {
+    status: 'SKIPPED',
+    errorMessage: 'Transporte SMTP no configurado',
+  };
   const config = { get: jest.fn() };
   let service: NotificationsService;
 
@@ -32,6 +39,7 @@ describe('NotificationsService', () => {
       id: 'notification-1',
       deliveries: [],
     });
+    prisma.notificationDelivery.updateMany.mockResolvedValue({ count: 1 });
     prisma.notificationDelivery.create.mockResolvedValue({ id: 'delivery-1' });
     prisma.notificationDelivery.update.mockResolvedValue({ id: 'delivery-1' });
     service = new NotificationsService(
@@ -111,7 +119,7 @@ describe('NotificationsService', () => {
         },
       },
     ]);
-    mail.sendTransactionalEmail.mockResolvedValue(true);
+    mail.sendTransactionalEmail.mockResolvedValue(mailSent);
     await expect(service.retryFailedDeliveries(200)).resolves.toEqual({
       inspected: 2,
       sent: 1,
@@ -119,6 +127,7 @@ describe('NotificationsService', () => {
     expect(prisma.notificationDelivery.findMany).toHaveBeenCalledWith(
       expect.objectContaining({
         where: {
+          channel: { in: ['EMAIL', 'WHATSAPP'] },
           attempts: { lt: 3 },
           OR: [
             { status: 'FAILED' },
@@ -162,7 +171,7 @@ describe('NotificationsService', () => {
       id: 'notification-1',
       deliveries: [{ id: 'email-1', channel: 'EMAIL' }],
     });
-    mail.sendTransactionalEmail.mockResolvedValue(true);
+    mail.sendTransactionalEmail.mockResolvedValue(mailSent);
     await service.createNotification({ userId: 'user-1', title: 'Aviso' });
     const [created] = prisma.notification.create.mock.calls[0] as [
       {
@@ -183,6 +192,11 @@ describe('NotificationsService', () => {
 
   it('obtiene páginas, preferencias y marca notificaciones', async () => {
     prisma.notification.findMany.mockResolvedValue([{ id: 'notification-1' }]);
+    prisma.notification.groupBy.mockResolvedValue([
+      { type: 'payment' },
+      { type: null },
+      { type: 'system' },
+    ]);
     prisma.notification.count.mockResolvedValueOnce(4).mockResolvedValueOnce(2);
     await expect(service.getUnreadNotifications('user-1')).resolves.toEqual([
       { id: 'notification-1' },
@@ -195,6 +209,7 @@ describe('NotificationsService', () => {
         page: 2,
         limit: 5,
         unreadOnly: true,
+        type: 'payment',
       }),
     ).resolves.toEqual({
       data: [{ id: 'notification-1' }],
@@ -202,6 +217,16 @@ describe('NotificationsService', () => {
       unread: 2,
       page: 2,
       limit: 5,
+      types: ['payment', 'system'],
+    });
+    expect(prisma.notification.findMany).toHaveBeenLastCalledWith({
+      where: { userId: 'user-1', isRead: false, type: 'payment' },
+      orderBy: [{ isRead: 'asc' }, { createdAt: 'desc' }, { id: 'desc' }],
+      skip: 5,
+      take: 5,
+    });
+    expect(prisma.notification.count).toHaveBeenNthCalledWith(1, {
+      where: { userId: 'user-1', isRead: false, type: 'payment' },
     });
 
     prisma.notificationPreference.upsert
@@ -230,7 +255,7 @@ describe('NotificationsService', () => {
       dispatchEmail: (input: unknown) => Promise<void>;
       dispatchWhatsApp: (input: unknown) => Promise<void>;
     };
-    mail.sendTransactionalEmail.mockResolvedValueOnce(true);
+    mail.sendTransactionalEmail.mockResolvedValueOnce(mailSent);
     await internal.dispatchEmail({
       userId: 'user-1',
       notificationId: 'notification-1',
@@ -238,7 +263,7 @@ describe('NotificationsService', () => {
       title: 'Title',
       message: 'Message',
     });
-    mail.sendTransactionalEmail.mockResolvedValueOnce(false);
+    mail.sendTransactionalEmail.mockResolvedValueOnce(mailSkipped);
     await internal.dispatchEmail({
       userId: 'user-1',
       notificationId: 'notification-2',
@@ -246,7 +271,10 @@ describe('NotificationsService', () => {
       title: 'Title',
       message: 'Message',
     });
-    mail.sendTransactionalEmail.mockRejectedValueOnce(new Error('SMTP down'));
+    mail.sendTransactionalEmail.mockResolvedValueOnce({
+      status: 'FAILED',
+      errorMessage: 'SMTP agotó los reintentos de envío',
+    });
     await internal.dispatchEmail({
       userId: 'user-1',
       notificationId: 'notification-3',
@@ -289,7 +317,14 @@ describe('NotificationsService', () => {
       message: 'Message',
     });
     fetchMock.mockRestore();
-    expect(prisma.notificationDelivery.update).toHaveBeenCalled();
+    expect(prisma.notificationDelivery.update).toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: expect.objectContaining({
+          status: 'FAILED',
+          errorMessage: 'SMTP agotó los reintentos de envío',
+        }) as jest.AsymmetricMatcher,
+      }),
+    );
   });
 
   it('reintenta entregas sin notificación, correo omitido y WhatsApp configurado', async () => {
@@ -316,7 +351,7 @@ describe('NotificationsService', () => {
         notification: { title: 'Title', message: 'Message', actionUrl: null },
       },
     ]);
-    mail.sendTransactionalEmail.mockResolvedValue(false);
+    mail.sendTransactionalEmail.mockResolvedValue(mailSkipped);
     config.get.mockReturnValue('https://whatsapp.example/send');
     const fetchMock = jest.spyOn(global, 'fetch').mockResolvedValue({
       ok: true,
@@ -333,7 +368,7 @@ describe('NotificationsService', () => {
     const internal = service as unknown as {
       dispatchExternalChannels: (input: unknown) => Promise<void>;
     };
-    mail.sendTransactionalEmail.mockResolvedValue(true);
+    mail.sendTransactionalEmail.mockResolvedValue(mailSent);
     config.get.mockReturnValue('https://whatsapp.example/send');
     const fetchMock = jest.spyOn(global, 'fetch').mockResolvedValue({
       ok: true,

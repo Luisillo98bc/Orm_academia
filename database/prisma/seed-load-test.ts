@@ -575,7 +575,7 @@ async function main() {
     if (!exists) await prisma.auditLog.create({ data: { userId: entityId, action, entity: DEMO_PREFIX, entityId, newValue: { demo: true, sequence: index + 1 }, ipAddress: "127.0.0.1", userAgent: "DEMO100/seed" } });
   }
 
-  const settings = await prisma.platformSettings.findFirst();
+  const settings = await prisma.platformSettings.findUnique({ where: { isCurrent: true } });
   if (!settings) {
     await prisma.platformSettings.create({
       data: {

@@ -23,7 +23,7 @@ export class SupportService {
 
   private isStaff(actor: Actor) {
     return Boolean(
-      actor.roles?.some((role) => ['ADMIN', 'RRHH', 'DOCENTE'].includes(role)),
+      actor.roles?.some((role) => ['ADMIN', 'RRHH'].includes(role)),
     );
   }
 
@@ -155,10 +155,18 @@ export class SupportService {
       where: {
         isActive: true,
         deletedAt: null,
-        roles: { some: { role: { name: 'ADMIN' } } },
+        roles: {
+          some: {
+            role: {
+              isActive: true,
+              deletedAt: null,
+              name: { in: ['ADMIN', 'RRHH'] },
+            },
+          },
+        },
       },
       select: { id: true },
-      take: 10,
+      take: 25,
     });
     await Promise.all(
       admins.map((admin) =>
@@ -237,9 +245,12 @@ export class SupportService {
         status,
         priority,
         assigneeId: input.assigneeId === '' ? null : input.assigneeId,
-        closedAt: ['RESOLVED', 'CLOSED'].includes(status || '')
-          ? new Date()
-          : undefined,
+        closedAt:
+          status === undefined
+            ? undefined
+            : ['RESOLVED', 'CLOSED'].includes(status)
+              ? new Date()
+              : null,
       },
     });
     if (updated.requesterId)

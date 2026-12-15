@@ -26,6 +26,7 @@ import {
   ClassroomSubmissionDto,
   QuestionDto,
   QuizAnswersDto,
+  StartQuizDto,
   ReturnSubmissionDto,
 } from '../../application/dtos/classroom.dto';
 import { materialMulterConfig } from '../../../../shared/infrastructure/multer/multer.config';
@@ -178,8 +179,9 @@ export class ClassroomController {
   start(
     @Param('id', ParseUUIDPipe) id: string,
     @CurrentUser() user: AuthenticatedUser,
+    @Body() dto?: StartQuizDto,
   ) {
-    return this.classroom.startQuiz(id, user);
+    return this.classroom.startQuiz(id, user, dto?.attemptId);
   }
   @Patch('attempts/:id')
   @Roles('ESTUDIANTE')

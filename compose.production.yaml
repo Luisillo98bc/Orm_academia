@@ -86,7 +86,9 @@ services:
     environment:
       NODE_ENV: production
       DATABASE_URL: ${DATABASE_URL:?DATABASE_URL es obligatorio}
-      DIRECT_URL: ${DIRECT_URL:-${DATABASE_URL}}
+      # El contenedor de migraciones recibe esta variable explícitamente.
+      DIRECT_URL: ""
+      POSTGRES_PASSWORD: ""
       STORAGE_PROVIDER: minio
       MINIO_ENDPOINT: http://minio:9000
       MINIO_ACCESS_KEY: ${MINIO_ACCESS_KEY:?MINIO_ACCESS_KEY es obligatorio}

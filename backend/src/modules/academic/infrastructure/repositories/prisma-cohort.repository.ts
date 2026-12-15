@@ -13,7 +13,7 @@ function enrollmentCountSelection() {
   const where: Prisma.EnrollmentWhereInput = {
     deletedAt: null,
     OR: [
-      { status: { in: ['ACTIVE', 'COMPLETED'] } },
+      { status: { in: ['ACTIVE', 'COMPLETED', 'PENDING_AUTHORIZATION'] } },
       { status: 'PENDING_PAYMENT', reservationExpiresAt: { gt: new Date() } },
     ],
   };
@@ -110,7 +110,7 @@ export class PrismaCohortRepository implements ICohortRepository {
     startDate: Date;
     endDate: Date;
     discountPercentage?: number;
-    discountEndsAt?: Date;
+    discountEndsAt?: Date | null;
     imageUrl?: string;
   }): Promise<CohortEntity> {
     const cohort = await this.prisma.cohort.create({
@@ -161,7 +161,7 @@ export class PrismaCohortRepository implements ICohortRepository {
       endDate?: Date;
       isActive?: boolean;
       discountPercentage?: number;
-      discountEndsAt?: Date;
+      discountEndsAt?: Date | null;
       imageUrl?: string;
     },
   ): Promise<CohortEntity> {
@@ -259,6 +259,8 @@ export class PrismaCohortRepository implements ICohortRepository {
       ? new CourseEntity({
           id: raw.course.id,
           code: raw.course.code,
+          publicOutlineUrl: raw.course.publicOutlineUrl,
+          requiresGuardian: raw.course.requiresGuardian,
           name: raw.course.name,
           description: raw.course.description,
           promotionalVideoUrl: raw.course.promotionalVideoUrl,

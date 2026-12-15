@@ -1,12 +1,18 @@
 import {
+  ArrayMinSize,
+  IsArray,
   IsDate,
   IsNotEmpty,
   IsDecimal,
+  IsInt,
   IsNumber,
   IsOptional,
   IsString,
   IsUUID,
   Matches,
+  Max,
+  Min,
+  ValidateIf,
 } from 'class-validator';
 import { Transform, type TransformFnParams } from 'class-transformer';
 
@@ -21,8 +27,9 @@ export class CreateCohortDto {
   @IsNotEmpty()
   courseId: string;
 
+  @IsArray()
+  @ArrayMinSize(1)
   @IsUUID(4, { each: true })
-  @IsNotEmpty()
   teacherIds: string[];
 
   @IsString()
@@ -37,10 +44,14 @@ export class CreateCohortDto {
   @IsOptional()
   schedule?: string;
 
-  @IsNumber()
+  @IsInt()
+  @Min(1)
+  @Max(10000)
   maxStudents: number;
 
-  @IsNumber()
+  @IsInt()
+  @Min(1)
+  @Max(36)
   @IsOptional()
   installments?: number;
 
@@ -59,12 +70,17 @@ export class CreateCohortDto {
   endDate: Date;
 
   @IsNumber()
+  @Min(0)
+  @Max(100)
   @IsOptional()
   discountPercentage?: number;
 
+  @Transform(({ value }: TransformFnParams): unknown =>
+    value === '' || value === null ? null : value,
+  )
+  @ValidateIf((_, value) => value !== null && value !== undefined)
   @IsDate()
-  @IsOptional()
-  discountEndsAt?: Date;
+  discountEndsAt?: Date | null;
 
   @IsString()
   @IsOptional()

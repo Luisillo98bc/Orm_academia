@@ -1,32 +1,35 @@
 "use client";
 
-import type { PlatformSettings } from "@/types/domain";
-
+import { ACADEMY_NAME } from "@/lib/brand";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { ThemeToggle } from "./theme-toggle";
-import { GraduationCap, LogOut, LayoutDashboard, Menu, X, ArrowRight } from "lucide-react";
+import { LogOut, LayoutDashboard, Menu, X, ArrowRight } from "lucide-react";
+import { AcademyEmblemIcon } from "@/components/ui/academy-icons";
 import { useAuth } from "@/components/auth-provider";
 import { Button } from "./ui/button";
-import { useState, useEffect } from "react";
-import { fetchCatalogApi } from "@/lib/catalog-cache";
-import { getMediaUrl } from "@/lib/media";
-import Image from "next/image";
+import { useState, useEffect, useRef } from "react";
+import { BrandLogo, usePublicBrand } from "./brand-logo";
+import { usePanelDismissal } from "@/lib/use-panel-dismissal";
 
 export function Navbar() {
   const { user, logout } = useAuth();
   const pathname = usePathname();
   const [scrolled, setScrolled] = useState(false);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
-  const [settings, setSettings] = useState<PlatformSettings | null>(null);
-  const [failedLogoUrl, setFailedLogoUrl] = useState<string | null>(null);
-
-  const logoUrl = getMediaUrl(settings?.logoUrl);
-
+  const header = useRef<HTMLElement>(null);
+  const menuButton = useRef<HTMLButtonElement>(null);
   // Hide navbar on dashboard routes (dashboard has its own header)
   const isDashboard = pathname?.startsWith("/dashboard");
-  const isHome = pathname === "/";
-  const isMobileHeroOverlay = isHome && !scrolled && !mobileMenuOpen;
+  const settings = usePublicBrand(!isDashboard);
+  const academyName = settings?.academyName || ACADEMY_NAME;
+
+  usePanelDismissal({
+    open: mobileMenuOpen && !isDashboard,
+    panel: header,
+    trigger: menuButton,
+    onClose: () => setMobileMenuOpen(false),
+  });
 
   useEffect(() => {
     const handleScroll = () => setScrolled(window.scrollY > 15);
@@ -35,93 +38,57 @@ export function Navbar() {
     return () => window.removeEventListener("scroll", handleScroll);
   }, []);
 
-  useEffect(() => {
-    if (isDashboard) return;
-    let mounted = true;
-    fetchCatalogApi<PlatformSettings>("/settings/public", "settings")
-      .then((data) => {
-        if (mounted && data) setSettings(data);
-      })
-      .catch(() => {
-        if (mounted) setSettings(null);
-      });
-    return () => {
-      mounted = false;
-    };
-  }, [isDashboard]);
-
   if (isDashboard) return null;
 
   return (
     <header
-      className={`public-navbar z-50 w-full transition-all duration-300 ${
-        isHome ? "fixed inset-x-0 top-0 xl:sticky" : "sticky top-0"
-      } ${
-        isMobileHeroOverlay
-          ? "public-navbar--hero-overlay border-b border-transparent xl:border-border/40 xl:bg-background/75 xl:backdrop-blur-md"
-          : scrolled
-            ? "border-b border-border/70 bg-background/90 shadow-sm backdrop-blur-xl"
-            : "border-b border-border/40 bg-background/75 backdrop-blur-md"
-      }`}
+      ref={header}
+      className={`public-navbar sticky top-0 z-50 w-full border-b transition-[background-color,border-color,box-shadow] duration-200 ease-[var(--ease-out)] ${scrolled ? "border-border/70 shadow-sm" : "border-border/40"}`}
     >
-      <div className="public-navbar-inner mx-auto flex h-16 max-w-7xl items-center justify-between gap-3 px-5 sm:px-8">
+      <div className="public-content public-navbar-inner flex h-[var(--public-navbar-height)] items-center justify-between gap-3">
         {/* Brand Logo */}
-        <Link href="/" className="group flex min-w-0 items-center gap-2.5">
-          {logoUrl && failedLogoUrl !== logoUrl ? (
-            <Image
-              unoptimized
-              width={36}
-              height={36}
-              src={logoUrl}
-              alt={settings?.academyName || "Logo de la academia"}
-              className="h-8 w-8 shrink-0 rounded-lg object-contain shadow-sm xl:shadow-none"
-              onError={() => setFailedLogoUrl(logoUrl)}
-            />
-          ) : (
-            <div className="public-brand-mark flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-primary font-bold text-primary-foreground shadow-sm transition-colors duration-200 group-hover:bg-primary/90">
-              <GraduationCap className="h-5 w-5" />
-            </div>
-          )}
-          <span
-            className={`truncate text-base font-bold tracking-tight sm:text-lg ${
-              isMobileHeroOverlay
-                ? "text-white drop-shadow-sm xl:text-foreground xl:drop-shadow-none"
-                : "text-foreground"
-            }`}
-          >
-            {settings?.academyName || "Academia Virtual"}
-          </span>
+        <Link href="/" aria-label={academyName} onNavigate={() => setMobileMenuOpen(false)} className="group flex min-w-0 items-center gap-2.5">
+          <BrandLogo settings={settings}
+            className="h-9 w-auto max-w-32 shrink-0 rounded-lg object-contain sm:h-10 sm:max-w-40"
+            fallback={<>
+              <div className="public-brand-mark flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-primary font-bold text-primary-foreground shadow-sm transition-colors duration-200 group-hover:bg-primary/90">
+                <AcademyEmblemIcon className="h-5 w-5" />
+              </div>
+              <span className="truncate text-base font-bold tracking-tight text-foreground sm:text-lg">
+                {academyName}
+              </span>
+            </>} />
         </Link>
 
         {/* Center Navigation Links */}
         <nav aria-label="Navegación principal" className="hidden items-center gap-7 xl:flex">
           <Link
             href="/cursos"
-            className="text-sm font-medium text-muted-foreground transition-colors hover:text-accent"
+            className="text-sm font-medium text-muted-foreground transition-colors hover:text-accent-foreground"
           >
             Programas
           </Link>
           <Link
             href="/#como-funciona"
-            className="text-sm font-medium text-muted-foreground transition-colors hover:text-accent"
+            className="text-sm font-medium text-muted-foreground transition-colors hover:text-accent-foreground"
           >
             Metodología
           </Link>
           <Link
             href="/#resultados"
-            className="text-sm font-medium text-muted-foreground transition-colors hover:text-accent"
+            className="text-sm font-medium text-muted-foreground transition-colors hover:text-accent-foreground"
           >
             Resultados
           </Link>
           <Link
             href="/#faq"
-            className="text-sm font-medium text-muted-foreground transition-colors hover:text-accent"
+            className="text-sm font-medium text-muted-foreground transition-colors hover:text-accent-foreground"
           >
             Preguntas
           </Link>
           <Link
             href="/#contacto"
-            className="text-sm font-medium text-muted-foreground transition-colors hover:text-accent"
+            className="text-sm font-medium text-muted-foreground transition-colors hover:text-accent-foreground"
           >
             Contacto
           </Link>
@@ -135,11 +102,8 @@ export function Navbar() {
 
           <Link
             href={user ? "/dashboard" : "/cursos"}
-            className={`inline-flex items-center rounded-full px-3.5 py-1.5 text-xs font-bold shadow-sm transition xl:hidden ${
-              isMobileHeroOverlay
-                ? "bg-white text-slate-950 hover:bg-slate-100"
-                : "bg-primary text-primary-foreground hover:bg-primary/90"
-            }`}
+            onNavigate={() => setMobileMenuOpen(false)}
+            className="inline-flex min-h-10 items-center rounded-full bg-primary px-3.5 text-xs font-bold text-primary-foreground shadow-sm transition hover:bg-primary/90 xl:hidden"
           >
             {user ? "Ir al Campus" : "Ver cursos"}
           </Link>
@@ -164,7 +128,7 @@ export function Navbar() {
             </div>
           ) : (
             <div className="hidden xl:flex items-center gap-2">
-              <Button asChild variant="ghost" size="sm" className="h-10 px-4 text-sm font-medium text-muted-foreground hover:text-accent">
+              <Button asChild variant="ghost" size="sm" className="h-10 px-4 text-sm font-medium text-muted-foreground hover:text-accent-foreground">
                 <Link href="/login">
                   Ingresar
                 </Link>
@@ -180,14 +144,12 @@ export function Navbar() {
 
           {/* Mobile Toggle Button */}
           <button
-            onClick={() => setMobileMenuOpen(!mobileMenuOpen)}
+            ref={menuButton}
+            type="button"
+            onClick={() => setMobileMenuOpen((previous) => !previous)}
             aria-expanded={mobileMenuOpen}
             aria-controls="mobile-navigation"
-            className={`focus-ring rounded-xl p-2 transition-colors xl:hidden ${
-              isMobileHeroOverlay
-                ? "text-white hover:bg-white/15"
-                : "text-muted-foreground hover:bg-muted hover:text-foreground"
-            }`}
+            className="focus-ring grid size-11 place-items-center rounded-xl text-muted-foreground transition-colors hover:bg-muted hover:text-foreground xl:hidden"
             aria-label="Menú principal"
           >
             {mobileMenuOpen ? <X className="h-5 w-5" /> : <Menu className="h-5 w-5" />}
@@ -197,7 +159,9 @@ export function Navbar() {
 
       {/* Mobile Drawer */}
       {mobileMenuOpen && (
-        <div id="mobile-navigation" className="space-y-3 border-b border-border bg-background/95 px-4 py-4 backdrop-blur-xl animate-in slide-in-from-top duration-200 xl:hidden">
+        <>
+          <button type="button" tabIndex={-1} aria-label="Cerrar menú" onClick={() => setMobileMenuOpen(false)} className="absolute inset-x-0 top-full h-[calc(100dvh-4rem)] bg-brand-ink/25 xl:hidden" />
+          <div id="mobile-navigation" className="absolute inset-x-0 top-full max-h-[calc(100dvh-7rem)] space-y-3 overflow-y-auto overscroll-contain border-b border-border bg-background px-4 py-4 shadow-lg animate-[var(--animate-fade-in-up)] xl:hidden">
           <nav className="flex flex-col gap-1 text-base font-medium">
             <Link
               href="/cursos"
@@ -275,7 +239,8 @@ export function Navbar() {
               </>
             )}
           </div>
-        </div>
+          </div>
+        </>
       )}
     </header>
   );

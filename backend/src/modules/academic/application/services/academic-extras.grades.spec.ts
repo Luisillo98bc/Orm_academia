@@ -3,7 +3,7 @@ import { AcademicExtrasService } from './academic-extras.service';
 
 describe('AcademicExtrasService — cohortes, asistencia y calificaciones', () => {
   const prisma = {
-    cohort: { findUnique: jest.fn() },
+    cohort: { findUnique: jest.fn(), findFirst: jest.fn() },
     enrollment: { findMany: jest.fn(), findFirst: jest.fn() },
     syllabusModule: { create: jest.fn(), findMany: jest.fn() },
     material: { createMany: jest.fn() },
@@ -23,6 +23,7 @@ describe('AcademicExtrasService — cohortes, asistencia y calificaciones', () =
 
   beforeEach(() => {
     jest.resetAllMocks();
+    prisma.cohort.findFirst.mockResolvedValue({ endDate: new Date(0) });
     service = new AcademicExtrasService(prisma as never);
   });
 
@@ -138,7 +139,10 @@ describe('AcademicExtrasService — cohortes, asistencia y calificaciones', () =
 
   it('resume calificaciones ponderadas y asistencia de una cohorte', async () => {
     prisma.enrollment.findMany.mockResolvedValue([
-      { user: { id: 'student-1', firstName: 'Ana', lastName: 'Prueba' } },
+      {
+        status: 'ACTIVE',
+        user: { id: 'student-1', firstName: 'Ana', lastName: 'Prueba' },
+      },
     ]);
     prisma.evaluation.findMany.mockResolvedValue([
       { id: 'evaluation-1', title: 'Examen', weight: 100, maxScore: 20 },
@@ -164,7 +168,13 @@ describe('AcademicExtrasService — cohortes, asistencia y calificaciones', () =
       expect.objectContaining({
         totalWeight: 100,
         studentsSummary: [
-          expect.objectContaining({ finalGrade: 18, attendanceRate: 50 }),
+          expect.objectContaining({
+            finalGrade: 18,
+            attendanceRate: 50,
+            isPassed: true,
+            readyForGradesCertificate: true,
+            readyForCompletionCertificate: true,
+          }),
         ],
       }),
     );
@@ -220,7 +230,10 @@ describe('AcademicExtrasService — cohortes, asistencia y calificaciones', () =
 
   it('cubre estados pendientes, validaciones masivas y actualización de notas', async () => {
     prisma.enrollment.findMany.mockResolvedValue([
-      { user: { id: 'student-1', firstName: 'Ana', lastName: 'Prueba' } },
+      {
+        status: 'ACTIVE',
+        user: { id: 'student-1', firstName: 'Ana', lastName: 'Prueba' },
+      },
     ]);
     prisma.evaluation.findMany.mockResolvedValue([
       { id: 'evaluation-1', title: 'Examen', weight: 50, maxScore: 20 },
@@ -247,7 +260,11 @@ describe('AcademicExtrasService — cohortes, asistencia y calificaciones', () =
                 status: 'NOT_SUBMITTED',
               }) as jest.AsymmetricMatcher,
             },
-            attendanceRate: 100,
+            attendanceRate: null,
+            missingGrades: 2,
+            isPassed: false,
+            readyForGradesCertificate: false,
+            readyForCompletionCertificate: false,
           }),
         ],
       }),

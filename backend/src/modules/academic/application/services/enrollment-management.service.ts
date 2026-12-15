@@ -12,10 +12,13 @@ import {
 import { escapeCsvText, withCsvBom } from '../../../../shared/utils/csv';
 import { moneyToString } from '../../../../shared/utils/money';
 import {
+  AssistedEnrollmentDto,
   EnrollmentCandidatesQueryDto,
   EnrollmentManagementQueryDto,
   UpdateEnrollmentStatusDto,
+  VerifyEnrollmentGuardianDto,
 } from '../dtos/enrollment-management.dto';
+import { PaymentsService } from './payments.service';
 
 const enrollmentSelect = {
   id: true,
@@ -23,6 +26,14 @@ const enrollmentSelect = {
   enrolledAt: true,
   reservationExpiresAt: true,
   completedAt: true,
+  guardianAuthorization: {
+    select: {
+      guardianName: true,
+      guardianPhone: true,
+      evidenceReference: true,
+      verifiedAt: true,
+    },
+  },
   user: {
     select: {
       id: true,
@@ -41,7 +52,7 @@ const enrollmentSelect = {
       schedule: true,
       startDate: true,
       endDate: true,
-      course: { select: { id: true, name: true } },
+      course: { select: { id: true, name: true, requiresGuardian: true } },
     },
   },
   payment: {
@@ -57,7 +68,90 @@ const enrollmentSelect = {
 
 @Injectable()
 export class EnrollmentManagementService {
-  constructor(private readonly prisma: PrismaService) {}
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly payments: PaymentsService,
+  ) {}
+
+  async reserveWithGuardian(dto: AssistedEnrollmentDto) {
+    const [student, cohort] = await Promise.all([
+      this.prisma.user.findFirst({
+        where: {
+          id: dto.studentId,
+          isActive: true,
+          deletedAt: null,
+          roles: {
+            some: {
+              role: { name: 'ESTUDIANTE', isActive: true, deletedAt: null },
+            },
+          },
+        },
+        select: { id: true },
+      }),
+      this.prisma.cohort.findFirst({
+        where: {
+          id: dto.cohortId,
+          deletedAt: null,
+        },
+        select: { id: true },
+      }),
+    ]);
+    if (!student || !cohort) {
+      throw new BadRequestException(
+        'Selecciona un estudiante activo y una cohorte válida',
+      );
+    }
+    return this.payments.checkout(student.id, cohort.id, dto.method);
+  }
+
+  async verifyGuardian(
+    id: string,
+    dto: VerifyEnrollmentGuardianDto,
+    verifiedBy: string,
+  ) {
+    return this.prisma.$transaction(async (tx) => {
+      await tx.$queryRaw`SELECT id FROM enrollments WHERE id = ${id}::uuid FOR UPDATE`;
+      const enrollment = await tx.enrollment.findFirst({
+        where: { id, deletedAt: null },
+        select: {
+          status: true,
+          cohort: {
+            select: { course: { select: { requiresGuardian: true } } },
+          },
+        },
+      });
+      if (!enrollment) throw new NotFoundException('Matrícula no encontrada');
+      if (
+        !enrollment.cohort.course.requiresGuardian &&
+        enrollment.status !== 'PENDING_AUTHORIZATION'
+      ) {
+        throw new BadRequestException(
+          'Esta matrícula no requiere autorización de apoderado',
+        );
+      }
+
+      const authorization = {
+        guardianName: dto.guardianName,
+        guardianPhone: dto.guardianPhone,
+        evidenceReference: dto.evidenceReference,
+        verifiedBy,
+        verifiedAt: new Date(),
+      };
+      const saved = await tx.enrollmentGuardianAuthorization.upsert({
+        where: { enrollmentId: id },
+        create: { enrollmentId: id, ...authorization },
+        update: authorization,
+        select: enrollmentSelect.guardianAuthorization.select,
+      });
+      if (enrollment.status === 'PENDING_AUTHORIZATION') {
+        await tx.enrollment.update({
+          where: { id },
+          data: { status: 'ACTIVE' },
+        });
+      }
+      return saved;
+    });
+  }
 
   private where(
     query: EnrollmentManagementQueryDto,
@@ -65,6 +159,7 @@ export class EnrollmentManagementService {
     const terms = query.search?.trim().split(/\s+/).filter(Boolean) || [];
     return {
       deletedAt: null,
+      ...(query.enrollmentId ? { id: query.enrollmentId } : {}),
       ...(query.cohortId ? { cohortId: query.cohortId } : {}),
       ...(query.studentId ? { userId: query.studentId } : {}),
       ...(terms.length
@@ -134,6 +229,9 @@ export class EnrollmentManagementService {
         pending:
           grouped.find((item) => item.status === 'PENDING_PAYMENT')?._count
             ._all || 0,
+        pendingAuthorization:
+          grouped.find((item) => item.status === 'PENDING_AUTHORIZATION')
+            ?._count._all || 0,
         completed:
           grouped.find((item) => item.status === 'COMPLETED')?._count._all || 0,
       },
@@ -207,6 +305,7 @@ export class EnrollmentManagementService {
   async updateStatus(id: string, dto: UpdateEnrollmentStatusDto) {
     const allowed: Record<string, string[]> = {
       ACTIVE: ['SUSPENDED', 'DROPPED', 'COMPLETED'],
+      PENDING_AUTHORIZATION: ['ACTIVE', 'SUSPENDED', 'DROPPED'],
       SUSPENDED: ['ACTIVE', 'DROPPED'],
       DROPPED: ['ACTIVE'],
       COMPLETED: ['ACTIVE'],
@@ -214,7 +313,11 @@ export class EnrollmentManagementService {
     return this.prisma.$transaction(async (tx) => {
       const current = await tx.enrollment.findFirst({
         where: { id, deletedAt: null },
-        select: { id: true, status: true, cohortId: true },
+        select: {
+          id: true,
+          status: true,
+          cohortId: true,
+        },
       });
       if (!current) throw new NotFoundException('Matrícula no encontrada');
       if (current.status === 'PENDING_PAYMENT') {
@@ -244,7 +347,11 @@ export class EnrollmentManagementService {
             cohortId: current.cohortId,
             deletedAt: null,
             OR: [
-              { status: { in: ['ACTIVE', 'COMPLETED'] } },
+              {
+                status: {
+                  in: ['ACTIVE', 'COMPLETED', 'PENDING_AUTHORIZATION'],
+                },
+              },
               {
                 status: 'PENDING_PAYMENT',
                 reservationExpiresAt: { gt: new Date() },

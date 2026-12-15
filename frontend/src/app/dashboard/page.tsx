@@ -30,8 +30,8 @@ export default function DashboardPage() {
 
   return (
     <div className="space-y-6">
-      <AnnouncementsPanel />
       {renderView()}
+      {role !== "ESTUDIANTE" && role !== "DOCENTE" && <AnnouncementsPanel />}
     </div>
   );
 }

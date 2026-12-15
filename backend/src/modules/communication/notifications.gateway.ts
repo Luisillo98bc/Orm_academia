@@ -147,10 +147,21 @@ export class NotificationsGateway
   private async authenticate(
     client: AuthenticatedSocket,
   ): Promise<string | null> {
-    const token = readCookie(
-      client.handshake.headers.cookie,
-      ACCESS_COOKIE_NAME,
-    );
+    const authToken =
+      typeof client.handshake.auth?.token === 'string' &&
+      client.handshake.auth.token.trim()
+        ? client.handshake.auth.token.trim()
+        : null;
+    const headerAuth = client.handshake.headers.authorization;
+    const bearerToken =
+      typeof headerAuth === 'string' &&
+      headerAuth.toLowerCase().startsWith('bearer ')
+        ? headerAuth.slice(7).trim()
+        : null;
+    const token =
+      authToken ||
+      bearerToken ||
+      readCookie(client.handshake.headers.cookie, ACCESS_COOKIE_NAME);
     if (!token) return null;
 
     try {

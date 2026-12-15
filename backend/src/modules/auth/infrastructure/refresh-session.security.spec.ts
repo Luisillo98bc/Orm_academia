@@ -5,9 +5,11 @@ import { RefreshSessionService } from './refresh-session.service';
 describe('Refresh session security', () => {
   const sid = 'a'.repeat(64);
   const session = () => ({
+    id: 'session-1',
     userId: 'user-1',
     revokedAt: null as Date | null,
     expiresAt: new Date(Date.now() + 60_000),
+    idleExpiresAt: null as Date | null,
     user: {
       id: 'user-1',
       email: 'current@example.com',
@@ -52,6 +54,8 @@ describe('Refresh session security', () => {
     const { service } = setup();
     expect(await service.validateAccessClaims({ sub: 'user-1', sid })).toEqual({
       id: 'user-1',
+      sessionId: 'session-1',
+      sessionIdleExpiresAt: null,
       email: 'current@example.com',
       roles: ['ESTUDIANTE'],
       permissions: ['courses:read'],
@@ -61,6 +65,7 @@ describe('Refresh session security', () => {
   it.each([
     'revoked',
     'expired',
+    'idle',
     'disabled',
     'deleted',
     'other-user',
@@ -70,6 +75,7 @@ describe('Refresh session security', () => {
     const stored = session();
     if (state === 'revoked') stored.revokedAt = new Date();
     if (state === 'expired') stored.expiresAt = new Date(0);
+    if (state === 'idle') stored.idleExpiresAt = new Date(0);
     if (state === 'disabled') stored.user.isActive = false;
     if (state === 'deleted') stored.user.deletedAt = new Date();
     if (state === 'other-user') stored.userId = 'other';
@@ -151,5 +157,28 @@ describe('Refresh session security', () => {
       where: { userId: 'user-1', tokenHash: sid, revokedAt: null },
       data: { revokedAt: expect.any(Date) as jest.AsymmetricMatcher },
     });
+  });
+
+  it('cannot mark activity after the session expires', async () => {
+    const { service, prisma } = setup();
+    prisma.refreshSession.updateMany.mockResolvedValue({ count: 0 });
+    await expect(
+      service.markActivity('user-1', 'session-1'),
+    ).rejects.toBeInstanceOf(UnauthorizedException);
+    expect(prisma.refreshSession.updateMany).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: expect.objectContaining({
+          id: 'session-1',
+          userId: 'user-1',
+          revokedAt: null,
+          OR: [
+            { idleExpiresAt: null },
+            {
+              idleExpiresAt: { gt: expect.any(Date) as jest.AsymmetricMatcher },
+            },
+          ],
+        }) as jest.AsymmetricMatcher,
+      }),
+    );
   });
 });

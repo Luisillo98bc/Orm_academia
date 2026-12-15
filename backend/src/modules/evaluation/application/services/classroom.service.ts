@@ -3,13 +3,16 @@ import {
   ConflictException,
   ForbiddenException,
   Injectable,
+  Logger,
   NotFoundException,
+  Optional,
 } from '@nestjs/common';
-import { Prisma } from '@prisma/client';
+import { Prisma, QuizAttempt } from '@prisma/client';
 import { isDeepStrictEqual } from 'node:util';
 import { PrismaService } from '../../../../shared/infrastructure/prisma/prisma.service';
 import { StorageService } from '../../../../shared/infrastructure/storage/storage.service';
 import { AcademicExtrasService } from '../../../academic/application/services/academic-extras.service';
+import { NotificationsService } from '../../../communication/notifications.service';
 import {
   ClassroomEvaluationDto,
   ClassroomGradeDto,
@@ -57,10 +60,13 @@ export function quizScore(
 
 @Injectable()
 export class ClassroomService {
+  private readonly logger = new Logger(ClassroomService.name);
+
   constructor(
     private readonly prisma: PrismaService,
     private readonly access: AcademicExtrasService,
     private readonly storage: StorageService,
+    @Optional() private readonly notifications?: NotificationsService,
   ) {}
 
   private isManager(user: User) {
@@ -504,7 +510,7 @@ export class ClassroomService {
       score =
         Math.round(dto.rubricScores.reduce((sum, s) => sum + s, 0) * 100) / 100;
     }
-    return this.prisma.$transaction(async (tx) => {
+    const { grade, notify } = await this.prisma.$transaction(async (tx) => {
       await this.lock(tx, delivery.evaluationId, delivery.studentId);
       const current = await tx.deliverable.findUniqueOrThrow({ where: { id } });
       if (current.status === 'RETURNED')
@@ -520,7 +526,7 @@ export class ClassroomService {
           ? json(dto.rubricScores)
           : Prisma.JsonNull,
       };
-      const grade = await tx.grade.upsert({
+      const gradeRecord = await tx.grade.upsert({
         where: { deliverableId: id },
         create: { ...data, deliverableId: id },
         update: data,
@@ -529,17 +535,20 @@ export class ClassroomService {
         where: { id },
         data: { status: dto.draft ? 'PENDING' : 'GRADED' },
       });
-      await tx.notification.create({
-        data: {
-          userId: current.studentId,
-          title: dto.draft ? 'Entrega en revisión' : 'Calificación publicada',
-          message: delivery.evaluation.title,
-          type: 'academic',
-          actionUrl: `/dashboard/my-courses/${delivery.evaluation.cohortId}`,
-        },
-      });
-      return grade;
+      const payload = {
+        userId: current.studentId,
+        title: dto.draft ? 'Entrega en revisión' : 'Calificación publicada',
+        message: delivery.evaluation.title,
+        type: 'academic',
+        actionUrl: `/dashboard/my-courses/${delivery.evaluation.cohortId}`,
+      };
+      const staged = this.notifications
+        ? await this.notifications.stageAcademicNotification(tx, payload)
+        : (await tx.notification.create({ data: payload }), null);
+      return { grade: gradeRecord, notify: staged };
     });
+    notify?.();
+    return grade;
   }
 
   async returnSubmission(id: string, feedback: string, user: User) {
@@ -554,7 +563,7 @@ export class ClassroomService {
     );
     if (delivery.evaluation.kind !== 'ASSIGNMENT')
       throw new BadRequestException('No se devuelve un cuestionario');
-    return this.prisma.$transaction(async (tx) => {
+    const { updated, notify } = await this.prisma.$transaction(async (tx) => {
       await this.lock(tx, delivery.evaluationId, delivery.studentId);
       await tx.grade.upsert({
         where: { deliverableId: id },
@@ -567,23 +576,27 @@ export class ClassroomService {
         },
         update: { feedback, status: 'DRAFT', deletedAt: null },
       });
-      await tx.notification.create({
-        data: {
-          userId: delivery.studentId,
-          title: 'Tarea devuelta para corregir',
-          message: feedback,
-          type: 'academic',
-          actionUrl: `/dashboard/my-courses/${delivery.evaluation.cohortId}`,
-        },
-      });
-      return tx.deliverable.update({
+      const payload = {
+        userId: delivery.studentId,
+        title: 'Tarea devuelta para corregir',
+        message: feedback,
+        type: 'academic',
+        actionUrl: `/dashboard/my-courses/${delivery.evaluation.cohortId}`,
+      };
+      const staged = this.notifications
+        ? await this.notifications.stageAcademicNotification(tx, payload)
+        : (await tx.notification.create({ data: payload }), null);
+      const updatedDeliverable = await tx.deliverable.update({
         where: { id },
         data: { status: 'RETURNED', comment: delivery.comment },
       });
+      return { updated: updatedDeliverable, notify: staged };
     });
+    notify?.();
+    return updated;
   }
 
-  async startQuiz(id: string, user: User) {
+  async startQuiz(id: string, user: User, attemptId?: string) {
     const evaluation = await this.studentEvaluation(id, user);
     if (evaluation.kind !== 'QUIZ' || !evaluation.isPublished)
       throw new BadRequestException('Cuestionario no disponible');
@@ -602,8 +615,18 @@ export class ClassroomService {
         where: { evaluationId: id, studentId: user.id },
         orderBy: { number: 'desc' },
       });
-      if (attempts[0] && !attempts[0].submittedAt)
-        return this.publicAttempt(attempts[0]);
+      const attempt = attemptId
+        ? attempts.find((item) => item.id === attemptId)
+        : attempts[0];
+      if (attemptId && !attempt)
+        throw new NotFoundException('Intento no encontrado');
+      if (attemptId && attempt?.submittedAt) return this.publicAttempt(attempt);
+      if (attempt && !attempt.submittedAt) {
+        if (attempt.expiresAt > new Date()) return this.publicAttempt(attempt);
+        return this.publicAttempt(
+          await this.finalizeQuiz(tx, attempt, attempt.answers as number[]),
+        );
+      }
       if (evaluation.dueDate && evaluation.dueDate < new Date())
         throw new BadRequestException('El cuestionario está cerrado');
       if (
@@ -622,7 +645,7 @@ export class ClassroomService {
           evaluation.dueDate?.getTime() ?? Infinity,
         ),
       );
-      const attempt = await tx.quizAttempt.create({
+      const newAttempt = await tx.quizAttempt.create({
         data: {
           evaluationId: id,
           studentId: user.id,
@@ -633,7 +656,7 @@ export class ClassroomService {
           expiresAt,
         },
       });
-      return this.publicAttempt(attempt);
+      return this.publicAttempt(newAttempt);
     });
   }
 
@@ -706,61 +729,143 @@ export class ClassroomService {
             data: { answers: json(savedAnswers) },
           }),
         );
-      const score = quizScore(questions, savedAnswers, current.maxScore);
-      const submitted = await tx.quizAttempt.update({
-        where: { id: attemptId },
-        data: { answers: json(savedAnswers), score, submittedAt: new Date() },
-      });
-      const best = await tx.quizAttempt.findFirstOrThrow({
+      return this.publicAttempt(
+        await this.finalizeQuiz(tx, current, savedAnswers),
+      );
+    });
+  }
+
+  async closeExpiredQuizzes() {
+    const cutoff = new Date();
+    const batchSize = 100;
+    let cursor: { id: string; expiresAt: Date } | undefined;
+    let closed = 0;
+    while (true) {
+      const pending = await this.prisma.quizAttempt.findMany({
         where: {
-          evaluationId: current.evaluationId,
-          studentId: user.id,
-          submittedAt: { not: null },
-        },
-        orderBy: { score: 'desc' },
-      });
-      const delivery = await tx.deliverable.upsert({
-        where: {
-          evaluationId_studentId: {
-            evaluationId: current.evaluationId,
-            studentId: user.id,
+          submittedAt: null,
+          expiresAt: { lte: cutoff },
+          ...(cursor
+            ? {
+                OR: [
+                  { expiresAt: { gt: cursor.expiresAt } },
+                  { expiresAt: cursor.expiresAt, id: { gt: cursor.id } },
+                ],
+              }
+            : {}),
+          evaluation: {
+            deletedAt: null,
+            isPublished: true,
+            kind: 'QUIZ',
+            cohort: { teachers: { some: {} } },
           },
         },
-        create: {
-          evaluationId: current.evaluationId,
-          studentId: user.id,
-          fileUrl: 'quiz://automatic',
-          fileName: 'Cuestionario',
-          status: 'GRADED',
+        orderBy: [{ expiresAt: 'asc' }, { id: 'asc' }],
+        select: {
+          id: true,
+          evaluationId: true,
+          studentId: true,
+          expiresAt: true,
         },
-        update: { status: 'GRADED', deletedAt: null },
+        take: batchSize,
       });
-      const evaluation = await tx.evaluation.findUniqueOrThrow({
-        where: { id: current.evaluationId },
-        include: { cohort: { select: { teachers: { select: { id: true } } } } },
-      });
-      const graderId = evaluation.cohort.teachers[0]?.id;
-      if (!graderId)
-        throw new BadRequestException(
-          'Asigna un docente al curso antes de iniciar evaluaciones',
-        );
-      await tx.grade.upsert({
-        where: { deliverableId: delivery.id },
-        create: {
-          deliverableId: delivery.id,
-          graderId,
-          score: best.score!,
-          feedback: 'Mejor intento del cuestionario',
-          status: 'PUBLISHED',
-        },
-        update: {
-          score: best.score!,
-          status: 'PUBLISHED',
-          deletedAt: null,
-          gradedAt: new Date(),
-        },
-      });
-      return this.publicAttempt(submitted);
+      for (const attempt of pending) {
+        try {
+          const finalized = await this.prisma.$transaction(async (tx) => {
+            await this.lock(tx, attempt.evaluationId, attempt.studentId);
+            const current = await tx.quizAttempt.findUnique({
+              where: { id: attempt.id },
+            });
+            if (!current || current.submittedAt || current.expiresAt > cutoff)
+              return false;
+            const evaluation = await tx.evaluation.findUniqueOrThrow({
+              where: { id: current.evaluationId },
+            });
+            if (
+              evaluation.deletedAt ||
+              !evaluation.isPublished ||
+              evaluation.kind !== 'QUIZ'
+            )
+              return false;
+            await this.finalizeQuiz(tx, current, current.answers as number[]);
+            return true;
+          });
+          if (finalized) closed++;
+        } catch (error) {
+          this.logger.error(
+            `No se pudo cerrar el intento de cuestionario ${attempt.id}`,
+            error,
+          );
+        }
+      }
+      if (pending.length < batchSize) return closed;
+      cursor = pending[pending.length - 1];
+    }
+  }
+
+  private async finalizeQuiz(
+    tx: Prisma.TransactionClient,
+    current: QuizAttempt,
+    answers: number[],
+  ) {
+    const score = quizScore(
+      current.questions as unknown as QuestionDto[],
+      answers,
+      current.maxScore,
+    );
+    const submitted = await tx.quizAttempt.update({
+      where: { id: current.id },
+      data: { answers: json(answers), score, submittedAt: new Date() },
     });
+    const best = await tx.quizAttempt.findFirstOrThrow({
+      where: {
+        evaluationId: current.evaluationId,
+        studentId: current.studentId,
+        submittedAt: { not: null },
+      },
+      orderBy: { score: 'desc' },
+    });
+    const delivery = await tx.deliverable.upsert({
+      where: {
+        evaluationId_studentId: {
+          evaluationId: current.evaluationId,
+          studentId: current.studentId,
+        },
+      },
+      create: {
+        evaluationId: current.evaluationId,
+        studentId: current.studentId,
+        fileUrl: 'quiz://automatic',
+        fileName: 'Cuestionario',
+        status: 'GRADED',
+      },
+      update: { status: 'GRADED', deletedAt: null },
+    });
+    const evaluation = await tx.evaluation.findUniqueOrThrow({
+      where: { id: current.evaluationId },
+      include: { cohort: { select: { teachers: { select: { id: true } } } } },
+    });
+    const graderId = evaluation.cohort.teachers[0]?.id;
+    if (!graderId)
+      throw new BadRequestException(
+        'Asigna un docente al curso antes de iniciar evaluaciones',
+      );
+    await tx.grade.upsert({
+      where: { deliverableId: delivery.id },
+      create: {
+        deliverableId: delivery.id,
+        graderId,
+        score: best.score!,
+        feedback: 'Mejor intento del cuestionario',
+        status: 'PUBLISHED',
+      },
+      update: {
+        score: best.score!,
+        status: 'PUBLISHED',
+        deletedAt: null,
+        gradedAt: new Date(),
+      },
+    });
+    return submitted;
   }
 }

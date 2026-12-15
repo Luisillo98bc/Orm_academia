@@ -1,4 +1,4 @@
-import { IsObject, IsOptional, IsString, MaxLength } from 'class-validator';
+import { IsObject, IsOptional, IsString, Matches, MaxLength } from 'class-validator';
 
 export class UpdateSettingsDto {
   @IsOptional()
@@ -34,6 +34,11 @@ export class UpdateSettingsDto {
   @IsOptional()
   @IsString()
   @MaxLength(2_000)
+  darkLogoUrl?: string;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(2_000)
   faviconUrl?: string;
 
   @IsOptional()
@@ -45,6 +50,24 @@ export class UpdateSettingsDto {
   @IsString()
   @MaxLength(50)
   whatsappNumber?: string;
+
+  @IsOptional()
+  @Matches(/^(?:\+?\d{8,15})?$/, { message: 'Ingresa el número de Yape sin espacios' })
+  yapeNumber?: string;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(150)
+  yapeHolder?: string;
+
+  @IsOptional()
+  @Matches(/^(?:\+?\d{8,15})?$/, { message: 'Ingresa el número de Plin sin espacios' })
+  plinNumber?: string;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(150)
+  plinHolder?: string;
 
   @IsOptional()
   @IsString()

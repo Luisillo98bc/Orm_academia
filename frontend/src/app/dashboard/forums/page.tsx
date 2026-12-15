@@ -86,7 +86,7 @@ export default function ForumsPage() {
         const enrollmentItems: Enrollment[] = enrollments?.data || enrollments || [];
         const mapped = enrollmentItems.filter((enrollment: Enrollment) => enrollment.status === "ACTIVE" || enrollment.status === "COMPLETED").map((enrollment: Enrollment) => ({
           id: enrollment.cohort?.id || enrollment.cohortId,
-          name: enrollment.cohort?.name || "Cohorte",
+          name: enrollment.cohort?.name || "Edición",
           isActive: true,
           course: enrollment.cohort?.course || { name: "Curso" },
         }));
@@ -111,7 +111,7 @@ export default function ForumsPage() {
         }
       }
     } catch (err: unknown) {
-      setError(getErrorMessage(err, "Error al cargar cohortes"));
+      setError(getErrorMessage(err, "Error al cargar ediciones"));
     } finally {
       setLoading(false);
     }
@@ -208,7 +208,7 @@ export default function ForumsPage() {
   return (
     <div className="space-y-8">
       {/* Header */}
-      <PageHeader eyebrow="Comunidad académica" title="Foros de discusión" description="Participa en las conversaciones de tus cohortes y comparte con la comunidad." />
+      <PageHeader eyebrow="Comunidad académica" title="Foros de discusión" description="Participa en las conversaciones de tus ediciones y comparte con la comunidad." />
 
       {/* Alerts */}
       {success && (
@@ -229,17 +229,17 @@ export default function ForumsPage() {
           <div className="p-6 rounded-full bg-muted/50 mb-6">
             <MessagesSquare className="h-16 w-16 text-muted-foreground/50" />
           </div>
-          <h3 className="text-xl font-semibold mb-2">Sin cohortes</h3>
+          <h3 className="text-xl font-semibold mb-2">Sin ediciones</h3>
           <p className="text-muted-foreground max-w-md">
-            No tienes cohortes asignadas aún.
+            No tienes ediciones asignadas aún.
           </p>
         </div>
       ) : (
-        <div className="grid lg:grid-cols-[280px_1fr] gap-8">
+        <div className="grid grid-cols-1 gap-6 lg:grid-cols-[280px_minmax(0,1fr)] lg:gap-8">
           {/* Cohort selector sidebar */}
           <div className="space-y-3">
             <h3 className="text-sm font-semibold text-muted-foreground uppercase tracking-wider px-1">
-              Cohortes
+              Ediciones
             </h3>
             <div className="space-y-1">
               {cohorts.map((cohort, index) => (
@@ -268,10 +268,10 @@ export default function ForumsPage() {
 
           {/* Forums list */}
           <div className="space-y-6">
-            <div className="flex justify-between items-center">
+            <div className="flex flex-wrap items-center justify-between gap-2">
               <div>
                 <h3 className="text-xl font-bold">
-                  {selectedCohortData?.name || "Selecciona una cohorte"}
+                  {selectedCohortData?.name || "Selecciona una edición"}
                 </h3>
                 <p className="text-sm text-muted-foreground">
                   {selectedCohortData?.course?.name || ""}
@@ -351,7 +351,7 @@ export default function ForumsPage() {
               <div className="flex flex-col items-center justify-center py-16 text-center border border-border/50 rounded-xl bg-card/50">
                 <MessageSquare className="h-12 w-12 text-muted-foreground/30 mb-4" />
                 <p className="text-muted-foreground">
-                  No hay foros para esta cohorte y estos filtros.
+                  No hay foros para esta edición y estos filtros.
                 </p>
                 {isAdminOrTeacher && (
                   <p className="text-sm text-muted-foreground mt-1">
@@ -374,7 +374,7 @@ export default function ForumsPage() {
                         router.push(`/dashboard/forums/${forum.id}`);
                       }
                     }}
-                    className="w-full text-left rounded-xl border border-border/50 bg-card glass p-5 hover:shadow-lg hover:shadow-primary/5 hover:-translate-y-0.5 transition-all duration-200 group"
+                    className="w-full text-left rounded-xl border border-border/50 bg-card glass p-5 hover:shadow-lg hover:-translate-y-0.5 transition-all duration-200 group"
                   >
                     <div className="flex items-start justify-between">
                       <div className="flex items-start gap-4 min-w-0">
@@ -410,7 +410,7 @@ export default function ForumsPage() {
                               )}
                             </div>
                           )}
-                          <div className="flex items-center gap-3 text-xs text-muted-foreground mt-1">
+                          <div className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted-foreground">
                             <span className="flex items-center gap-1">
                               <Users className="h-3 w-3" />
                               {forum._count.messages} mensaje

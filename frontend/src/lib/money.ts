@@ -44,19 +44,3 @@ export function getCohortPricing(cohort: {
     discountActive,
   };
 }
-
-export function buildCsvBlob(
-  headers: string[],
-  rows: Array<Array<unknown>>,
-): Blob {
-  const escapeCell = (raw: unknown): string => {
-    const str = raw === null || raw === undefined ? "" : String(raw);
-    const safeFormula = /^[=+\-@]/.test(str) ? `'${str}` : str;
-    return `"${safeFormula.replace(/"/g, '""')}"`;
-  };
-
-  const headerLine = headers.map(escapeCell).join(",");
-  const rowLines = rows.map((row) => row.map(escapeCell).join(","));
-  const csvContent = `\uFEFF${[headerLine, ...rowLines].join("\r\n")}`;
-  return new Blob([csvContent], { type: "text/csv;charset=utf-8;" });
-}

@@ -112,6 +112,8 @@ export class PrismaCourseRepository implements ICourseRepository {
     return new CourseEntity({
       id: raw.id,
       code: raw.code,
+      publicOutlineUrl: raw.publicOutlineUrl,
+      requiresGuardian: raw.requiresGuardian,
       name: raw.name,
       description: raw.description,
       promotionalVideoUrl: raw.promotionalVideoUrl,

@@ -6,9 +6,14 @@ export class PlatformSettingsEntity {
   tagline?: string;
   description?: string;
   logoUrl?: string;
+  darkLogoUrl?: string;
   faviconUrl?: string;
   primaryColor?: string;
   whatsappNumber?: string;
+  yapeNumber?: string;
+  yapeHolder?: string;
+  plinNumber?: string;
+  plinHolder?: string;
   supportEmail?: string;
   salesEmail?: string;
   address?: string;
@@ -34,6 +39,7 @@ export type PublicPlatformSettings = Pick<
   | 'tagline'
   | 'description'
   | 'logoUrl'
+  | 'darkLogoUrl'
   | 'faviconUrl'
   | 'primaryColor'
   | 'whatsappNumber'

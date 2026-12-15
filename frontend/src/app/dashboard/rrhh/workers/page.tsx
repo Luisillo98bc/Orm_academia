@@ -1,5 +1,7 @@
 "use client";
 
+import { StatusBadge } from "@/components/ui/status-badge";
+
 import type { Worker } from "@/types/domain";
 import { formatMoney } from "@/lib/money";
 
@@ -94,17 +96,16 @@ export default function RrhhWorkersPage() {
       key: "status",
       header: "Estado",
       render: (worker) => (
-        <span className={`px-2.5 py-1 rounded-full text-xs font-semibold ${
-          worker.user?.deletedAt ? 'bg-slate-500/10 text-slate-500' :
-          worker.status === 'ACTIVE' ? 'bg-green-500/10 text-green-500' : 
-          worker.status === 'VACATION' ? 'bg-yellow-500/10 text-yellow-500' : 
-          'bg-red-500/10 text-red-500'
-        }`}>
+        <StatusBadge tone={worker.user?.deletedAt ? "neutral" :
+          worker.status === "ACTIVE" ? "success" :
+          worker.status === "INACTIVE" ? "error" :
+          worker.status === "VACATION" || worker.status === "LEAVE" ? "info" : "neutral"}>
           {worker.user?.deletedAt ? 'Cuenta eliminada' :
            worker.status === 'ACTIVE' ? 'Activo' :
-           worker.status === 'INACTIVE' ? 'Inactivo' : 
-           worker.status === 'VACATION' ? 'Vacaciones' : worker.status}
-        </span>
+           worker.status === 'INACTIVE' ? 'Inactivo' :
+           worker.status === 'VACATION' ? 'Vacaciones' :
+           worker.status === 'LEAVE' ? 'Permiso' : worker.status}
+        </StatusBadge>
       ),
     },
     {
@@ -143,7 +144,7 @@ export default function RrhhWorkersPage() {
   return (
     <div className="space-y-6">
       <PageHeader eyebrow="Recursos humanos" title="Gestión de personal" description="Administra los trabajadores, docentes y staff de la academia." actions={<Button onClick={() => setIsModalOpen(true)} className="flex items-center gap-2"><Plus className="h-4 w-4" />Nuevo trabajador</Button>} />
-      <SummaryStrip items={[{ label: "Personal encontrado", value: total }, { label: "Activo en esta página", value: workers.filter(worker => worker.status === "ACTIVE").length }, { label: "Departamentos en esta página", value: new Set(workers.map(worker => worker.department)).size }]} />
+      {loading ? <p role="status" className="workspace-note">Cargando resumen del personal…</p> : !error && <SummaryStrip items={[{ label: "Personal encontrado", value: total }, { label: "Activo en esta página", value: workers.filter(worker => worker.status === "ACTIVE").length }, { label: "Departamentos en esta página", value: new Set(workers.map(worker => worker.department)).size }]} />}
       {error && <div role="alert" className="workspace-note">{error}<Button variant="outline" size="sm" className="ml-3" onClick={loadWorkers}>Reintentar</Button></div>}
 
       <DataTable

@@ -62,6 +62,16 @@ describe('RRHH controllers', () => {
     expect(service.getDailyAttendance).toHaveBeenCalledWith(expect.any(String));
   });
 
+  it('uses the Lima calendar date when a date is omitted at night', async () => {
+    jest.useFakeTimers().setSystemTime(new Date('2026-12-15T00:30:00Z'));
+    try {
+      await controller.getDailyAttendance();
+      expect(service.getDailyAttendance).toHaveBeenCalledWith('2026-12-14');
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+
   it('exports payroll as CSV', async () => {
     const response = { setHeader: jest.fn(), send: jest.fn() };
     await controller.exportPayroll(response as never);

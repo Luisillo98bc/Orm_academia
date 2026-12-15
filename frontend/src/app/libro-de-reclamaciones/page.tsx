@@ -1,5 +1,6 @@
 "use client";
 
+import { ACADEMY_NAME } from "@/lib/brand";
 import { useEffect, useState } from "react";
 import Link from "next/link";
 import {
@@ -113,25 +114,25 @@ export default function LibroDeReclamacionesPage() {
     }
   };
 
-  const academyName = settings?.legalName || settings?.academyName || "Academia Virtual";
+  const academyName = settings?.legalName || settings?.academyName || ACADEMY_NAME;
 
   return (
-    <div className="min-h-screen bg-slate-50 px-4 py-12 text-slate-950 dark:bg-slate-950 dark:text-slate-50 sm:px-6 lg:px-8">
-      <div className="mx-auto max-w-4xl">
+    <div className="min-h-screen bg-slate-50 py-12 text-slate-950 dark:bg-brand-ink dark:text-slate-50">
+      <div className="public-content max-w-4xl">
         <div className="mb-6 flex items-center justify-between print:hidden">
           <Link
             href="/"
-            className="inline-flex items-center gap-2 text-sm font-semibold text-blue-700 transition-colors hover:text-blue-800 dark:text-blue-400"
+            className="inline-flex items-center gap-2 text-sm font-semibold text-primary hover:underline"
           >
             <ArrowLeft className="h-4 w-4" /> Volver al inicio
           </Link>
-          <span className="inline-flex items-center gap-1.5 rounded-full border border-blue-200 bg-blue-50 px-3 py-1 text-xs font-semibold text-blue-800 dark:border-blue-500/30 dark:bg-blue-950/50 dark:text-blue-300">
+          <span className="inline-flex items-center gap-1.5 rounded-full border border-primary bg-primary/10 px-3 py-1 text-xs font-semibold text-primary">
             <ShieldCheck className="h-3.5 w-3.5" /> Ley N.° 29571 — Código de Protección al Consumidor
           </span>
         </div>
 
-        <div className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm dark:border-slate-800 dark:bg-slate-900">
-          <div className="border-b border-slate-200 bg-[#090f1e] px-6 py-8 text-white dark:border-slate-800 sm:px-8">
+        <div className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm dark:border-slate-800 dark:bg-brand-ink">
+          <div className="border-b border-slate-200 bg-brand-ink px-6 py-8 text-white dark:border-slate-800 sm:px-8">
             <div className="flex flex-col justify-between gap-4 sm:flex-row sm:items-center">
               <div className="flex items-start gap-4">
                 <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-xl bg-white/10 text-amber-300">
@@ -155,7 +156,7 @@ export default function LibroDeReclamacionesPage() {
           </div>
 
           {ticketCode ? (
-            <div className=" space-y-6 p-6 sm:p-8" role="status" aria-live="polite">
+            <div className="space-y-6 p-6 sm:p-8" role="status" aria-live="polite">
               <div className="flex items-start gap-4 rounded-2xl border border-emerald-200 bg-emerald-50/80 p-5 text-emerald-950 dark:border-emerald-900/60 dark:bg-emerald-950/30 dark:text-emerald-100">
                 <CheckCircle2 className="mt-0.5 h-6 w-6 shrink-0 text-emerald-600 dark:text-emerald-400" />
                 <div>
@@ -166,7 +167,7 @@ export default function LibroDeReclamacionesPage() {
                 </div>
               </div>
 
-              <div className="grid gap-4 rounded-xl border border-slate-200 bg-slate-50 p-5 text-sm dark:border-slate-800 dark:bg-slate-950 sm:grid-cols-2">
+              <div className="grid gap-4 rounded-xl border border-slate-200 bg-slate-50 p-5 text-sm dark:border-slate-800 dark:bg-brand-ink sm:grid-cols-2">
                 <div>
                   <span className="text-xs font-semibold uppercase text-slate-500">Consumidor</span>
                   <p className="mt-1 font-semibold">{form.fullName}</p>
@@ -206,7 +207,7 @@ export default function LibroDeReclamacionesPage() {
                 >
                   <Printer className="h-4 w-4" /> Imprimir constancia
                 </Button>
-                <Button asChild className="cursor-pointer bg-blue-600 text-white hover:bg-blue-700">
+                <Button asChild className="cursor-pointer bg-primary text-primary-foreground hover:bg-primary/90">
                   <Link href="/">Volver a la portada</Link>
                 </Button>
               </div>
@@ -215,7 +216,7 @@ export default function LibroDeReclamacionesPage() {
             <form onSubmit={handleSubmit} className="space-y-8 p-6 sm:p-8">
               <section className="space-y-4">
                 <div className="flex items-center gap-2 border-b border-slate-200 pb-3 dark:border-slate-800">
-                  <Building2 className="h-5 w-5 text-blue-600 dark:text-blue-400" />
+                  <Building2 className="h-5 w-5 text-primary" />
                   <h2 className="text-lg font-bold">1. Identificación del Consumidor Reclamante</h2>
                 </div>
 
@@ -290,7 +291,7 @@ export default function LibroDeReclamacionesPage() {
                     <Input
                       id="claim-phone"
                       required
-                      minLength={6}
+                      minLength={8}
                       value={form.phone}
                       onChange={(e) => setForm((v) => ({ ...v, phone: e.target.value }))}
                       placeholder="Ej. 999 888 777"
@@ -318,7 +319,7 @@ export default function LibroDeReclamacionesPage() {
                         type="checkbox"
                         checked={form.isMinor}
                         onChange={(e) => setForm((v) => ({ ...v, isMinor: e.target.checked }))}
-                        className="cursor-pointer h-4 w-4 rounded border-slate-300 text-blue-600 focus:ring-blue-600"
+                        className="cursor-pointer h-4 w-4 rounded border-slate-300 text-primary accent-primary focus:ring-ring"
                       />
                       <span>El estudiante es menor de edad (requiere datos del padre, madre o apoderado)</span>
                     </label>
@@ -344,7 +345,7 @@ export default function LibroDeReclamacionesPage() {
 
               <section className="space-y-4">
                 <div className="flex items-center gap-2 border-b border-slate-200 pb-3 dark:border-slate-800">
-                  <FileCheck2 className="h-5 w-5 text-blue-600 dark:text-blue-400" />
+                  <FileCheck2 className="h-5 w-5 text-primary" />
                   <h2 className="text-lg font-bold">2. Identificación del Bien Contratado</h2>
                 </div>
 
@@ -403,7 +404,7 @@ export default function LibroDeReclamacionesPage() {
 
               <section className="space-y-4">
                 <div className="flex items-center gap-2 border-b border-slate-200 pb-3 dark:border-slate-800">
-                  <Info className="h-5 w-5 text-blue-600 dark:text-blue-400" />
+                  <Info className="h-5 w-5 text-primary" />
                   <h2 className="text-lg font-bold">3. Detalle de la Reclamación y Pedido del Consumidor</h2>
                 </div>
 
@@ -411,8 +412,8 @@ export default function LibroDeReclamacionesPage() {
                   <label
                     className={`cursor-pointer flex flex-col rounded-xl border p-4 transition-colors ${
                       form.claimType === "RECLAMO"
-                        ? "border-blue-600 bg-blue-50/70 dark:border-blue-400 dark:bg-blue-950/40"
-                        : "border-slate-200 hover:bg-slate-50 dark:border-slate-800 dark:hover:bg-slate-900"
+                        ? "border-primary bg-primary/10"
+                        : "border-slate-200 hover:bg-slate-50 dark:border-slate-800 dark:hover:bg-brand-ink"
                     }`}
                   >
                     <span className="flex items-center gap-2 font-bold">
@@ -422,7 +423,7 @@ export default function LibroDeReclamacionesPage() {
                         value="RECLAMO"
                         checked={form.claimType === "RECLAMO"}
                         onChange={() => setForm((v) => ({ ...v, claimType: "RECLAMO" }))}
-                        className="h-4 w-4 text-blue-600 focus:ring-blue-600"
+                        className="h-4 w-4 text-primary accent-primary focus:ring-ring"
                       />
                       Reclamo
                     </span>
@@ -434,8 +435,8 @@ export default function LibroDeReclamacionesPage() {
                   <label
                     className={`cursor-pointer flex flex-col rounded-xl border p-4 transition-colors ${
                       form.claimType === "QUEJA"
-                        ? "border-blue-600 bg-blue-50/70 dark:border-blue-400 dark:bg-blue-950/40"
-                        : "border-slate-200 hover:bg-slate-50 dark:border-slate-800 dark:hover:bg-slate-900"
+                        ? "border-primary bg-primary/10"
+                        : "border-slate-200 hover:bg-slate-50 dark:border-slate-800 dark:hover:bg-brand-ink"
                     }`}
                   >
                     <span className="flex items-center gap-2 font-bold">
@@ -445,7 +446,7 @@ export default function LibroDeReclamacionesPage() {
                         value="QUEJA"
                         checked={form.claimType === "QUEJA"}
                         onChange={() => setForm((v) => ({ ...v, claimType: "QUEJA" }))}
-                        className="h-4 w-4 text-blue-600 focus:ring-blue-600"
+                        className="h-4 w-4 text-primary accent-primary focus:ring-ring"
                       />
                       Queja
                     </span>
@@ -488,7 +489,7 @@ export default function LibroDeReclamacionesPage() {
                 </div>
               </section>
 
-              <div className="space-y-4 rounded-xl border border-slate-200 bg-slate-50 p-4 text-xs leading-5 text-slate-600 dark:border-slate-800 dark:bg-slate-950 dark:text-slate-400">
+              <div className="space-y-4 rounded-xl border border-slate-200 bg-slate-50 p-4 text-xs leading-5 text-slate-600 dark:border-slate-800 dark:bg-brand-ink dark:text-slate-400">
                 <p>
                   <strong>Nota legal:</strong> La formulación del reclamo no impide acudir a otras vías de solución de controversias ni es requisito previo para interponer una denuncia ante el INDECOPI. El proveedor deberá dar respuesta al reclamo o queja en un plazo no mayor a quince (15) días hábiles, el cual es improrrogable.
                 </p>
@@ -498,11 +499,11 @@ export default function LibroDeReclamacionesPage() {
                     type="checkbox"
                     checked={form.privacyConsent}
                     onChange={(e) => setForm((v) => ({ ...v, privacyConsent: e.target.checked }))}
-                    className="cursor-pointer mt-0.5 h-4 w-4 rounded border-slate-300 text-blue-600 focus:ring-blue-600"
+                    className="cursor-pointer mt-0.5 h-4 w-4 rounded border-slate-300 text-primary accent-primary focus:ring-ring"
                   />
                   <span>
                     Declaro que los datos consignados son verdaderos y autorizo el tratamiento de mis datos personales conforme a la{" "}
-                    <Link href="/privacy" className="font-semibold text-blue-700 underline dark:text-blue-400">
+                    <Link href="/privacy" className="font-semibold text-primary underline">
                       Política de Privacidad
                     </Link>{" "}
                     para la gestión y respuesta de esta hoja de reclamación.
@@ -521,7 +522,7 @@ export default function LibroDeReclamacionesPage() {
                 <Button
                   type="submit"
                   disabled={sending}
-                  className="cursor-pointer h-12 rounded-xl bg-blue-600 px-8 font-bold text-white hover:bg-blue-700"
+                  className="cursor-pointer h-12 rounded-xl bg-primary px-8 font-bold text-primary-foreground hover:bg-primary/90"
                 >
                   {sending ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : null}
                   Enviar Hoja de Reclamación

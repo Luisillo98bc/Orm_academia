@@ -73,6 +73,8 @@ async function main() {
     },
     { action: "read", subject: "payments", description: "Consultar pagos" },
     { action: "update", subject: "payments", description: "Aprobar pagos" },
+    { action: "read", subject: "rrhh", description: "Consultar información de RRHH" },
+    { action: "update", subject: "rrhh", description: "Gestionar información de RRHH" },
     // Contenido académico y comunicación
     {
       action: "update",
@@ -182,10 +184,10 @@ async function main() {
     });
   }
 
-  // ESTUDIANTE: leer cursos, leer/crear matrículas
+  // RRHH: acceso operativo de personal y matrículas
   const rrhhPermissions = permissions.filter(
     (permission) =>
-      ["users", "enrollments", "prospects", "payments"].includes(
+      ["users", "enrollments", "prospects", "payments", "rrhh"].includes(
         permission.subject,
       ) && ["read", "update"].includes(permission.action),
   );
@@ -202,6 +204,7 @@ async function main() {
     });
   }
 
+  // ESTUDIANTE: leer cursos, leer/crear matrículas
   const estudiantePermissions = permissions.filter(
     (p) =>
       (p.subject === "evaluations" && p.action === "submit") ||

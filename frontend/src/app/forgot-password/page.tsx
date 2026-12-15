@@ -2,10 +2,13 @@
 
 import { useState } from "react";
 import Link from "next/link";
-import { GraduationCap, Mail, ArrowLeft, Loader2, CheckCircle2 } from "lucide-react";
+import { Mail, ArrowLeft, Loader2, CheckCircle2 } from "lucide-react";
+import { BrandLogo, usePublicBrand } from "@/components/brand-logo";
+import { ACADEMY_NAME } from "@/lib/brand";
 import { API_URL, getErrorMessage } from "@/lib/api";
 
 export default function ForgotPasswordPage() {
+  const brand = usePublicBrand();
   const [email, setEmail] = useState("");
   const [loading, setLoading] = useState(false);
   const [sent, setSent] = useState(false);
@@ -37,14 +40,11 @@ export default function ForgotPasswordPage() {
   };
 
   return (
-    <div className="min-h-screen flex items-center justify-center bg-background px-4">
-      <div className="w-full max-w-md">
+    <div className="min-h-screen flex items-center justify-center bg-background">
+      <div className="public-content max-w-md">
         {/* Logo */}
-        <div className="flex items-center justify-center gap-2 mb-8">
-          <div className="p-2.5 rounded-xl bg-primary/10">
-            <GraduationCap className="h-7 w-7 text-primary" />
-          </div>
-          <span className="text-2xl font-bold tracking-tight">Academia Virtual</span>
+        <div className="mb-8 flex justify-center">
+          <BrandLogo settings={brand} alt={brand?.academyName || ACADEMY_NAME} className="h-14 w-auto max-w-full rounded-lg object-contain" />
         </div>
 
         <div className="rounded-2xl border border-border/50 bg-card p-8 shadow-lg">

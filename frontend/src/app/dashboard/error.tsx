@@ -1,7 +1,9 @@
 "use client";
 
 import { useEffect } from "react";
+import { usePathname } from "next/navigation";
 
+import { getErrorReference } from "@/lib/api";
 import { RecoveryScreen } from "@/components/system/recovery-screen";
 
 export default function DashboardErrorPage({
@@ -13,6 +15,7 @@ export default function DashboardErrorPage({
   reset?: () => void;
   retry?: () => void;
 }) {
+  const pathname = usePathname();
   useEffect(() => {
     console.error(error);
   }, [error]);
@@ -21,8 +24,9 @@ export default function DashboardErrorPage({
     <RecoveryScreen
       kind="error"
       onRetry={retry ?? reset}
-      reference={error.digest}
+      reference={getErrorReference(error)}
       compact
+      classroom={/^\/dashboard\/(aula|my-courses|classes)\/[^/]+/.test(pathname)}
     />
   );
 }

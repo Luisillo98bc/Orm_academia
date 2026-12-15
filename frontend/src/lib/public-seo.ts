@@ -1,6 +1,7 @@
 import type { Cohort, Course, PlatformSettings } from "@/types/domain";
 
 const publicApiUrl = (process.env.NEXT_PUBLIC_API_URL || "http://localhost:3003/api/v1").replace(/\/$/, "");
+const serverApiUrl = process.env.INTERNAL_API_URL || publicApiUrl;
 const apiOrigin = publicApiUrl.replace(/\/api\/v1\/?$/, "");
 
 const configuredSiteUrl = process.env.NEXT_PUBLIC_SITE_URL?.trim();
@@ -12,8 +13,9 @@ export const siteUrl = (configuredSiteUrl || "http://localhost:3002").replace(/\
 
 async function fetchPublic<T>(endpoint: string): Promise<T | null> {
   try {
-    const response = await fetch(`${publicApiUrl}${endpoint}`, {
-      next: { revalidate: 300 },
+    const response = await fetch(`${serverApiUrl}${endpoint}`, {
+      cache: "no-store",
+      signal: AbortSignal.timeout(5000),
     });
     if (!response.ok) return null;
     return (await response.json()) as T;
@@ -29,7 +31,7 @@ export function absoluteSiteUrl(path: string) {
 export function absoluteMediaUrl(path?: string | null) {
   if (!path) return undefined;
   if (/^https?:\/\//i.test(path)) return path;
-  if (path.startsWith("/course-images/")) return absoluteSiteUrl(path);
+  if (path.startsWith("/course-images/") || path.startsWith("/branding/")) return absoluteSiteUrl(path);
   if (path.startsWith("/uploads/")) return `${apiOrigin}${path}`;
   if (path.startsWith("storage://")) {
     return `${publicApiUrl}/storage/public?ref=${encodeURIComponent(path)}`;

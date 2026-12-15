@@ -29,7 +29,7 @@ describe('PaymentsService — validación y operaciones administrativas', () => 
           .mockResolvedValue({ id: 'payment-1', status: 'COMPLETED' }),
       },
       enrollment: {
-        update: jest.fn(),
+        updateMany: jest.fn(),
         findUnique: jest.fn().mockResolvedValue({
           cohort: { name: 'Cohorte', course: { name: 'Curso' } },
         }),
@@ -53,6 +53,7 @@ describe('PaymentsService — validación y operaciones administrativas', () => 
     };
     const analytics = { markPayment: jest.fn().mockResolvedValue(undefined) };
     const notifications = {
+      stagePaymentConfirmation: jest.fn().mockResolvedValue(undefined),
       createNotification: jest.fn().mockResolvedValue(undefined),
     };
     const service = new PaymentsService(
@@ -67,11 +68,14 @@ describe('PaymentsService — validación y operaciones administrativas', () => 
       id: 'payment-1',
       status: 'COMPLETED',
     });
-    expect(tx.enrollment.update).toHaveBeenCalledWith({
-      where: { id: 'enrollment-1' },
-      data: { status: 'ACTIVE' },
+    expect(tx.enrollment.updateMany).toHaveBeenCalledWith({
+      where: { id: 'enrollment-1', status: 'PENDING_PAYMENT', deletedAt: null },
+      data: { status: 'ACTIVE', reservationExpiresAt: null },
     });
-    expect(notifications.createNotification).toHaveBeenCalled();
+    expect(notifications.stagePaymentConfirmation).toHaveBeenCalledWith(
+      tx,
+      expect.objectContaining({ title: 'Pago aprobado' }),
+    );
     expect(analytics.markPayment).toHaveBeenCalledWith(
       'payment-1',
       'PAYMENT_COMPLETED',
@@ -146,7 +150,12 @@ describe('PaymentsService — validación y operaciones administrativas', () => 
     });
     await expect(service.getAllPendingPayments(1, 10)).resolves.toEqual({
       data: [
-        { id: 'payment-1', status: 'PENDING', operationNumber: 'ORD-PAYMENT-' },
+        {
+          id: 'payment-1',
+          status: 'PENDING',
+          operationNumber: 'ORD-PAYMENT-',
+          approvalVersion: expect.any(String) as jest.AsymmetricMatcher,
+        },
       ],
       pagination: { page: 1, limit: 10, total: 1, totalPages: 1 },
     });
@@ -179,7 +188,7 @@ describe('PaymentsService — validación y operaciones administrativas', () => 
       $transaction: jest.fn((callback: (client: unknown) => unknown) =>
         callback({
           payment: { update: jest.fn() },
-          enrollment: { update: jest.fn() },
+          enrollment: { updateMany: jest.fn() },
         }),
       ),
     };

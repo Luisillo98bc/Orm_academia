@@ -68,11 +68,11 @@ export class PrismaEnrollmentRepository implements IEnrollmentRepository {
         Array<{ id: string; maxStudents: number }>
       >(
         Prisma.sql`
-          SELECT id, max_students AS "maxStudents"
+          SELECT cohorts.id, cohorts.max_students AS "maxStudents"
           FROM "cohorts"
-          WHERE id = ${data.cohortId}::uuid AND deleted_at IS NULL
-            AND is_active = true AND end_date >= NOW()
-          FOR UPDATE
+          WHERE cohorts.id = ${data.cohortId}::uuid AND cohorts.deleted_at IS NULL
+            AND cohorts.is_active = true AND cohorts.end_date >= NOW()
+          FOR UPDATE OF cohorts
         `,
       );
       const cohort = cohorts[0];
@@ -84,7 +84,9 @@ export class PrismaEnrollmentRepository implements IEnrollmentRepository {
           cohortId: data.cohortId,
           deletedAt: null,
           OR: [
-            { status: { in: ['ACTIVE', 'COMPLETED'] } },
+            {
+              status: { in: ['ACTIVE', 'COMPLETED', 'PENDING_AUTHORIZATION'] },
+            },
             { status: 'PENDING_PAYMENT', reservationExpiresAt: { gt: now } },
           ],
         },
@@ -101,12 +103,16 @@ export class PrismaEnrollmentRepository implements IEnrollmentRepository {
         },
         include: { payment: true },
       });
-      if (existing?.status === 'ACTIVE' || existing?.status === 'COMPLETED') {
+      if (
+        !existing?.deletedAt &&
+        (existing?.status === 'ACTIVE' || existing?.status === 'COMPLETED')
+      ) {
         throw new BadRequestException(
           'El estudiante ya está matriculado en esta cohorte',
         );
       }
       if (
+        !existing?.deletedAt &&
         existing?.status === 'PENDING_PAYMENT' &&
         existing.reservationExpiresAt &&
         existing.reservationExpiresAt > now
@@ -117,14 +123,15 @@ export class PrismaEnrollmentRepository implements IEnrollmentRepository {
       }
       if (existing) {
         if (
-          existing.payment?.status === 'COMPLETED' ||
-          existing.payment?.chargeAttemptKey
+          !existing.deletedAt &&
+          (existing.payment?.status === 'COMPLETED' ||
+            existing.payment?.chargeAttemptKey)
         ) {
           throw new BadRequestException(
             'La matrícula tiene un pago aprobado o por conciliar. Revisa el pago antes de modificarla',
           );
         }
-        if (existing.payment) {
+        if (existing.payment && existing.payment.status === 'PENDING') {
           await tx.payment.update({
             where: { id: existing.payment.id },
             data: {
@@ -137,7 +144,13 @@ export class PrismaEnrollmentRepository implements IEnrollmentRepository {
         }
         return tx.enrollment.update({
           where: { id: existing.id },
-          data: { status: 'ACTIVE', reservationExpiresAt: null },
+          data: {
+            status: 'ACTIVE',
+            deletedAt: null,
+            enrolledAt: now,
+            completedAt: null,
+            reservationExpiresAt: null,
+          },
         });
       }
       return tx.enrollment.create({

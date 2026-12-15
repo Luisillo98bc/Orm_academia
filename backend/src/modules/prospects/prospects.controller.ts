@@ -3,6 +3,7 @@ import {
   Controller,
   Get,
   Param,
+  ParseUUIDPipe,
   Patch,
   Post,
   Query,
@@ -24,6 +25,11 @@ import type { AuthenticatedUser } from '../auth/infrastructure/strategies/authen
 import { PaginationQueryDto } from '../../shared/pagination/pagination-query.dto';
 import { CreateProspectDto } from './dto/create-prospect.dto';
 import { AddProspectNoteDto } from './dto/add-prospect-note.dto';
+import { AdmissionsQueueQueryDto } from './dto/admissions-queue-query.dto';
+import {
+  CreateManualProspectDto,
+  UpdateProspectDto,
+} from './dto/manage-prospect.dto';
 import { Throttle } from '@nestjs/throttler';
 
 @ApiTags('Prospects')
@@ -54,6 +60,7 @@ export class ProspectsController {
       search?: string;
       assignedToId?: string;
       cohortId?: string;
+      overdue?: string;
     },
   ) {
     return this.prospects.list(query);
@@ -68,18 +75,7 @@ export class ProspectsController {
   async createManual(
     @CurrentUser() user: AuthenticatedUser,
     @Req() req: Request,
-    @Body()
-    body: {
-      name: string;
-      email?: string;
-      phone?: string;
-      message?: string;
-      cohortId?: string;
-      source?: string;
-      status?: any;
-      assignedToId?: string;
-      nextFollowUpAt?: string;
-    },
+    @Body() body: CreateManualProspectDto,
   ) {
     const created = await this.prospects.createManual(body);
     await this.audit.log(
@@ -104,6 +100,29 @@ export class ProspectsController {
     return this.prospects.stats();
   }
 
+  @Get('admissions-queue')
+  @Roles('ADMIN', 'RRHH')
+  @Permissions('prospects:read', 'enrollments:read')
+  admissionsQueue(
+    @CurrentUser() user: AuthenticatedUser,
+    @Query() query: AdmissionsQueueQueryDto,
+  ) {
+    const viewPayments = user.roles.includes('ADMIN') || Boolean(user.permissions?.includes('payments:read'));
+    const category = query.kind === 'vouchers' && !viewPayments
+      ? 'contacts'
+      : (query.kind ?? 'reservations');
+    return this.prospects.admissionsQueue(category, query, viewPayments);
+  }
+
+  @Get(':id')
+  @Roles('ADMIN', 'RRHH')
+  @Permissions('prospects:read')
+  @ApiOperation({ summary: 'Obtener detalle completo de un prospecto' })
+  findOne(@Param('id', ParseUUIDPipe) id: string, @CurrentUser() user: AuthenticatedUser) {
+    const viewPayments = user.roles.includes('ADMIN') || Boolean(user.permissions?.includes('payments:read'));
+    return this.prospects.findDetailedOne(id, viewPayments);
+  }
+
   @Patch(':id')
   @Roles('ADMIN', 'RRHH')
   @Permissions('prospects:update')
@@ -111,7 +130,7 @@ export class ProspectsController {
     @Param('id') id: string,
     @CurrentUser() user: AuthenticatedUser,
     @Req() req: Request,
-    @Body() body: Record<string, unknown>,
+    @Body() body: UpdateProspectDto,
   ) {
     const previous = await this.prospects.findOne(id);
     const updated = await this.prospects.update(id, body);

@@ -25,7 +25,7 @@ export class DirectMessagesService {
    * - ADMIN: ve a todos los usuarios.
    */
   async getContacts(userId: string, role: string) {
-    if (role === 'ADMIN') {
+    if (role === 'ADMIN' || role === 'RRHH') {
       const users = await this.prisma.user.findMany({
         where: { id: { not: userId }, deletedAt: null, isActive: true },
         select: {
@@ -47,7 +47,11 @@ export class DirectMessagesService {
     if (role === 'DOCENTE') {
       // Obtener estudiantes de las cohortes del docente
       const cohorts = await this.prisma.cohort.findMany({
-        where: { teachers: { some: { id: userId } }, isActive: true },
+        where: {
+          teachers: { some: { id: userId } },
+          isActive: true,
+          deletedAt: null,
+        },
         include: {
           enrollments: {
             where: { status: 'ACTIVE', deletedAt: null },
@@ -79,7 +83,12 @@ export class DirectMessagesService {
 
     // ESTUDIANTE: ver docentes de sus cohortes
     const enrollments = await this.prisma.enrollment.findMany({
-      where: { userId, status: 'ACTIVE', deletedAt: null },
+      where: {
+        userId,
+        status: 'ACTIVE',
+        deletedAt: null,
+        cohort: { isActive: true, deletedAt: null },
+      },
       include: {
         cohort: {
           include: {
@@ -173,7 +182,7 @@ export class DirectMessagesService {
     if (users.length !== 2)
       throw new ForbiddenException('Contacto no disponible');
     const adminInvolved = users.some((user) =>
-      user.roles.some(({ role }) => role.name === 'ADMIN'),
+      user.roles.some(({ role }) => ['ADMIN', 'RRHH'].includes(role.name)),
     );
     if (!adminInvolved) {
       const sharedCohort = await this.prisma.cohort.findFirst({

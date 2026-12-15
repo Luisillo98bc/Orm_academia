@@ -1,3 +1,4 @@
+import { buffer } from 'node:stream/consumers';
 import { ReportsController } from './reports.controller';
 import type { ReportsService } from '../../application/services/reports.service';
 
@@ -19,10 +20,10 @@ describe('ReportsController', () => {
       listOperatingCosts: jest.fn().mockResolvedValue([]),
       createOperatingCost: jest.fn().mockResolvedValue({}),
       deleteOperatingCost: jest.fn().mockResolvedValue(undefined),
-      exportStudentsCsv: jest.fn().mockResolvedValue('students'),
-      exportGradesCsv: jest.fn().mockResolvedValue('grades'),
-      exportAttendanceCsv: jest.fn().mockResolvedValue('attendance'),
-      exportPaymentsCsv: jest.fn().mockResolvedValue('payments'),
+      exportStudentsCsv: jest.fn().mockReturnValue(['\uFEFFstudents']),
+      exportGradesCsv: jest.fn().mockReturnValue(['\uFEFFgrades']),
+      exportAttendanceCsv: jest.fn().mockReturnValue(['\uFEFFattendance']),
+      exportPaymentsCsv: jest.fn().mockReturnValue(['\uFEFFpayments']),
     };
     controller = new ReportsController(service as unknown as ReportsService);
   });
@@ -68,42 +69,35 @@ describe('ReportsController', () => {
     expect(service.deleteOperatingCost).toHaveBeenCalledWith('cost-1');
   });
 
-  it('writes CSV responses with BOM and download headers', async () => {
-    const response = {
-      setHeader: jest.fn(),
-      send: jest.fn(),
-    };
-
-    await controller.exportStudents(
+  it('streams CSV with a single BOM and the download headers', async () => {
+    const students = controller.exportStudents(
       'cohort-123456789',
       'start',
       'end',
-      response as never,
     );
-    await controller.exportGrades(
+    const grades = controller.exportGrades('cohort-123456789', 'start', 'end');
+    const attendance = controller.exportAttendance(
       'cohort-123456789',
       'start',
       'end',
-      response as never,
     );
-    await controller.exportAttendance(
-      'cohort-123456789',
-      'start',
-      'end',
-      response as never,
-    );
-    await controller.exportPayments('start', 'end', response as never);
-
-    expect(response.setHeader).toHaveBeenCalledWith(
-      'Content-Type',
-      'text/csv; charset=utf-8',
-    );
-    expect(response.setHeader).toHaveBeenCalledWith(
-      'Content-Disposition',
-      'attachment; filename=alumnos_cohort-1.csv',
-    );
-    expect(response.send).toHaveBeenNthCalledWith(1, '\uFEFFstudents');
-    expect(response.send).toHaveBeenNthCalledWith(4, '\uFEFFpayments');
+    const payments = controller.exportPayments('start', 'end');
+    expect(students.getHeaders()).toMatchObject({
+      type: 'text/csv; charset=utf-8',
+      disposition: 'attachment; filename=alumnos_cohort-1.csv',
+    });
+    await expect(
+      buffer(students.getStream()).then((body) => body.toString('utf8')),
+    ).resolves.toBe('\uFEFFstudents');
+    await expect(
+      buffer(grades.getStream()).then((body) => body.toString('utf8')),
+    ).resolves.toBe('\uFEFFgrades');
+    await expect(
+      buffer(attendance.getStream()).then((body) => body.toString('utf8')),
+    ).resolves.toBe('\uFEFFattendance');
+    await expect(
+      buffer(payments.getStream()).then((body) => body.toString('utf8')),
+    ).resolves.toBe('\uFEFFpayments');
     expect(service.exportStudentsCsv).toHaveBeenCalledWith(
       'cohort-123456789',
       'start',

@@ -19,6 +19,8 @@ interface RotatedSession {
   refreshToken: string;
 }
 
+const IDLE_TIMEOUT_MS = 30 * 60_000;
+
 @Injectable()
 export class RefreshSessionService {
   private readonly refreshTtlMs: number;
@@ -34,11 +36,13 @@ export class RefreshSessionService {
 
   async create(userId: string, metadata: SessionMetadata): Promise<string> {
     const refreshToken = this.generateToken();
+    const now = Date.now();
     await this.prisma.refreshSession.create({
       data: {
         userId,
         tokenHash: this.hash(refreshToken),
-        expiresAt: new Date(Date.now() + this.refreshTtlMs),
+        expiresAt: new Date(now + this.refreshTtlMs),
+        idleExpiresAt: new Date(now + IDLE_TIMEOUT_MS),
         userAgent: metadata.userAgent?.slice(0, 500),
         ipAddress: metadata.ipAddress?.slice(0, 45),
       },
@@ -54,6 +58,7 @@ export class RefreshSessionService {
     const tokenHash = this.hash(currentToken);
 
     const result = await this.prisma.$transaction(async (transaction) => {
+      const now = new Date();
       const session = await transaction.refreshSession.findUnique({
         where: { tokenHash },
         include: {
@@ -75,18 +80,25 @@ export class RefreshSessionService {
       }
 
       if (
-        session.expiresAt <= new Date() ||
+        session.expiresAt <= now ||
+        (session.idleExpiresAt && session.idleExpiresAt <= now) ||
         !session.user.isActive ||
         session.user.deletedAt
       ) {
         throw new UnauthorizedException('La sesión expiró');
       }
 
-      const revoked = await transaction.refreshSession.updateMany({
-        where: { id: session.id, revokedAt: null },
-        data: { revokedAt: new Date() },
+      // La actividad del usuario puede actualizar el plazo mientras se renueva el token.
+      const [previous] = await transaction.refreshSession.updateManyAndReturn({
+        where: {
+          id: session.id,
+          revokedAt: null,
+          OR: [{ idleExpiresAt: null }, { idleExpiresAt: { gt: now } }],
+        },
+        data: { revokedAt: now },
+        select: { idleExpiresAt: true },
       });
-      if (revoked.count !== 1) {
+      if (!previous) {
         throw new UnauthorizedException('La sesión ya fue utilizada');
       }
 
@@ -95,7 +107,9 @@ export class RefreshSessionService {
         data: {
           userId: session.userId,
           tokenHash: this.hash(refreshToken),
-          expiresAt: new Date(Date.now() + this.refreshTtlMs),
+          expiresAt: new Date(now.getTime() + this.refreshTtlMs),
+          idleExpiresAt:
+            previous.idleExpiresAt ?? new Date(now.getTime() + IDLE_TIMEOUT_MS),
           userAgent: metadata.userAgent?.slice(0, 500),
           ipAddress: metadata.ipAddress?.slice(0, 45),
         },
@@ -136,9 +150,11 @@ export class RefreshSessionService {
     const session = await this.prisma.refreshSession.findUnique({
       where: { tokenHash: claims.sid },
       select: {
+        id: true,
         userId: true,
         revokedAt: true,
         expiresAt: true,
+        idleExpiresAt: true,
         user: {
           select: {
             id: true,
@@ -170,6 +186,7 @@ export class RefreshSessionService {
       session.userId !== claims.sub ||
       session.revokedAt ||
       session.expiresAt <= new Date() ||
+      (session.idleExpiresAt && session.idleExpiresAt <= new Date()) ||
       !session.user.isActive ||
       session.user.deletedAt
     ) {
@@ -177,6 +194,8 @@ export class RefreshSessionService {
     }
     return {
       id: session.user.id,
+      sessionId: session.id,
+      sessionIdleExpiresAt: session.idleExpiresAt ?? null,
       email: session.user.email,
       roles: session.user.roles.map(({ role }) => role.name),
       permissions: [
@@ -189,6 +208,24 @@ export class RefreshSessionService {
         ),
       ],
     };
+  }
+
+  async markActivity(userId: string, sessionId?: string) {
+    if (!sessionId) throw new UnauthorizedException('Sesión no válida');
+    const now = new Date();
+    const idleExpiresAt = new Date(now.getTime() + IDLE_TIMEOUT_MS);
+    const result = await this.prisma.refreshSession.updateMany({
+      where: {
+        id: sessionId,
+        userId,
+        revokedAt: null,
+        expiresAt: { gt: now },
+        OR: [{ idleExpiresAt: null }, { idleExpiresAt: { gt: now } }],
+      },
+      data: { idleExpiresAt },
+    });
+    if (!result.count) throw new UnauthorizedException('La sesión expiró');
+    return { idleExpiresAt, serverTime: now };
   }
 
   async revoke(token: string): Promise<string | null> {
@@ -232,8 +269,14 @@ export class RefreshSessionService {
   }
 
   async list(userId: string) {
+    const now = new Date();
     return this.prisma.refreshSession.findMany({
-      where: { userId, revokedAt: null, expiresAt: { gt: new Date() } },
+      where: {
+        userId,
+        revokedAt: null,
+        expiresAt: { gt: now },
+        OR: [{ idleExpiresAt: null }, { idleExpiresAt: { gt: now } }],
+      },
       select: {
         id: true,
         createdAt: true,

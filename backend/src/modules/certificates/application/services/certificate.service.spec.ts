@@ -1,5 +1,6 @@
 import { BadRequestException, NotFoundException } from '@nestjs/common';
 import { CertificateService } from './certificate.service';
+import { hasCohortEnded } from '../../../academic/domain/certificate-eligibility';
 
 describe('CertificateService', () => {
   const prisma = {
@@ -7,7 +8,7 @@ describe('CertificateService', () => {
       findUnique: jest.fn(),
       findFirst: jest.fn(),
       findMany: jest.fn(),
-      update: jest.fn(),
+      updateMany: jest.fn(),
     },
     certificate: {
       create: jest.fn(),
@@ -16,10 +17,18 @@ describe('CertificateService', () => {
     },
     evaluation: { findMany: jest.fn() },
     classAttendance: { findMany: jest.fn() },
+    $transaction: jest.fn(),
   };
   const mailService = { sendCertificateEmail: jest.fn() };
   const settingsService = { getSettings: jest.fn() };
   let service: CertificateService;
+
+  const academicEnrollment = (status = 'COMPLETED', endDate = new Date(0)) => ({
+    userId: 'student-1',
+    cohortId: 'cohort-1',
+    status,
+    cohort: { endDate, deletedAt: null },
+  });
 
   const settings = {
     certificateTemplate: {
@@ -36,6 +45,9 @@ describe('CertificateService', () => {
     jest.resetAllMocks();
     settingsService.getSettings.mockResolvedValue(settings);
     mailService.sendCertificateEmail.mockResolvedValue(true);
+    prisma.$transaction.mockImplementation(
+      (work: (tx: typeof prisma) => unknown) => work(prisma),
+    );
     service = new CertificateService(
       prisma as never,
       mailService as never,
@@ -119,10 +131,16 @@ describe('CertificateService', () => {
           teachers: [{ id: 'teacher-1' }],
         },
       })
-      .mockResolvedValueOnce({ userId: 'student-1', cohortId: 'cohort-1' });
-    prisma.evaluation.findMany.mockResolvedValue([]);
+      .mockResolvedValueOnce(academicEnrollment('ACTIVE'));
+    prisma.evaluation.findMany.mockResolvedValue([
+      {
+        weight: 100,
+        maxScore: 20,
+        deliverables: [{ grade: { score: 19, status: 'PUBLISHED' } }],
+      },
+    ]);
     prisma.classAttendance.findMany.mockResolvedValue([]);
-    prisma.enrollment.update.mockResolvedValue({ id: 'enrollment-1' });
+    prisma.enrollment.updateMany.mockResolvedValue({ count: 1 });
     prisma.certificate.create.mockResolvedValue({ code: 'CERT-ABCD1234' });
     mailService.sendCertificateEmail.mockRejectedValue(new Error('smtp down'));
 
@@ -134,9 +152,9 @@ describe('CertificateService', () => {
         ['ADMIN'],
       ),
     ).resolves.toEqual({ code: 'CERT-ABCD1234' });
-    expect(prisma.enrollment.update).toHaveBeenCalledWith(
+    expect(prisma.enrollment.updateMany).toHaveBeenCalledWith(
       expect.objectContaining({
-        where: { id: 'enrollment-1' },
+        where: { id: 'enrollment-1', status: 'ACTIVE', deletedAt: null },
         data: expect.objectContaining({
           status: 'COMPLETED',
         }) as jest.AsymmetricMatcher,
@@ -154,7 +172,7 @@ describe('CertificateService', () => {
     };
     prisma.enrollment.findUnique
       .mockResolvedValueOnce(enrollment)
-      .mockResolvedValueOnce({ userId: 'student-1', cohortId: 'cohort-1' });
+      .mockResolvedValueOnce(academicEnrollment());
     prisma.evaluation.findMany.mockResolvedValue([]);
     prisma.classAttendance.findMany.mockResolvedValue([]);
     prisma.certificate.create.mockResolvedValue({ code: 'CERT-AUTO123' });
@@ -177,6 +195,47 @@ describe('CertificateService', () => {
     });
   });
 
+  it('pospone el certificado y mantiene activa la matrícula si la cohorte aún no termina', async () => {
+    const enrollment = {
+      status: 'ACTIVE',
+      certificates: [],
+      user: { email: 'student@test.com', firstName: 'Ana' },
+      cohort: { course: { name: 'Curso 1' }, teachers: [{ id: 'teacher-1' }] },
+    };
+    prisma.enrollment.findUnique
+      .mockResolvedValueOnce(enrollment)
+      .mockResolvedValueOnce(
+        academicEnrollment('ACTIVE', new Date('2100-01-01')),
+      );
+    prisma.evaluation.findMany.mockResolvedValue([]);
+    prisma.classAttendance.findMany.mockResolvedValue([]);
+
+    await expect(
+      service.generateManualCertificate(
+        'enrollment-1',
+        'teacher-1',
+        'COMPLETION',
+        ['DOCENTE'],
+      ),
+    ).rejects.toThrow('La cohorte aún no ha finalizado');
+    expect(prisma.enrollment.updateMany).not.toHaveBeenCalled();
+    expect(prisma.certificate.create).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    '2026-12-14T00:00:00.000Z',
+    '2026-12-14T05:00:00.000Z',
+    '2026-12-15T04:59:59.999Z',
+  ])('conserva el último día lectivo completo en Lima (%s)', (stored) => {
+    const endDate = new Date(stored);
+    expect(hasCohortEnded(endDate, new Date('2026-12-15T04:59:59.999Z'))).toBe(
+      false,
+    );
+    expect(hasCohortEnded(endDate, new Date('2026-12-15T05:00:00.000Z'))).toBe(
+      true,
+    );
+  });
+
   it('genera certificados de notas y tolera fallos del correo', async () => {
     prisma.enrollment.findFirst.mockResolvedValue({ id: 'enrollment-1' });
     prisma.enrollment.findUnique
@@ -187,7 +246,7 @@ describe('CertificateService', () => {
         user: { email: 'student@test.com', firstName: 'Ana' },
         cohort: { course: { name: 'Curso 1' }, teachers: [] },
       })
-      .mockResolvedValueOnce({ userId: 'student-1', cohortId: 'cohort-1' });
+      .mockResolvedValueOnce(academicEnrollment());
     prisma.evaluation.findMany.mockResolvedValue([
       {
         weight: 100,
@@ -274,7 +333,7 @@ describe('CertificateService', () => {
         user: { email: 'student@test.com', firstName: 'Ana' },
         cohort: { course: { name: 'Course' }, teachers: [] },
       })
-      .mockResolvedValueOnce({ userId: 'student-1', cohortId: 'cohort-1' });
+      .mockResolvedValueOnce(academicEnrollment('ACTIVE'));
     prisma.evaluation.findMany.mockResolvedValue([
       { weight: 1, maxScore: 20, deliverables: [{ grade: null }] },
     ]);
@@ -295,7 +354,7 @@ describe('CertificateService', () => {
         user: { email: 'student@test.com', firstName: 'Ana' },
         cohort: { course: { name: 'Course' }, teachers: [] },
       })
-      .mockResolvedValueOnce({ userId: 'student-1', cohortId: 'cohort-1' });
+      .mockResolvedValueOnce(academicEnrollment('ACTIVE'));
     prisma.evaluation.findMany.mockResolvedValue([
       { weight: 1, maxScore: 20, deliverables: [{ grade: null }] },
     ]);
@@ -323,7 +382,7 @@ describe('CertificateService', () => {
         user: { email: 'student@test.com', firstName: 'Ana' },
         cohort: { course: { name: 'Course' }, teachers: [] },
       })
-      .mockResolvedValueOnce({ userId: 'student-1', cohortId: 'cohort-1' });
+      .mockResolvedValueOnce(academicEnrollment());
     prisma.evaluation.findMany.mockResolvedValue([
       { weight: 1, maxScore: 20, deliverables: [{ grade: null }] },
     ]);

@@ -60,11 +60,11 @@ export default function MyCertificatesPage() {
   const getLevelBadge = (level: string) => {
     const styles: Record<string, string> = {
       BEGINNER: "bg-green-500/10 text-green-600 dark:text-green-400",
-      INTERMEDIATE: "bg-blue-500/10 text-blue-600 dark:text-blue-400",
-      ADVANCED: "bg-purple-500/10 text-purple-600 dark:text-purple-400",
+      INTERMEDIATE: "bg-primary/10 text-primary",
+      ADVANCED: "bg-primary/10 text-primary",
     };
     const labels: Record<string, string> = {
-      BEGINNER: "Básico",
+      BEGINNER: "Desde cero",
       INTERMEDIATE: "Intermedio",
       ADVANCED: "Avanzado",
     };
@@ -127,10 +127,10 @@ export default function MyCertificatesPage() {
           {certificates.map((cert) => (
             <div
               key={cert.id}
-              className="group relative rounded-2xl border border-border/50 bg-card glass overflow-hidden hover:shadow-xl hover:shadow-primary/5 transition-all duration-300 hover:-translate-y-1"
+              className="group relative rounded-2xl border border-border/50 bg-card glass overflow-hidden hover:shadow-xl transition-all duration-300"
             >
-              {/* Top decorative gradient */}
-              <div className="absolute top-0 inset-x-0 h-1.5 bg-gradient-to-r from-primary via-purple-500 to-pink-500" />
+              {/* Top decorative accent */}
+              <div className="absolute top-0 inset-x-0 h-1.5 bg-primary" />
 
               {/* Award Badge */}
               <div className="absolute top-4 right-4 opacity-10 group-hover:opacity-20 transition-opacity">

@@ -24,6 +24,8 @@ export class CourseEntity {
   readonly whatYouWillLearn: string | null;
   readonly requirements: string | null;
   readonly targetAudience: string | null;
+  readonly publicOutlineUrl: string | null;
+  readonly requiresGuardian: boolean;
   readonly level: CourseLevelEnum;
   readonly durationHours: number;
   readonly imageUrl: string | null;
@@ -41,6 +43,8 @@ export class CourseEntity {
     whatYouWillLearn?: string | null;
     requirements?: string | null;
     targetAudience?: string | null;
+    publicOutlineUrl?: string | null;
+    requiresGuardian?: boolean;
     level: CourseLevelEnum;
     durationHours: number;
     imageUrl?: string | null;
@@ -57,6 +61,8 @@ export class CourseEntity {
     this.whatYouWillLearn = props.whatYouWillLearn ?? null;
     this.requirements = props.requirements ?? null;
     this.targetAudience = props.targetAudience ?? null;
+    this.publicOutlineUrl = props.publicOutlineUrl ?? null;
+    this.requiresGuardian = props.requiresGuardian ?? false;
     this.level = props.level;
     this.durationHours = props.durationHours;
     this.imageUrl = props.imageUrl ?? null;

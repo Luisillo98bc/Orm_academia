@@ -47,8 +47,8 @@ interface PendingEnrollment {
 
 const defaultTemplate: CertificateTemplateSettings = {
   version: "v1",
-  primaryColor: "#0ea5e9",
-  academyLabel: "ACADEMIA VIRTUAL",
+  primaryColor: "#064883",
+  academyLabel: "VALECODE",
   completionTitle: "CERTIFICADO DE FINALIZACIÓN",
   gradesTitle: "CERTIFICADO DE NOTAS",
   signatureLabel: "Dirección Académica",
@@ -72,14 +72,16 @@ export default function CertificatesAdminPage() {
   const loadData = async () => {
     setLoading(true);
     try {
-      const [certsRes, pendingRes] = await Promise.all([
+      const [certsRes, pendingRes, templateRes] = await Promise.all([
         fetchApi("/certificates"),
         fetchApi("/certificates/pending"),
+        fetchApi("/certificates/templates").catch(() => null),
       ]);
       setCertificates(certsRes.data || []);
       setPending(pendingRes.data || []);
-      const settings = await fetchApi("/settings");
-      setTemplate({ ...defaultTemplate, ...(settings?.certificateTemplate ?? {}) });
+      if (templateRes?.data) {
+        setTemplate({ ...defaultTemplate, ...templateRes.data });
+      }
     } catch (err: unknown) {
       setError(getErrorMessage(err, "Error al cargar datos"));
     } finally {
@@ -179,8 +181,8 @@ export default function CertificatesAdminPage() {
           </div>
         </div>
         <div className="p-5 rounded-xl border border-border/50 bg-card glass flex items-center gap-4">
-          <div className="p-3 rounded-full bg-blue-500/10">
-            <Calendar className="h-5 w-5 text-blue-500" />
+          <div className="p-3 rounded-full bg-primary/10">
+            <Calendar className="h-5 w-5 text-primary" />
           </div>
           <div>
             <p className="text-2xl font-bold">
@@ -234,22 +236,22 @@ export default function CertificatesAdminPage() {
             Plantilla {template.version}
           </span>
         </div>
-        <div className="mx-auto max-w-3xl rounded-lg border-4 bg-background p-5 shadow-inner sm:p-8" style={{ borderColor: `${template.primaryColor}55` }}>
-          <div className="border border-border/70 p-5 text-center sm:p-8">
+        <div className="mx-auto max-w-3xl rounded-lg border-4 bg-[#FEFDFA] p-5 text-[#131B25] shadow-inner sm:p-8" style={{ borderColor: `${template.primaryColor}55` }}>
+          <div className="border border-[#D9D5CD] p-5 text-center sm:p-8">
             <p className="text-xs font-bold tracking-[0.28em]" style={{ color: template.primaryColor }}>
               {template.academyLabel}
             </p>
-            <div className="mx-auto my-4 h-px w-24 bg-primary/40" />
-            <p className="text-lg font-bold uppercase tracking-wide text-foreground sm:text-2xl">
+            <div className="mx-auto my-4 h-px w-24" style={{ backgroundColor: `${template.primaryColor}66` }} />
+            <p className="text-lg font-bold uppercase tracking-wide text-[#131B25] sm:text-2xl">
               {certificateType === "GRADES" ? template.gradesTitle : template.completionTitle}
             </p>
-            <p className="mt-5 text-xs text-muted-foreground">
+            <p className="mt-5 text-xs text-[#4D5660]">
               Se otorga el presente documento a:
             </p>
-            <p className="mt-2 font-serif text-xl font-semibold text-foreground sm:text-3xl">
+            <p className="mt-2 font-serif text-xl font-semibold text-[#131B25] sm:text-3xl">
               Nombre del estudiante
             </p>
-            <p className="mx-auto mt-4 max-w-xl text-xs leading-5 text-muted-foreground">
+            <p className="mx-auto mt-4 max-w-xl text-xs leading-5 text-[#4D5660]">
               {certificateType === "GRADES"
                 ? "Se deja constancia de las calificaciones obtenidas en el curso registrado."
                 : "Por haber completado satisfactoriamente el curso registrado."}
@@ -257,13 +259,13 @@ export default function CertificatesAdminPage() {
             <p className="mt-4 text-base font-semibold" style={{ color: template.primaryColor }}>
               Nombre del curso
             </p>
-            <div className="mt-6 flex items-end justify-between gap-4 text-left text-[10px] text-muted-foreground">
+            <div className="mt-6 flex items-end justify-between gap-4 text-left text-[10px] text-[#4D5660]">
               <span>
                 Fecha de emisión
                 <br />
-                <strong>DD / MM / AAAA</strong>
+                <strong className="text-[#131B25]">DD / MM / AAAA</strong>
               </span>
-              <span className="flex h-12 w-12 items-center justify-center border-2 border-dashed border-muted-foreground/50 text-center">
+              <span className="flex h-12 w-12 items-center justify-center border-2 border-dashed border-[#7E8891] text-center">
                 QR
                 <br />
                 VERIF.
@@ -282,7 +284,7 @@ export default function CertificatesAdminPage() {
 
       {/* Tabs + Search */}
       <p className="workspace-note">La lista de pendientes reúne matrículas finalizadas que pueden solicitar emisión. El sistema verifica los requisitos al emitir cada certificado.</p>
-      <label className="workspace-toolbar text-sm">Filtrar por cohorte<select aria-label="Filtrar certificados por cohorte" value={cohortFilter} onChange={event => setCohortFilter(event.target.value)} className="rounded-lg border border-border bg-background px-3 py-2"><option value="">Todas las cohortes</option>{Array.from(new Set([...certificates.map(c => c.enrollment.cohort.name), ...pending.map(p => p.cohort.name)])).sort().map(name => <option key={name}>{name}</option>)}</select></label>
+      <label className="workspace-toolbar text-sm">Filtrar por edición<select aria-label="Filtrar certificados por edición" value={cohortFilter} onChange={event => setCohortFilter(event.target.value)} className="rounded-lg border border-border bg-background px-3 py-2"><option value="">Todas las ediciones</option>{Array.from(new Set([...certificates.map(c => c.enrollment.cohort.name), ...pending.map(p => p.cohort.name)])).sort().map(name => <option key={name}>{name}</option>)}</select></label>
       <div className="flex flex-col sm:flex-row gap-4 items-start sm:items-center justify-between">
         <div className="flex gap-2">
           <Button
@@ -335,13 +337,13 @@ export default function CertificatesAdminPage() {
       {tab === "issued" && (
         <div className="rounded-xl border border-border/50 bg-card glass overflow-hidden">
           <div className="overflow-x-auto">
-            <table className="w-full text-sm">
+            <table data-mobile-records className="w-full text-sm">
               <thead>
                 <tr className="border-b border-border/50 bg-muted/30">
                   <th className="text-left p-4 font-semibold">Código</th>
                   <th className="text-left p-4 font-semibold">Estudiante</th>
                   <th className="text-left p-4 font-semibold">Curso</th>
-                  <th className="text-left p-4 font-semibold">Cohorte</th>
+                  <th className="text-left p-4 font-semibold">Edición</th>
                   <th className="text-left p-4 font-semibold">Emisión</th>
                   <th className="text-left p-4 font-semibold">Emitido por</th>
                   <th className="text-left p-4 font-semibold">Acciones</th>
@@ -363,12 +365,12 @@ export default function CertificatesAdminPage() {
                       key={cert.id}
                       className="border-b border-border/30 last:border-0 hover:bg-muted/20 transition-colors"
                     >
-                      <td className="p-4">
+                      <td data-label="Código" className="p-4">
                         <span className="font-mono text-xs bg-primary/10 text-primary px-2 py-1 rounded-md">
                           {cert.code}
                         </span>
                       </td>
-                      <td className="p-4">
+                      <td data-label="Estudiante" className="p-4">
                         <p className="font-medium">
                           {cert.enrollment.user.firstName}{" "}
                           {cert.enrollment.user.lastName}
@@ -377,21 +379,21 @@ export default function CertificatesAdminPage() {
                           {cert.enrollment.user.email}
                         </p>
                       </td>
-                      <td className="p-4 font-medium">
+                      <td data-label="Curso" className="p-4 font-medium">
                         {cert.enrollment.cohort.course.name}
                       </td>
-                      <td className="p-4 text-muted-foreground">
+                      <td data-label="Edición" className="p-4 text-muted-foreground">
                         {cert.enrollment.cohort.name}
                       </td>
-                      <td className="p-4 text-muted-foreground">
+                      <td data-label="Emisión" className="p-4 text-muted-foreground">
                         {new Date(cert.issueDate).toLocaleDateString("es-ES")}
                       </td>
-                      <td className="p-4 text-muted-foreground">
+                      <td data-label="Emitido por" className="p-4 text-muted-foreground">
                         {cert.issuer
                           ? `${cert.issuer.firstName} ${cert.issuer.lastName}`
                           : "Automático"}
                       </td>
-                      <td className="p-4">
+                      <td data-label="Acciones" className="p-4">
                         <div className="flex gap-1">
                           <Button
                             variant="ghost"
@@ -433,12 +435,12 @@ export default function CertificatesAdminPage() {
       {tab === "pending" && (
         <div className="rounded-xl border border-border/50 bg-card glass overflow-hidden">
           <div className="overflow-x-auto">
-            <table className="w-full text-sm">
+            <table data-mobile-records className="w-full text-sm">
               <thead>
                 <tr className="border-b border-border/50 bg-muted/30">
                   <th className="text-left p-4 font-semibold">Estudiante</th>
                   <th className="text-left p-4 font-semibold">Curso</th>
-                  <th className="text-left p-4 font-semibold">Cohorte</th>
+                  <th className="text-left p-4 font-semibold">Edición</th>
                   <th className="text-left p-4 font-semibold">Completado</th>
                   <th className="text-left p-4 font-semibold">Acciones</th>
                 </tr>
@@ -459,7 +461,7 @@ export default function CertificatesAdminPage() {
                       key={enr.id}
                       className="border-b border-border/30 last:border-0 hover:bg-muted/20 transition-colors"
                     >
-                      <td className="p-4">
+                      <td data-label="Estudiante" className="p-4">
                         <p className="font-medium">
                           {enr.user.firstName} {enr.user.lastName}
                         </p>
@@ -467,20 +469,20 @@ export default function CertificatesAdminPage() {
                           {enr.user.email}
                         </p>
                       </td>
-                      <td className="p-4 font-medium">
+                      <td data-label="Curso" className="p-4 font-medium">
                         {enr.cohort.course.name}
                       </td>
-                      <td className="p-4 text-muted-foreground">
+                      <td data-label="Edición" className="p-4 text-muted-foreground">
                         {enr.cohort.name}
                       </td>
-                      <td className="p-4 text-muted-foreground">
+                      <td data-label="Completado" className="p-4 text-muted-foreground">
                         {enr.completedAt
                           ? new Date(enr.completedAt).toLocaleDateString(
                               "es-ES",
                             )
                           : "—"}
                       </td>
-                      <td className="p-4">
+                      <td data-label="Acciones" className="p-4">
                         <Button
                           size="sm"
                           className="gap-2"

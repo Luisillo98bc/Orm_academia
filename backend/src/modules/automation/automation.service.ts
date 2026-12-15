@@ -13,14 +13,7 @@ import { SchedulerLockService } from '../../shared/infrastructure/scheduler/sche
 export class AutomationService implements OnModuleInit, OnModuleDestroy {
   private readonly logger = new Logger(AutomationService.name);
   private timer: NodeJS.Timeout | null = null;
-  private lastRunAt: Date | null = null;
-  private lastResult: Record<string, number> | null = null;
   private nextRunAt: Date | null = null;
-  private history: Array<{
-    at: string;
-    executed: boolean;
-    result: Record<string, number>;
-  }> = [];
 
   constructor(
     private readonly prisma: PrismaService,
@@ -64,45 +57,59 @@ export class AutomationService implements OnModuleInit, OnModuleDestroy {
   }
 
   async runOnce() {
-    let result: Record<string, number> = {
+    const result = {
       prospects: 0,
       payments: 0,
       inactiveStudents: 0,
       notificationRetries: 0,
     };
-    const acquired = await this.lock.runExclusive(
-      'academia:scheduled:automations',
-      async () => {
+    const key = 'academia:scheduled:automations';
+    let started = false;
+    let acquired: boolean;
+    try {
+      acquired = await this.lock.runExclusive(key, async () => {
+        started = true;
         const retries = await this.notifications.retryFailedDeliveries(25);
-        result = {
-          prospects: await this.followUpProspects(),
-          payments: await this.remindPendingPayments(),
-          inactiveStudents: await this.remindInactiveStudents(),
-          notificationRetries: retries.sent,
-        };
-      },
-    );
-    if (!acquired) this.lock.logSkipped('academia:scheduled:automations');
-    this.lastRunAt = new Date();
-    this.lastResult = result;
-    this.history = [
-      { at: this.lastRunAt.toISOString(), executed: acquired, result },
-      ...this.history,
-    ].slice(0, 20);
+        result.notificationRetries = retries.sent;
+        result.prospects = await this.followUpProspects();
+        result.payments = await this.remindPendingPayments();
+        result.inactiveStudents = await this.remindInactiveStudents();
+      });
+    } catch (error) {
+      await this.prisma.automationRun
+        .create({ data: { executed: started, failed: true, result } })
+        .catch(() => this.logger.warn('No se pudo guardar la ejecución fallida'));
+      throw error;
+    }
+    if (!acquired) this.lock.logSkipped(key);
+    const run = await this.prisma.automationRun.create({
+      data: { executed: acquired, result },
+    });
     return {
       executed: acquired,
       ...result,
-      lastRunAt: this.lastRunAt.toISOString(),
+      lastRunAt: run.createdAt.toISOString(),
     };
   }
 
-  status() {
+  async status() {
+    const rows = await this.prisma.automationRun.findMany({
+      orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+      take: 20,
+    });
+    const history = rows.map((run) => ({
+      id: run.id,
+      at: run.createdAt.toISOString(),
+      executed: run.executed,
+      failed: run.failed,
+      result: run.result as Record<string, number>,
+    }));
     return {
       enabled: this.timer !== null,
-      lastRunAt: this.lastRunAt?.toISOString() || null,
-      lastResult: this.lastResult,
+      lastRunAt: history[0]?.at ?? null,
+      lastResult: history.find((run) => run.executed && !run.failed)?.result ?? null,
       nextRunAt: this.nextRunAt?.toISOString() || null,
-      history: this.history,
+      history,
     };
   }
 
@@ -133,24 +140,37 @@ export class AutomationService implements OnModuleInit, OnModuleDestroy {
           nextFollowUpAt: { lte: new Date() },
           status: { in: ['NEW', 'CONTACTED', 'INTERESTED'] },
         },
-        select: { id: true, name: true, assignedToId: true },
+        select: {
+          id: true,
+          name: true,
+          assignedToId: true,
+          nextFollowUpAt: true,
+        },
         orderBy: { id: 'asc' },
         take: 200,
       });
       for (const prospect of prospects) {
+        if (!prospect.nextFollowUpAt) continue;
+        const query = new URLSearchParams({
+          prospect: prospect.id,
+          seguimiento: prospect.nextFollowUpAt.toISOString(),
+        });
+        const actionUrl = `/dashboard/prospects?${query}`;
         const recipients = prospect.assignedToId
           ? [prospect.assignedToId]
           : admins.map((admin) => admin.id);
         for (const userId of recipients) {
-          const title = `Seguimiento pendiente: ${prospect.name}`;
-          if (!(await this.alreadyNotified(userId, title))) {
+          const sentForFollowUp = await this.prisma.notification.count({
+            where: { userId, type: 'prospect', actionUrl },
+          });
+          if (!sentForFollowUp) {
             await this.notifications.createNotification({
               userId,
-              title,
+              title: `Seguimiento pendiente: ${prospect.name}`.slice(0, 200),
               message:
                 'Este prospecto tiene una actividad de seguimiento vencida.',
               type: 'prospect',
-              actionUrl: `/dashboard/prospects?search=${encodeURIComponent(prospect.name)}`,
+              actionUrl,
             });
             sent++;
           }

@@ -12,6 +12,7 @@ import type { NextFunction, Request, Response } from 'express';
 import compression from 'compression';
 import * as crypto from 'crypto';
 import { RequestMetricsService } from './modules/health/request-metrics.service';
+import { ACADEMY_NAME } from './shared/brand';
 
 async function bootstrap() {
   const app = await NestFactory.create<NestExpressApplication>(AppModule, {
@@ -111,8 +112,10 @@ async function bootstrap() {
     process.env.ENABLE_SWAGGER === 'true';
   if (swaggerEnabled) {
     const config = new DocumentBuilder()
-      .setTitle('Academia Virtual API')
-      .setDescription('API para el ERP y LMS Educativo de la Academia Virtual.')
+      .setTitle(`${ACADEMY_NAME} API`)
+      .setDescription(
+        `API de gestión académica y administrativa de ${ACADEMY_NAME}.`,
+      )
       .setVersion('1.0')
       .addBearerAuth()
       .build();
@@ -145,7 +148,11 @@ async function bootstrap() {
           },
     methods: 'GET,HEAD,PUT,PATCH,POST,DELETE',
     credentials: corsOrigins !== '*',
-    exposedHeaders: ['X-Tab-Access-Token', 'X-Tab-Refresh-Token'],
+    exposedHeaders: [
+      'X-Tab-Access-Token',
+      'X-Tab-Refresh-Token',
+      'X-Request-Id',
+    ],
   });
 
   const port = process.env.PORT || 3000;

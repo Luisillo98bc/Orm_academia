@@ -103,8 +103,8 @@ export default function MyCertificatesPage() {
       ) : (
         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
           {certificates.map((cert) => (
-            <Card key={cert.id} className="overflow-hidden glass transition-all hover:shadow-md hover:scale-[1.02]">
-              <div className="h-32 bg-gradient-to-br from-primary/80 to-blue-600 relative p-6 flex flex-col justify-end">
+            <Card key={cert.id} className="overflow-hidden glass transition-all hover:shadow-md">
+              <div className="h-32 bg-gradient-to-br from-primary/80 to-primary relative p-6 flex flex-col justify-end">
                 <div className="absolute top-4 right-4 bg-white/20 backdrop-blur-md px-3 py-1 rounded-full text-xs font-mono text-white">
                   {cert.code}
                 </div>
@@ -120,7 +120,7 @@ export default function MyCertificatesPage() {
                   </div>
                   <div className="flex items-center gap-2 text-sm text-muted-foreground">
                     <Award className="h-4 w-4" />
-                    <span className="truncate">Cohorte: {cert.enrollment.cohort.name}</span>
+                    <span className="truncate">Edición: {cert.enrollment.cohort.name}</span>
                   </div>
                 </div>
               </CardContent>

@@ -14,6 +14,7 @@
     "@radix-ui/react-slot": "^1.2.4",
     "class-variance-authority": "^0.7.1",
     "clsx": "^2.1.1",
+    "exceljs": "4.4.0",
     "file-saver": "^2.0.5",
     "framer-motion": "^12.40.0",
     "lucide-react": "^1.16.0",
@@ -22,7 +23,7 @@
     "react": "19.2.4",
     "react-dom": "19.2.4",
     "recharts": "^3.8.1",
-    "socket.io-client": "^4.8.3",
+    "socket.io-client": "^4.8.4",
     "sonner": "^2.0.7",
     "tailwind-merge": "^3.6.0"
   },
@@ -37,5 +38,19 @@
     "eslint-config-next": "^16.4.5",
     "tailwindcss": "^4",
     "typescript": "^5"
+  },
+  "overrides": {
+    "archiver-utils": {
+      "glob": "14.0.9"
+    },
+    "cross-spawn": "7.1.2",
+    "exceljs": {
+      "unzipper": "0.12.5",
+      "uuid": "11.1.1"
+    },
+    "engine.io-client": "6.6.9",
+    "typescript-eslint": "8.75.0",
+    "ws": "8.23.2",
+    "zod": "4.6.7"
   }
 }

@@ -1,0 +1,107 @@
+.container[data-sonner-toaster] {
+  font: inherit;
+  --gray11: var(--muted-foreground);
+}
+
+.toast[data-sonner-toast][data-styled="true"] {
+  --notice-icon-surface: var(--muted);
+  --notice-icon-ink: var(--primary);
+  min-height: 3.75rem;
+  gap: 0.75rem;
+  padding: 0.875rem;
+  padding-inline-end: 3.5rem;
+  border-color: var(--border);
+  border-radius: var(--radius);
+  background: var(--card);
+  box-shadow: var(--shadow-raised);
+  color: var(--card-foreground);
+  font-size: 0.875rem;
+
+  &[data-type="success"] {
+    --notice-icon-surface: var(--success);
+    --notice-icon-ink: var(--success-foreground);
+  }
+
+  &[data-type="info"] {
+    --notice-icon-surface: var(--info);
+    --notice-icon-ink: var(--info-foreground);
+  }
+
+  &[data-type="warning"] {
+    --notice-icon-surface: var(--warning);
+    --notice-icon-ink: var(--warning-foreground);
+  }
+
+  &[data-type="error"] {
+    --notice-icon-surface: var(--error-surface);
+    --notice-icon-ink: var(--error-text);
+  }
+
+  & [data-icon] {
+    width: 2rem;
+    height: 2rem;
+    justify-content: center;
+    margin: 0;
+    border-radius: calc(var(--radius) - 0.25rem);
+    background: var(--notice-icon-surface);
+    color: var(--notice-icon-ink);
+  }
+
+  & [data-icon] > svg {
+    width: 1.125rem;
+    height: 1.125rem;
+    margin: 0;
+  }
+
+  & [data-content] {
+    min-width: 0;
+    overflow-wrap: anywhere;
+  }
+
+  & [data-title] {
+    font-weight: 600;
+  }
+
+  & [data-description] {
+    color: var(--muted-foreground);
+  }
+
+  & [data-button] {
+    max-width: 100%;
+    height: auto;
+    min-height: 2rem;
+    white-space: normal;
+    color: var(--primary-foreground);
+    background: var(--primary);
+    font: inherit;
+  }
+
+  & [data-cancel] {
+    color: var(--muted-foreground);
+    background: var(--muted);
+  }
+
+  & [data-close-button] {
+    top: 0.4375rem;
+    inset-inline: auto 0.4375rem;
+    width: 2.75rem;
+    height: 2.75rem;
+    border: 0;
+    border-radius: calc(var(--radius) - 0.25rem);
+    background: transparent;
+    color: var(--muted-foreground);
+    transform: none;
+  }
+
+  & [data-close-button]:hover {
+    background: var(--muted);
+    color: var(--foreground);
+  }
+
+  & [data-close-button]:focus-visible,
+  & [data-button]:focus-visible {
+    outline: 2px solid var(--ring);
+    outline-offset: 2px;
+    box-shadow: none;
+  }
+}

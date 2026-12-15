@@ -20,7 +20,13 @@ export default function TeacherEvaluationsPage() {
   const loadData = async () => {
     try {
       const allCohorts = await fetchApi("/academic/cohorts");
-      const myClasses = allCohorts.filter((c: Cohort) => c.teachers?.some((t: User) => t.id === user?.id));
+      const isAdmin = Boolean(user?.roles?.some((r) => {
+        const name = typeof r === "string" ? r : (r as { role?: { name?: string }; name?: string })?.role?.name || (r as { name?: string })?.name;
+        return name?.toUpperCase() === "ADMIN";
+      }));
+      const myClasses = isAdmin
+        ? allCohorts
+        : allCohorts.filter((c: Cohort) => c.teachers?.some((t: User) => t.id === user?.id));
       setClasses(myClasses);
 
       // Load evaluations for each class
@@ -63,18 +69,17 @@ export default function TeacherEvaluationsPage() {
         <ClipboardList className="h-12 w-12 text-muted-foreground mb-4" />
         <h3 className="text-xl font-bold">Sin evaluaciones</h3>
         <p className="text-muted-foreground mt-2 max-w-md">
-          No tienes clases asignadas. Las evaluaciones aparecerán aquí cuando tengas cohortes activas.
+          No tienes clases asignadas. Las evaluaciones aparecerán aquí cuando tengas ediciones activas.
         </p>
       </div>
     );
   }
 
+  const isPendingDeliverable = (d: Deliverable) =>
+    (d.status === "PENDING" || d.status === "LATE") && !d.grade;
   const totalEvaluations = Object.values(evaluationsByClass).reduce((sum, evals) => sum + evals.length, 0);
   const pendingGrading = Object.values(evaluationsByClass).reduce((sum, evals) => {
-    return sum + evals.filter((e: Evaluation) => {
-      const deliverables = e.deliverables || [];
-      return deliverables.some((d: Deliverable) => d.status === "SUBMITTED" && !d.grade);
-    }).length;
+    return sum + evals.filter((e: Evaluation) => (e.deliverables || []).some(isPendingDeliverable)).length;
   }, 0);
 
   return (
@@ -95,7 +100,7 @@ export default function TeacherEvaluationsPage() {
 
           return (
             <div key={cls.id} className="bg-card rounded-xl border border-border/50 overflow-hidden glass">
-              <div className="p-5 border-b border-border/50 flex items-center justify-between">
+              <div className="flex flex-wrap items-center justify-between gap-3 border-b border-border/50 p-4 sm:p-5">
                 <div className="flex items-center gap-3">
                   <div className="p-2 rounded-lg bg-primary/10">
                     <BookOpen className="h-4 w-4 text-primary" />
@@ -124,8 +129,8 @@ export default function TeacherEvaluationsPage() {
                 <div className="divide-y divide-border/50">
                   {evals.map((ev: Evaluation) => {
                     const deliverables = ev.deliverables || [];
-                    const submitted = deliverables.filter((d: Deliverable) => d.status === "SUBMITTED").length;
-                    const graded = deliverables.filter((d: Deliverable) => d.grade !== null && d.grade !== undefined).length;
+                    const submitted = deliverables.filter(isPendingDeliverable).length;
+                    const graded = deliverables.filter((d: Deliverable) => d.status === "GRADED" || (d.grade !== null && d.grade !== undefined)).length;
                     const total = deliverables.length;
 
                     return (
@@ -135,23 +140,23 @@ export default function TeacherEvaluationsPage() {
                         </div>
                         <div className="flex-1 min-w-0">
                           <p className="font-semibold truncate">{ev.title}</p>
-                          <div className="flex items-center gap-3 mt-1 text-xs text-muted-foreground">
+                          <div className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted-foreground">
                             <span className="flex items-center gap-1">
                               <Calendar className="h-3 w-3" />
-                              Vence: {new Date(ev.dueDate).toLocaleDateString()}
+                              Vence: {ev.dueDate ? new Date(ev.dueDate).toLocaleDateString() : "Sin límite"}
                             </span>
                             <span className="flex items-center gap-1">
                               <FileText className="h-3 w-3" />
                               {total} entregas
                             </span>
                             {submitted > 0 && (
-                              <span className="flex items-center gap-1 text-amber-500">
+                              <span className="flex items-center gap-1 text-warning-foreground">
                                 <AlertCircle className="h-3 w-3" />
                                 {submitted} por calificar
                               </span>
                             )}
                             {graded > 0 && (
-                              <span className="flex items-center gap-1 text-emerald-500">
+                              <span className="flex items-center gap-1 text-success-foreground">
                                 <CheckCircle2 className="h-3 w-3" />
                                 {graded} calificadas
                               </span>

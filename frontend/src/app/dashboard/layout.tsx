@@ -1,26 +1,23 @@
 "use client";
 
+import { ACADEMY_NAME } from "@/lib/brand";
 import { useState, useEffect } from "react";
 import { useRouter } from "next/navigation";
 import { useAuth } from "@/components/auth-provider";
-import { Loader2, Menu, Sun, Moon, Sunrise } from "lucide-react";
+import { Loader2, Menu, PanelLeftClose, PanelLeftOpen, UserRoundCheck } from "lucide-react";
+import { BrandLogo, usePublicBrand } from "@/components/brand-logo";
 import { Sidebar } from "@/components/dashboard/sidebar";
 import { MobileNavigation } from "@/components/dashboard/mobile-navigation";
 import { ThemeToggle } from "@/components/theme-toggle";
 import { GlobalSearch } from "@/components/dashboard/global-search";
 import { NotificationsBell } from "@/components/dashboard/notifications-bell";
-import { GraduationCap } from "lucide-react";
-import { UserRoundCheck } from "lucide-react";
+import { AcademyEmblemIcon } from "@/components/ui/academy-icons";
 import Link from "next/link";
 import { WorkspaceBreadcrumbs } from "@/components/dashboard/workspace-breadcrumbs";
 import { HrNavigation } from "@/components/rrhh/hr-navigation";
+import { cn } from "@/lib/utils";
 
-function getGreeting(): { text: string; icon: React.ReactNode } {
-  const hour = new Date().getHours();
-  if (hour < 12) return { text: "Buenos días", icon: <Sunrise className="h-5 w-5 text-amber-400" /> };
-  if (hour < 18) return { text: "Buenas tardes", icon: <Sun className="h-5 w-5 text-orange-400" /> };
-  return { text: "Buenas noches", icon: <Moon className="h-5 w-5 text-indigo-400" /> };
-}
+const SIDEBAR_COLLAPSED_KEY = "academia:sidebar-collapsed";
 
 export default function DashboardLayout({
   children,
@@ -28,12 +25,39 @@ export default function DashboardLayout({
   children: React.ReactNode;
 }) {
   const { user, isLoading } = useAuth();
+  const brand = usePublicBrand(!isLoading && Boolean(user));
   const router = useRouter();
   const [sidebarOpen, setSidebarOpen] = useState(false);
+  const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
+
+  useEffect(() => {
+    const timer = window.setTimeout(() => {
+      try {
+        setSidebarCollapsed(window.localStorage.getItem(SIDEBAR_COLLAPSED_KEY) === "1");
+      } catch {
+        // Ignore storage errors in restricted environments.
+      }
+    }, 0);
+    return () => window.clearTimeout(timer);
+  }, []);
+
+  const toggleSidebarCollapsed = () => {
+    setSidebarCollapsed((prev) => {
+      const next = !prev;
+      try {
+        window.localStorage.setItem(SIDEBAR_COLLAPSED_KEY, next ? "1" : "0");
+      } catch {
+        // Keep session preference even when localStorage fails.
+      }
+      return next;
+    });
+  };
 
   useEffect(() => {
     if (!isLoading && !user) {
-      router.push("/login");
+      const { pathname, search, hash } = window.location;
+      const returnTo = new URLSearchParams({ returnTo: `${pathname}${search}${hash}` });
+      router.replace(`/login?${returnTo}`);
     }
   }, [user, isLoading, router]);
 
@@ -46,14 +70,18 @@ export default function DashboardLayout({
     );
   }
 
-  const greeting = getGreeting();
-
   return (
     <div className={`dashboard-shell flex h-dvh overflow-hidden text-foreground ${user.roles.includes("ADMIN") ? "admin-workspace" : ""}`}>
       <a href="#campus-content" className="skip-link">Saltar al contenido principal</a>
-      <Sidebar isOpen={sidebarOpen} onClose={() => setSidebarOpen(false)} />
+      <Sidebar
+        brand={brand}
+        isOpen={sidebarOpen}
+        onClose={() => setSidebarOpen(false)}
+        collapsed={sidebarCollapsed}
+        onToggleCollapse={toggleSidebarCollapsed}
+      />
       <div className="flex min-w-0 flex-col flex-1 overflow-hidden">
-        <header aria-label="Barra superior del campus" className="campus-topbar sticky top-0 z-30 flex h-[4.75rem] items-center gap-3 border-b border-border/60 px-4 backdrop-blur supports-[backdrop-filter]:bg-card/70 md:px-7">
+        <header aria-label="Barra superior del campus" className="campus-topbar sticky top-0 z-30 flex h-16 items-center gap-3 border-b border-border/60 px-4 backdrop-blur supports-[backdrop-filter]:bg-card/70 md:px-7">
           {/* Mobile: Hamburger + Logo */}
           <button
             onClick={() => setSidebarOpen(true)}
@@ -62,20 +90,24 @@ export default function DashboardLayout({
           >
             <Menu className="h-5 w-5" />
           </button>
-          <div className="flex items-center gap-2 font-bold text-lg text-primary md:hidden">
-            <GraduationCap className="h-5 w-5" />
-            <span>Academia</span>
+          <div className="flex min-w-0 items-center gap-2 text-lg font-bold text-primary md:hidden">
+            <BrandLogo settings={brand} compact className="size-7 shrink-0 rounded-md object-contain" fallback={<AcademyEmblemIcon className="h-5 w-5 shrink-0" />} />
+            <span className="truncate">{brand?.academyName || ACADEMY_NAME}</span>
           </div>
 
-          {/* Greeting — desktop only */}
+          {/* Desktop: Collapse sidebar toggle + Greeting */}
           <div className="hidden items-center gap-3 md:flex">
-            <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-primary/8">
-              {greeting.icon}
-            </div>
-            <div className="leading-tight">
-              <p className="text-[0.65rem] font-bold uppercase tracking-[0.15em] text-muted-foreground">Campus virtual</p>
-              <p className="text-sm font-semibold text-foreground">{greeting.text}, {user.firstName || user.email.split("@")[0]}</p>
-            </div>
+            <button
+              type="button"
+              onClick={toggleSidebarCollapsed}
+              aria-expanded={!sidebarCollapsed}
+              aria-label={sidebarCollapsed ? "Expandir barra lateral" : "Contraer barra lateral a iconos"}
+              title={sidebarCollapsed ? "Expandir barra lateral" : "Mostrar solo iconos para ampliar espacio"}
+              className="focus-ring inline-flex h-9 w-9 items-center justify-center rounded-xl border border-border/70 bg-background/80 text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
+            >
+              {sidebarCollapsed ? <PanelLeftOpen className="h-4 w-4" /> : <PanelLeftClose className="h-4 w-4" />}
+            </button>
+            <p className="text-sm font-semibold text-foreground">{[user.firstName, user.lastName].filter(Boolean).join(" ") || user.email}</p>
           </div>
 
           {/* Global Search */}
@@ -83,24 +115,29 @@ export default function DashboardLayout({
             <GlobalSearch />
           </div>
 
-          <div className="hidden items-center gap-2 rounded-full border border-accent/20 bg-accent/8 px-3 py-2 text-xs font-semibold text-accent lg:flex">
-            <span className="campus-status-dot" aria-hidden="true" />
-            Campus activo
-          </div>
-
           {/* Right side actions */}
           <NotificationsBell />
           <ThemeToggle />
         </header>
-        <div id="campus-content" tabIndex={-1} className="dashboard-content relative flex-1 overflow-y-auto p-5 outline-none md:p-7 lg:p-9">
-          {/* Subtle background pattern & gradient */}
-          <div className="absolute inset-0 -z-10 bg-gradient-to-br from-background via-muted/30 to-background dark:from-background dark:via-muted/10 dark:to-background" />
-          <div className="mx-auto max-w-[1400px]">
+        <div
+          id="campus-content"
+          tabIndex={-1}
+          className={cn(
+            "dashboard-content relative flex-1 overflow-y-auto overflow-x-hidden p-4 outline-none transition-[padding] duration-200 sm:p-5",
+            sidebarCollapsed ? "md:p-6 lg:px-7 lg:py-7" : "md:p-7 lg:p-9",
+          )}
+        >
+          <div
+            className={cn(
+              "mx-auto w-full min-w-0 transition-[max-width] duration-200",
+              sidebarCollapsed ? "max-w-[1760px]" : "max-w-[1400px]",
+            )}
+          >
             {user.roles.includes("ADMIN") && <WorkspaceBreadcrumbs />}
             {user.roles.some(role => ["ADMIN", "RRHH"].includes(role)) && <HrNavigation />}
             {!user.profileComplete && (
               <div className="mb-6 flex flex-col gap-3 rounded-2xl border border-amber-500/25 bg-amber-500/10 p-4 text-sm shadow-[0_12px_30px_-24px_rgba(180,83,9,0.7)] sm:flex-row sm:items-center sm:justify-between">
-                <div className="flex items-start gap-3"><UserRoundCheck className="mt-0.5 h-5 w-5 shrink-0 text-amber-600" /><div><p className="font-semibold">Completa tus datos personales</p><p className="text-muted-foreground">Agrega DNI, celular y domicilio para mantener actualizada tu ficha académica.</p></div></div>
+                <div className="flex items-start gap-3"><UserRoundCheck className="mt-0.5 h-5 w-5 shrink-0 text-amber-600 dark:text-amber-400" /><div><p className="font-semibold">Completa tus datos personales</p><p className="text-muted-foreground">Agrega DNI, celular y domicilio para mantener actualizada tu ficha académica.</p></div></div>
                 <Link href="/dashboard/profile" className="shrink-0 font-semibold text-primary hover:underline">Completar perfil</Link>
               </div>
             )}

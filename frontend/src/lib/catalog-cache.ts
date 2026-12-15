@@ -1,10 +1,11 @@
 import { fetchApi } from "@/lib/api";
+import { clearStoredCatalogScopes, getScopeSyncStamp } from "@/lib/live-sync";
 
-const CATALOG_TTL_MS = 5 * 60 * 1000;
+const CATALOG_TTL_MS = 30 * 1000;
 const PREFIX = "academy:public-catalog:";
 const inFlight = new Map<string, Promise<unknown>>();
 
-type CacheEntry<T> = { value: T; expiresAt: number };
+type CacheEntry<T> = { value: T; expiresAt: number; storedAt?: number };
 
 function readCache<T>(key: string): CacheEntry<T> | null {
   if (typeof window === "undefined") return null;
@@ -12,7 +13,12 @@ function readCache<T>(key: string): CacheEntry<T> | null {
     const raw = window.sessionStorage.getItem(`${PREFIX}${key}`);
     if (!raw) return null;
     const entry = JSON.parse(raw) as CacheEntry<T>;
-    return entry && entry.expiresAt > Date.now() ? entry : null;
+    if (!entry || entry.expiresAt <= Date.now()) return null;
+    const globalStamp = getScopeSyncStamp(key);
+    if (globalStamp > 0 && (!entry.storedAt || entry.storedAt < globalStamp)) {
+      return null;
+    }
+    return entry;
   } catch {
     return null;
   }
@@ -20,26 +26,43 @@ function readCache<T>(key: string): CacheEntry<T> | null {
 
 function writeCache<T>(key: string, value: T) {
   if (typeof window === "undefined") return;
+  const now = Date.now();
   try {
-    window.sessionStorage.setItem(`${PREFIX}${key}`, JSON.stringify({ value, expiresAt: Date.now() + CATALOG_TTL_MS }));
+    window.sessionStorage.setItem(
+      `${PREFIX}${key}`,
+      JSON.stringify({ value, storedAt: now, expiresAt: now + CATALOG_TTL_MS }),
+    );
   } catch {
     // Storage may be unavailable in private browsing; the API remains the source of truth.
   }
 }
 
-export async function fetchCatalogApi<T>(endpoint: string, key = endpoint): Promise<T> {
-  const cached = readCache<T>(key);
-  if (cached) return cached.value;
+export function invalidateCatalogCache(key: string) {
+  inFlight.delete(key);
+  clearStoredCatalogScopes([key]);
+}
+
+export async function fetchCatalogApi<T>(
+  endpoint: string,
+  key = endpoint,
+  options?: { force?: boolean },
+): Promise<T> {
+  if (!options?.force) {
+    const cached = readCache<T>(key);
+    if (cached) return cached.value;
+  } else {
+    invalidateCatalogCache(key);
+  }
 
   const existing = inFlight.get(key);
   if (existing) return existing as Promise<T>;
 
-  const requestPromise = (async () => {
-    try {
-      const value = (await fetchApi(endpoint)) as T;
-      writeCache(key, value);
+  const requestPromise: Promise<T> = fetchApi(endpoint)
+    .then((value: T) => {
+      if (inFlight.get(key) === requestPromise) writeCache(key, value);
       return value;
-    } catch (error) {
+    })
+    .catch((error: unknown) => {
       const stale = typeof window !== "undefined" ? window.sessionStorage.getItem(`${PREFIX}${key}`) : null;
       if (stale) {
         try {
@@ -49,10 +72,10 @@ export async function fetchCatalogApi<T>(endpoint: string, key = endpoint): Prom
         }
       }
       throw error;
-    } finally {
-      inFlight.delete(key);
-    }
-  })();
+    })
+    .finally(() => {
+      if (inFlight.get(key) === requestPromise) inFlight.delete(key);
+    });
 
   inFlight.set(key, requestPromise);
   return requestPromise;

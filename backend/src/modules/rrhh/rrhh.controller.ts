@@ -5,6 +5,7 @@ import {
   Patch,
   Body,
   Param,
+  ParseUUIDPipe,
   UseGuards,
   Res,
   Query,
@@ -17,9 +18,14 @@ import { PermissionsGuard } from '../auth/infrastructure/guards/permissions.guar
 import { Permissions } from '../auth/infrastructure/guards/permissions.decorator';
 import * as express from 'express';
 import { CreateWorkerDto } from './dtos/create-worker.dto';
+import { UpdateWorkerDto } from './dtos/update-worker.dto';
 import { CreateContractDto } from './dtos/create-contract.dto';
 import { WorkersQueryDto } from './dtos/workers-query.dto';
 import { PaginationQueryDto } from '../../shared/pagination/pagination-query.dto';
+
+const limaDateFormat = new Intl.DateTimeFormat('sv-SE', {
+  timeZone: 'America/Lima',
+});
 
 @Controller('rrhh')
 @UseGuards(JwtAuthGuard, RolesGuard, PermissionsGuard)
@@ -50,8 +56,17 @@ export class RrhhController {
   }
 
   @Get('workers/:id')
-  findWorkerById(@Param('id') id: string) {
+  findWorkerById(@Param('id', ParseUUIDPipe) id: string) {
     return this.rrhhService.findWorkerById(id);
+  }
+
+  @Patch('workers/:id')
+  @Permissions('rrhh:update')
+  updateWorker(
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body() updateWorkerDto: UpdateWorkerDto,
+  ) {
+    return this.rrhhService.updateWorker(id, updateWorkerDto);
   }
 
   @Post('workers/:id/contracts')
@@ -98,7 +113,7 @@ export class RrhhController {
 
   @Get('attendance')
   getDailyAttendance(@Query('date') dateFromQuery?: string) {
-    const date = dateFromQuery || new Date().toISOString().split('T')[0];
+    const date = dateFromQuery || limaDateFormat.format(new Date());
     return this.rrhhService.getDailyAttendance(date);
   }
 

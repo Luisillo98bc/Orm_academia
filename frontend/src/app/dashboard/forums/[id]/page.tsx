@@ -160,14 +160,12 @@ export default function ForumDetailPage() {
 
   const getAvatarColor = (name: string) => {
     const colors = [
-      "bg-blue-500",
-      "bg-purple-500",
-      "bg-green-500",
-      "bg-pink-500",
-      "bg-orange-500",
-      "bg-teal-500",
-      "bg-indigo-500",
-      "bg-rose-500",
+      "bg-primary",
+      "bg-[var(--brand-blue)]",
+      "bg-brand-ink",
+      "bg-[var(--enrollment)]",
+      "bg-primary/80",
+      "bg-secondary-foreground",
     ];
     let hash = 0;
     for (let i = 0; i < name.length; i++) {
@@ -181,9 +179,9 @@ export default function ForumDetailPage() {
     const fullName = `${msg.author.firstName} ${msg.author.lastName}`;
 
     return (
-      <div key={msg.id} className={`flex gap-3 group relative ${isReply ? "ml-12 mt-2" : "mt-6"}`}>
+      <div key={msg.id} className={`flex gap-3 group relative ${isReply ? "ml-12 mt-2 pl-3" : "mt-6"}`}>
         {isReply && (
-          <div className="absolute -left-8 top-4 w-6 h-6 border-l-2 border-b-2 border-border/50 rounded-bl-xl"></div>
+          <span aria-hidden="true" className="absolute left-0 top-1 bottom-2 w-px bg-border/60" />
         )}
         
         {/* Avatar */}

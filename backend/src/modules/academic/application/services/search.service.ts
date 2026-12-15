@@ -1,4 +1,5 @@
 import { Injectable } from '@nestjs/common';
+import { Prisma } from '@prisma/client';
 import { PrismaService } from '../../../../shared/infrastructure/prisma/prisma.service';
 
 @Injectable()
@@ -19,13 +20,19 @@ export class SearchService {
 
     const searchTerm = query.trim();
 
+    const admin = Boolean(actor?.roles?.includes('ADMIN'));
     const staff = Boolean(
       actor?.roles?.some((role) => ['ADMIN', 'RRHH'].includes(role)),
     );
     const isTeacher = Boolean(actor?.roles?.includes('DOCENTE'));
     const isStudent = Boolean(actor?.roles?.includes('ESTUDIANTE'));
 
-    const cohortRoleFilter = staff
+    const enrollment: Prisma.EnrollmentWhereInput = {
+      userId: actor?.id ?? '00000000-0000-0000-0000-000000000000',
+      deletedAt: null,
+      status: { in: ['ACTIVE', 'COMPLETED'] },
+    };
+    const cohortRoleFilter: Prisma.CohortWhereInput = staff
       ? {}
       : isTeacher
         ? { teachers: { some: { id: actor?.id } } }
@@ -34,10 +41,13 @@ export class SearchService {
               OR: [
                 {
                   enrollments: {
-                    some: { userId: actor?.id, deletedAt: null },
+                    some: enrollment,
                   },
                 },
-                { isActive: true, course: { isPublished: true } },
+                {
+                  isActive: true,
+                  course: { isPublished: true, deletedAt: null },
+                },
               ],
             }
           : {};
@@ -48,7 +58,17 @@ export class SearchService {
         this.prisma.course.findMany({
           where: {
             deletedAt: null,
-            ...(staff ? {} : { isPublished: true }),
+            ...(admin ? {} : { isPublished: true }),
+            ...(!staff && isTeacher
+              ? {
+                  cohorts: {
+                    some: {
+                      deletedAt: null,
+                      teachers: { some: { id: actor?.id } },
+                    },
+                  },
+                }
+              : {}),
             OR: [
               { name: { contains: searchTerm, mode: 'insensitive' } },
               { code: { contains: searchTerm, mode: 'insensitive' } },
@@ -66,7 +86,7 @@ export class SearchService {
         }),
 
         // Buscar usuarios
-        staff
+        admin
           ? this.prisma.user.findMany({
               where: {
                 deletedAt: null,
@@ -93,7 +113,7 @@ export class SearchService {
         this.prisma.cohort.findMany({
           where: {
             deletedAt: null,
-            ...cohortRoleFilter,
+            AND: [cohortRoleFilter],
             OR: [
               { name: { contains: searchTerm, mode: 'insensitive' } },
               {
@@ -107,6 +127,7 @@ export class SearchService {
             isActive: true,
             startDate: true,
             course: { select: { name: true } },
+            enrollments: { where: enrollment, select: { id: true }, take: 1 },
           },
           take: 5,
         }),
@@ -209,7 +230,10 @@ export class SearchService {
         ...u,
         roles: u.roles.map((r) => r.role.name),
       })),
-      cohorts,
+      cohorts: cohorts.map(({ enrollments, ...cohort }) => ({
+        ...cohort,
+        isEnrolled: Boolean(enrollments?.length),
+      })),
       prospects,
       payments,
       supportTickets,

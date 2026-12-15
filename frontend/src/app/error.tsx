@@ -2,6 +2,7 @@
 
 import { useEffect } from "react";
 
+import { getErrorReference } from "@/lib/api";
 import { RecoveryScreen } from "@/components/system/recovery-screen";
 
 export default function ErrorPage({
@@ -21,7 +22,7 @@ export default function ErrorPage({
     <RecoveryScreen
       kind="error"
       onRetry={retry ?? reset}
-      reference={error.digest}
+      reference={getErrorReference(error)}
     />
   );
 }

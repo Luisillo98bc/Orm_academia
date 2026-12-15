@@ -117,3 +117,15 @@ export const voucherMulterConfig = {
     'comprobantes',
   ),
 };
+
+/** Carga acotada de las dos variantes del logotipo institucional. */
+export const logoMulterConfig = {
+  storage: memoryStorage(),
+  limits: {
+    fileSize: 2 * 1024 * 1024,
+    files: 2,
+    fields: 1,
+    fieldSize: 64 * 1024,
+  },
+  fileFilter: createFileFilter(imageExtensions, imageMimeTypes, 'logotipos'),
+};

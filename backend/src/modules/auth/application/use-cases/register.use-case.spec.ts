@@ -64,6 +64,7 @@ describe('RegisterUseCase', () => {
       {
         email: dto.email,
         passwordHash: 'hashed',
+        notifyAdmissions: true,
         firstName: dto.firstName,
         lastName: dto.lastName,
       },

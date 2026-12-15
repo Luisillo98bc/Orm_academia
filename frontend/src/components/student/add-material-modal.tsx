@@ -153,10 +153,9 @@ export function AddMaterialModal({
                 onChange={(e) => setType(e.target.value)}
                 className="flex h-10 w-full rounded-xl border border-input bg-background px-3 py-2 text-sm focus:ring-2 focus:ring-primary/40 outline-none"
               >
-                <option value="PDF">📄 PDF / Documento (Word, PPT, Excel)</option>
-                <option value="VIDEO">🎥 Video (MP4, YouTube, Vimeo)</option>
-                <option value="IMAGE">🖼️ Imagen / Infografía</option>
-                <option value="LINK">🔗 Enlace Externo (Google Drive, Notion, GitHub)</option>
+                <option value="PDF">PDF / Documento (Word, PPT, Excel)</option>
+                <option value="VIDEO">Video (MP4, YouTube, Vimeo)</option>
+                <option value="LINK">Enlace Externo (Google Drive, Notion, GitHub)</option>
               </select>
             </div>
 

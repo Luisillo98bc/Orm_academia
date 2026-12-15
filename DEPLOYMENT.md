@@ -1,4 +1,4 @@
-# 🚀 Guía de Despliegue — Academia Virtual
+# 🚀 Guía de Despliegue — VALECODE
 
 Esta guía conserva la ruta histórica de proveedores gestionados. La ruta
 canónica actual para producción está en `deploy/PRODUCTION_RUNBOOK.md` y usa

@@ -1,9 +1,15 @@
 "use client";
 
-import { useState, useEffect, useEffectEvent, useMemo } from "react";
+import { StatusBadge } from "@/components/ui/status-badge";
+
+import { useState, useEffect, useEffectEvent, useMemo, useRef } from "react";
+import { ClassSessionCard } from "@/components/dashboard/class-session-card";
+import { useSessionClock } from "@/lib/class-sessions";
 import { useParams, useRouter } from "next/navigation";
+import { useRemoteData } from "@/lib/use-remote-data";
+import { RecoveryScreen } from "@/components/system/recovery-screen";
 import { fetchApi, getErrorMessage, resolveFileUrl } from "@/lib/api";
-import { buildCsvBlob } from "@/lib/money";
+import { downloadWorkbook } from "@/lib/export-utils";
 import { useAuth } from "@/components/auth-provider";
 import Link from "next/link";
 import { Button } from "@/components/ui/button";
@@ -26,7 +32,6 @@ import {
   ChevronRight,
   Video,
   ExternalLink,
-  Clock,
   Layers,
   ClipboardCheck,
   Search,
@@ -103,30 +108,57 @@ function cleanAcademicTitle(
   return (filtered.length > 0 ? filtered.join(" · ") : parts[parts.length - 1]).trim();
 }
 
+function SectionStatus({ label, query }: {
+  label: string;
+  query: { loading: boolean; error: string; reference?: string; reload: () => Promise<void> };
+}) {
+  if (query.loading) return <p role="status" className="p-4 text-sm text-muted-foreground">Cargando {label}…</p>;
+  return (
+    <div role="alert" className="space-y-3 rounded-xl border border-destructive/30 p-4 text-sm">
+      <p>No pudimos cargar esta sección. {query.error}</p>
+      {query.reference && <p className="text-muted-foreground">Referencia <code>{query.reference}</code></p>}
+      <Button variant="outline" size="sm" onClick={() => void query.reload()}>Reintentar {label}</Button>
+    </div>
+  );
+}
+
+const emptyModules: SyllabusModule[] = [];
+const emptyEvaluations: Evaluation[] = [];
+
 export default function ClassDetailPage() {
-  const [now, setNow] = useState(() => Date.now());
-  useEffect(() => {
-    const timer = window.setInterval(() => setNow(Date.now()), 60_000);
-    return () => window.clearInterval(timer);
-  }, []);
-  const params = useParams();
+  const { id } = useParams<{ id: string }>();
+  return <ClassroomDetail key={id} cohortId={id} />;
+}
+
+function ClassroomDetail({ cohortId }: { cohortId: string }) {
+  const now = useSessionClock();
   const router = useRouter();
-  const cohortId = params.id as string;
   const { user } = useAuth();
   const confirmAction = useConfirm();
-  const role = user?.roles?.[0];
-  const canManageContent = role === "ADMIN" || role === "DOCENTE";
+  const canManageContent = Boolean(user?.roles?.some((r) => ["ADMIN", "DOCENTE"].includes(r)));
 
-  const [cohort, setCohort] = useState<Cohort | null>(null);
-  const [modules, setModules] = useState<SyllabusModule[]>([]);
-  const [evaluations, setEvaluations] = useState<Evaluation[]>([]);
-  const [loading, setLoading] = useState(true);
-  const [studentsLoadError, setStudentsLoadError] = useState("");
+  const cohortQuery = useRemoteData<Cohort>("/academic/cohorts/" + cohortId);
+  const moduleQuery = useRemoteData<SyllabusModule[]>("/academic/cohorts/" + cohortId + "/modules");
+  const evaluationQuery = useRemoteData<Evaluation[] | { data: Evaluation[] }>("/evaluations/cohort/" + cohortId);
+  const studentQuery = useRemoteData<User[] | { data: User[] }>("/academic/cohorts/" + cohortId + "/students");
+  const modules = moduleQuery.data ?? emptyModules;
+  const evaluations = Array.isArray(evaluationQuery.data) ? evaluationQuery.data : evaluationQuery.data?.data ?? emptyEvaluations;
+  const students = Array.isArray(studentQuery.data) ? studentQuery.data : studentQuery.data?.data;
+  const cohort = useMemo(() => cohortQuery.data ? { ...cohortQuery.data, students: students ?? [] } : null, [cohortQuery.data, students]);
+  const loading = cohortQuery.loading && !cohortQuery.data;
   const [studentSearch, setStudentSearch] = useState("");
 
-  const [selectedModule, setSelectedModule] = useState<SyllabusModule | "students" | null>(null);
+  const [selection, setSelection] = useState<string | null>();
+  const [requestedModule, setRequestedModule] = useState<string | null>(null);
+  const selectedModule = selection === "students" || selection === null
+    ? selection
+    : modules.find(module => module.id === (selection ?? requestedModule)) ?? modules[0] ?? null;
+  const setSelectedModule = (module: SyllabusModule | "students" | null) =>
+    setSelection(typeof module === "object" && module !== null ? module.id : module);
   const [isCreateEvalOpen, setIsCreateEvalOpen] = useState(false);
   const [isAttendanceOpen, setIsAttendanceOpen] = useState(false);
+  const [attendanceSessionId, setAttendanceSessionId] = useState("");
+  const [focusRecording, setFocusRecording] = useState(false);
   const [isGradesSummaryOpen, setIsGradesSummaryOpen] = useState(false);
   const [isCreateModuleOpen, setIsCreateModuleOpen] = useState(false);
   const [isAddMaterialOpen, setIsAddMaterialOpen] = useState(false);
@@ -142,57 +174,24 @@ export default function ClassDetailPage() {
       : modules.flatMap((m) => m.sessions || []);
 
   const loadData = async () => {
-    setLoading(true);
-    try {
-      const currentCohort = await fetchApi(`/academic/cohorts/${cohortId}`);
-
-      const [modsResult, evalsResult, studentsResult] = await Promise.allSettled([
-        fetchApi(`/academic/cohorts/${cohortId}/modules`),
-        fetchApi(`/evaluations/cohort/${cohortId}`),
-        fetchApi(`/academic/cohorts/${cohortId}/students`),
-      ]);
-      const mods = modsResult.status === "fulfilled" ? modsResult.value : [];
-      const evals = evalsResult.status === "fulfilled" ? evalsResult.value : [];
-      const studentsPayload = studentsResult.status === "fulfilled" ? studentsResult.value : [];
-      const cohortStudents = Array.isArray(studentsPayload)
-        ? studentsPayload
-        : Array.isArray(studentsPayload?.data)
-          ? studentsPayload.data
-          : [];
-
-      if (studentsResult.status === "rejected") {
-        console.error("Error al cargar estudiantes de la cohorte:", studentsResult.reason);
-        setStudentsLoadError(getErrorMessage(studentsResult.reason, "No se pudo cargar la lista de estudiantes"));
-      } else {
-        setStudentsLoadError("");
-      }
-
-      setCohort({ ...currentCohort, students: cohortStudents });
-      setModules(mods || []);
-
-      const evalsData = evals?.data || evals || [];
-      setEvaluations(Array.isArray(evalsData) ? evalsData : []);
-
-      if (mods && mods.length > 0 && !selectedModule) {
-        setSelectedModule(mods[0]);
-      } else if (mods && mods.length > 0 && selectedModule && selectedModule !== "students") {
-        setSelectedModule(mods.find((module: SyllabusModule) => module.id === selectedModule.id) || mods[0]);
-      }
-    } catch (err) {
-      console.error(err);
-    } finally {
-      setLoading(false);
-    }
+    await Promise.all([cohortQuery.reload(), moduleQuery.reload(), evaluationQuery.reload(), studentQuery.reload()]);
   };
 
-  const loadDataEffect = useEffectEvent(loadData);
+  useEffect(() => {
+    const timeout = window.setTimeout(() => {
+      setRequestedModule(new URLSearchParams(window.location.search).get("module"));
+    }, 0);
+    return () => window.clearTimeout(timeout);
+  }, []);
 
   useEffect(() => {
-    const timeoutId = window.setTimeout(() => {
-      loadDataEffect();
-    }, 0);
-    return () => window.clearTimeout(timeoutId);
-  }, [cohortId]);
+    if (loading) return;
+    const target = document.getElementById(window.location.hash.slice(1));
+    if (target?.id.startsWith("session-")) {
+      target.scrollIntoView({ block: "center" });
+      target.focus({ preventScroll: true });
+    }
+  }, [loading]);
 
   const totalSessionsCount = useMemo(
     () => modules.reduce((acc, m) => acc + (m.sessions?.length || 0), 0),
@@ -228,7 +227,7 @@ export default function ClassDetailPage() {
     );
   }, [cohort?.students, studentSearch]);
 
-  const downloadStudentsCSV = () => {
+  const downloadStudentsExcel = () => {
     if (!cohort || !cohort.students || cohort.students.length === 0) return;
     const headers = ["ID", "Nombre", "Apellido", "Email"];
     const rows = cohort.students.map((student: User) => [
@@ -237,15 +236,8 @@ export default function ClassDetailPage() {
       student.lastName,
       student.email,
     ]);
-    const blob = buildCsvBlob(headers, rows);
-    const objectUrl = URL.createObjectURL(blob);
-    const link = document.createElement("a");
-    link.setAttribute("href", objectUrl);
-    link.setAttribute("download", `estudiantes_${cohort.name.replace(/\s+/g, "_")}.csv`);
-    document.body.appendChild(link);
-    link.click();
-    document.body.removeChild(link);
-    URL.revokeObjectURL(objectUrl);
+    void downloadWorkbook(headers, rows, "estudiantes_" + cohort.name.replace(/[^\p{L}\p{N}_-]+/gu, "_"), "Estudiantes")
+      .catch(() => toast.error("No se pudo descargar la lista de estudiantes."));
   };
 
   const handleDeleteModule = async (moduleId: string) => {
@@ -295,7 +287,8 @@ export default function ClassDetailPage() {
     }
   };
 
-  const handleEditSession = (session: ClassSession) => {
+  const handleEditSession = (session: ClassSession, recording = false) => {
+    setFocusRecording(recording);
     setEditingContent({
       kind: "session",
       id: session.id,
@@ -308,11 +301,35 @@ export default function ClassDetailPage() {
     });
   };
 
+  const editLinkedSession = useEffectEvent(handleEditSession);
+  const openedSession = useRef<string | null>(null);
+  useEffect(() => {
+    if (loading || !canManageContent || !selectedModule || selectedModule === "students") return;
+    const params = new URLSearchParams(window.location.search);
+    const sessionId = params.get("session");
+    const attendance = params.get("attendance") === "1";
+    const recording = params.get("recording") === "1";
+    const action = attendance ? "attendance" : recording ? "recording" : "editLink";
+    if (params.get(action) !== "1" || !sessionId || openedSession.current === `${sessionId}:${action}`) return;
+    const session = selectedModule.sessions?.find(item => item.id === sessionId);
+    if (!session) return;
+    const timer = window.setTimeout(() => {
+      openedSession.current = `${sessionId}:${action}`;
+      if (attendance) {
+        setAttendanceSessionId(sessionId);
+        setIsAttendanceOpen(true);
+      } else if (recording || !session.meetLink) {
+        editLinkedSession(session, recording);
+      }
+    }, 0);
+    return () => window.clearTimeout(timer);
+  }, [canManageContent, loading, selectedModule]);
+
   const handleDeleteMaterial = async (materialId: string) => {
     if (
       !(await confirmAction({
         title: "Eliminar material",
-        description: "El material dejará de estar disponible para los estudiantes de esta cohorte.",
+        description: "El material dejará de estar disponible para los estudiantes de esta edición.",
         confirmLabel: "Eliminar material",
       }))
     )
@@ -375,7 +392,7 @@ export default function ClassDetailPage() {
   }
 
   if (!cohort) {
-    return <div className="p-8 text-center text-red-500 font-bold">Cohorte no encontrada</div>;
+    return <RecoveryScreen kind="error" classroom onRetry={() => void cohortQuery.reload()} reference={cohortQuery.reference} />;
   }
 
   const courseName = cohort.course?.name || "Programa Académico";
@@ -384,7 +401,7 @@ export default function ClassDetailPage() {
   return (
     <div className="space-y-6 pb-10">
       {/* ── CABECERA EJECUTIVA DEL AULA / COHORTE ── */}
-      <div className="relative overflow-hidden rounded-2xl border border-slate-800 bg-[#090f1e] p-6 text-white shadow-lg">
+      <div className="relative overflow-hidden rounded-2xl border border-border bg-brand-ink p-6 text-[var(--on-hero)]">
         <div className="relative z-10 flex flex-col gap-5 lg:flex-row lg:items-center lg:justify-between">
           <div className="space-y-2.5 max-w-3xl">
             <div className="flex flex-wrap items-center gap-2">
@@ -395,7 +412,7 @@ export default function ClassDetailPage() {
                 <ArrowLeft className="h-3.5 w-3.5" />
                 Mis Clases
               </Link>
-              <span className="inline-flex items-center gap-1.5 rounded-lg border border-blue-400/30 bg-blue-500/20 px-2.5 py-1 text-xs font-bold text-blue-200">
+              <span className="inline-flex items-center gap-1.5 rounded-lg border border-white/20 bg-white/10 px-2.5 py-1 text-xs font-bold text-[var(--hero-accent)]">
                 <BookOpen className="h-3.5 w-3.5" />
                 {courseName}
               </span>
@@ -406,30 +423,30 @@ export default function ClassDetailPage() {
               )}
             </div>
 
-            <h2 className="text-2xl font-extrabold tracking-tight sm:text-3xl text-white">
+            <h1 className="text-2xl font-bold tracking-tight sm:text-3xl">
               {cleanCohortHeading}
-            </h2>
+            </h1>
 
             {/* Mini KPIs del Salón */}
             <div className="flex flex-wrap items-center gap-2 pt-1 text-xs text-slate-200">
               <span className="inline-flex items-center gap-1.5 rounded-lg bg-white/10 px-3 py-1.5 font-medium">
-                <Layers className="h-3.5 w-3.5 text-blue-300" />
+                <Layers className="h-3.5 w-3.5 text-[var(--hero-accent)]" />
                 <strong>{modules.length}</strong> {modules.length === 1 ? "semana" : "semanas"}
               </span>
               <span className="inline-flex items-center gap-1.5 rounded-lg bg-white/10 px-3 py-1.5 font-medium">
-                <Video className="h-3.5 w-3.5 text-sky-300" />
+                <Video className="h-3.5 w-3.5 text-[var(--hero-accent)]" />
                 <strong>{totalSessionsCount}</strong> {totalSessionsCount === 1 ? "sesión en vivo" : "sesiones en vivo"}
               </span>
               <span className="inline-flex items-center gap-1.5 rounded-lg bg-white/10 px-3 py-1.5 font-medium">
-                <FileText className="h-3.5 w-3.5 text-amber-300" />
+                <FileText className="h-3.5 w-3.5 text-current" />
                 <strong>{totalMaterialsCount}</strong> {totalMaterialsCount === 1 ? "material" : "materiales"}
               </span>
               <span className="inline-flex items-center gap-1.5 rounded-lg bg-white/10 px-3 py-1.5 font-medium">
-                <ClipboardCheck className="h-3.5 w-3.5 text-violet-300" />
+                <ClipboardCheck className="h-3.5 w-3.5 text-[var(--hero-accent)]" />
                 <strong>{evaluations.length}</strong> {evaluations.length === 1 ? "evaluación" : "evaluaciones"}
               </span>
               <span className="inline-flex items-center gap-1.5 rounded-lg bg-white/10 px-3 py-1.5 font-medium">
-                <Users className="h-3.5 w-3.5 text-emerald-300" />
+                <Users className="h-3.5 w-3.5 text-current" />
                 <strong>{cohort.students?.length || 0}</strong> {cohort.students?.length === 1 ? "estudiante" : "estudiantes"}
               </span>
             </div>
@@ -440,7 +457,7 @@ export default function ClassDetailPage() {
             <Button
               asChild
               size="sm"
-              className="bg-amber-400 text-slate-950 hover:bg-amber-300 font-bold shadow-sm gap-1.5"
+              className="bg-accent text-accent-foreground hover:bg-accent/90 font-bold shadow-sm gap-1.5"
             >
               <Link href={`/dashboard/aula/${cohortId}`}>
                 <BookOpen className="h-4 w-4" />
@@ -452,9 +469,9 @@ export default function ClassDetailPage() {
               <Button
                 size="sm"
                 onClick={() => setIsCreateEvalOpen(true)}
-                className="bg-white text-slate-900 hover:bg-slate-100 font-bold shadow-sm gap-1.5 cursor-pointer"
+                className="bg-card text-foreground hover:bg-muted font-bold shadow-sm gap-1.5 cursor-pointer"
               >
-                <PlusCircle className="h-4 w-4 text-blue-700" />
+                <PlusCircle className="h-4 w-4 text-primary" />
                 Crear Tarea
               </Button>
             )}
@@ -538,7 +555,9 @@ export default function ClassDetailPage() {
             )}
           </div>
 
-          {modules.length === 0 ? (
+          {moduleQuery.loading || moduleQuery.error ? (
+            <SectionStatus label="temario" query={moduleQuery} />
+          ) : modules.length === 0 ? (
             <div className="space-y-3 rounded-xl border border-dashed border-border/70 bg-muted/25 p-4 text-center">
               <p className="text-xs text-muted-foreground leading-relaxed">
                 Aún no has estructurado este curso en semanas o módulos.
@@ -623,7 +642,7 @@ export default function ClassDetailPage() {
                     onClick={() => setSelectedModule(mod)}
                     className={`group w-full text-left rounded-xl border p-3 transition-all cursor-pointer ${
                       isActive
-                        ? "border-slate-900 bg-slate-900 text-white shadow-md dark:border-primary dark:bg-primary dark:text-primary-foreground"
+                        ? "border-primary bg-primary text-primary-foreground"
                         : "border-border/60 bg-background/60 hover:border-primary/40 hover:bg-muted/50 text-foreground"
                     }`}
                   >
@@ -631,7 +650,7 @@ export default function ClassDetailPage() {
                       <span
                         className={`inline-flex items-center rounded-md px-2 py-0.5 text-[10px] font-extrabold uppercase tracking-wider ${
                           isActive
-                            ? "bg-white/15 text-teal-200"
+                            ? "bg-white/20 text-white"
                             : "bg-primary/10 text-primary"
                         }`}
                       >
@@ -683,7 +702,7 @@ export default function ClassDetailPage() {
               onClick={() => setSelectedModule(null)}
               className={`w-full flex items-center justify-between rounded-xl border p-3 text-left text-xs font-bold transition-all cursor-pointer ${
                 selectedModule === null
-                  ? "border-slate-900 bg-slate-900 text-white shadow-md dark:border-primary dark:bg-primary"
+                  ? "border-primary bg-primary text-primary-foreground"
                   : "border-border/60 bg-background/60 text-foreground hover:bg-muted/50"
               }`}
             >
@@ -696,7 +715,7 @@ export default function ClassDetailPage() {
                   selectedModule === null
                     ? "bg-white/20 text-white"
                     : pendingDeliverablesCount > 0
-                      ? "bg-amber-500/15 text-amber-700 dark:text-amber-300"
+                      ? "bg-warning text-warning-foreground"
                       : "bg-muted text-muted-foreground"
                 }`}
               >
@@ -709,7 +728,7 @@ export default function ClassDetailPage() {
               onClick={() => setSelectedModule("students")}
               className={`w-full flex items-center justify-between rounded-xl border p-3 text-left text-xs font-bold transition-all cursor-pointer ${
                 selectedModule === "students"
-                  ? "border-slate-900 bg-slate-900 text-white shadow-md dark:border-primary dark:bg-primary"
+                  ? "border-primary bg-primary text-primary-foreground"
                   : "border-border/60 bg-background/60 text-foreground hover:bg-muted/50"
               }`}
             >
@@ -759,42 +778,24 @@ export default function ClassDetailPage() {
                     />
                   </div>
                   <Button
-                    onClick={downloadStudentsCSV}
+                    onClick={downloadStudentsExcel}
                     className="gap-1.5 rounded-xl cursor-pointer"
                     variant="outline"
                     size="sm"
                     disabled={!cohort.students?.length}
                   >
                     <Download className="h-3.5 w-3.5" />
-                    Exportar CSV
+                    Exportar Excel
                   </Button>
                 </div>
               </div>
 
-              {studentsLoadError ? (
-                <div
-                  role="alert"
-                  className="flex flex-col items-center gap-3 rounded-2xl border border-red-500/30 bg-red-500/5 p-8 text-center text-red-700 dark:text-red-300"
-                >
-                  <p className="font-medium">{studentsLoadError}</p>
-                  <Button onClick={() => void loadData()} variant="outline" size="sm">
-                    Reintentar carga
-                  </Button>
-                </div>
-              ) : !cohort.students || cohort.students.length === 0 ? (
-                <div className="rounded-2xl border border-dashed border-border/70 bg-card p-10 text-center text-muted-foreground">
-                  <Users className="mx-auto h-8 w-8 text-muted-foreground/60 mb-2" />
-                  <p className="font-semibold text-foreground">
-                    No hay estudiantes matriculados en esta cohorte aún
-                  </p>
-                  <p className="text-xs mt-1">
-                    Cuando los alumnos completen su inscripción aparecerán automáticamente en este listado.
-                  </p>
-                </div>
+              {studentQuery.loading || studentQuery.error ? (
+                <SectionStatus label="estudiantes" query={studentQuery} />
               ) : (
                 <div className="overflow-hidden rounded-2xl border border-border/70 bg-card shadow-sm">
                   <div className="overflow-x-auto">
-                    <table className="w-full text-sm text-left">
+                    <table data-mobile-records className="w-full text-sm text-left">
                       <thead>
                         <tr className="border-b border-border/60 bg-muted/30 text-xs font-bold uppercase tracking-wider text-muted-foreground">
                           <th className="py-3.5 px-6">Estudiante</th>
@@ -806,7 +807,7 @@ export default function ClassDetailPage() {
                       <tbody className="divide-y divide-border/50">
                         {filteredStudents.map((student: User) => (
                           <tr key={student.id} className="hover:bg-muted/25 transition-colors">
-                            <td className="py-3.5 px-6 font-semibold flex items-center gap-3">
+                            <td data-label="Estudiante" className="py-3.5 px-6 font-semibold flex items-center gap-3">
                               <div className="h-9 w-9 shrink-0 rounded-full bg-primary/10 border border-primary/20 flex items-center justify-center text-xs font-extrabold text-primary">
                                 {student.firstName?.charAt(0)}
                                 {student.lastName?.charAt(0)}
@@ -822,7 +823,7 @@ export default function ClassDetailPage() {
                                 )}
                               </div>
                             </td>
-                            <td className="py-3.5 px-6 text-muted-foreground">
+                            <td data-label="Correo electrónico" className="py-3.5 px-6 text-muted-foreground">
                               <a
                                 href={`mailto:${student.email}`}
                                 className="inline-flex items-center gap-1.5 hover:text-primary hover:underline"
@@ -831,12 +832,10 @@ export default function ClassDetailPage() {
                                 {student.email}
                               </a>
                             </td>
-                            <td className="py-3.5 px-6 text-center">
-                              <span className="inline-flex items-center rounded-full bg-emerald-500/10 px-2.5 py-0.5 text-xs font-semibold text-emerald-600 dark:text-emerald-400 border border-emerald-500/20">
-                                Matriculado
-                              </span>
+                            <td data-label="Estado" className="py-3.5 px-6 text-center">
+                              <StatusBadge tone="success">Matriculado</StatusBadge>
                             </td>
-                            <td className="py-3.5 px-6 text-right">
+                            <td data-label="Acciones" className="py-3.5 px-6 text-right">
                               {canManageContent && (
                                 <Button
                                   size="sm"
@@ -952,7 +951,7 @@ export default function ClassDetailPage() {
               <section className="rounded-2xl border border-border/70 bg-card p-6 shadow-sm space-y-4">
                 <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between border-b border-border/60 pb-4">
                   <div className="flex items-center gap-3">
-                    <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-sky-500/10 text-sky-600 dark:text-sky-400 border border-sky-500/20">
+                    <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-primary/10 text-primary border border-primary/20">
                       <PlayCircle className="h-5 w-5" />
                     </div>
                     <div>
@@ -998,118 +997,30 @@ export default function ClassDetailPage() {
                         cohort,
                         session.title
                       );
-                      const sessionDate = new Date(session.date);
-                      const isUpcoming = sessionDate.getTime() >= now - 3600000;
-
                       return (
-                        <div
-                          key={session.id}
-                          className="flex flex-col gap-4 rounded-xl border border-border/70 bg-background/70 p-4 transition hover:border-primary/30 hover:shadow-sm sm:flex-row sm:items-center sm:justify-between"
-                        >
-                          <div className="flex items-start gap-3.5 min-w-0">
-                            <div
-                              className={`mt-0.5 flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border ${
-                                isUpcoming
-                                  ? "border-emerald-500/30 bg-emerald-500/10 text-emerald-600 dark:text-emerald-400"
-                                  : "border-border bg-muted/50 text-muted-foreground"
-                              }`}
-                            >
-                              <Video className="h-5 w-5" />
-                            </div>
-                            <div className="space-y-1 min-w-0">
-                              <div className="flex flex-wrap items-center gap-2">
-                                <p className="font-bold text-sm text-foreground">
-                                  {cleanSessionTitle}
-                                </p>
-                                <span
-                                  className={`inline-flex items-center rounded-full px-2 py-0.5 text-[10px] font-bold ${
-                                    isUpcoming
-                                      ? "bg-emerald-500/15 text-emerald-700 dark:text-emerald-300"
-                                      : "bg-muted text-muted-foreground"
-                                  }`}
-                                >
-                                  {isUpcoming ? "Programada" : "Realizada"}
-                                </span>
-                              </div>
-                              <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted-foreground">
-                                <span className="inline-flex items-center gap-1">
-                                  <Calendar className="h-3.5 w-3.5 text-primary" />
-                                  {new Intl.DateTimeFormat("es-PE", {
-                                    dateStyle: "medium",
-                                    timeStyle: "short",
-                                    timeZone: session.timeZone || "America/Lima",
-                                  }).format(sessionDate)}
-                                </span>
-                                <span className="inline-flex items-center gap-1">
-                                  <Clock className="h-3.5 w-3.5 text-primary" />
-                                  {session.durationMinutes || 60} min
-                                </span>
-                                <span className="text-[11px] opacity-80">
-                                  {session.timeZone || "America/Lima"}
-                                </span>
-                              </div>
-                            </div>
-                          </div>
-
-                          {/* Acciones agrupadas a la derecha */}
-                          <div className="flex flex-wrap items-center gap-2 sm:justify-end shrink-0">
-                            {session.meetLink && (
-                              <>
-                                <a
-                                  href={session.meetLink}
-                                  target="_blank"
-                                  rel="noreferrer"
-                                >
-                                  <Button
-                                    size="sm"
-                                    className="h-8 gap-1.5 rounded-lg bg-slate-900 text-white hover:bg-slate-800 dark:bg-primary dark:text-primary-foreground cursor-pointer"
-                                  >
-                                    <Video className="h-3.5 w-3.5" />
-                                    Iniciar Meet
-                                  </Button>
-                                </a>
-                                <Button
-                                  size="icon"
-                                  variant="outline"
-                                  className="h-8 w-8 rounded-lg cursor-pointer"
-                                  title="Copiar enlace de la sesión"
-                                  onClick={() => {
-                                    void navigator.clipboard.writeText(session.meetLink || "");
-                                    toast.success("Enlace de la clase copiado al portapapeles");
-                                  }}
-                                >
-                                  <Copy className="h-3.5 w-3.5" />
-                                </Button>
-                              </>
-                            )}
-
-                            {session.recordingUrl && (
-                              <a
-                                href={session.recordingUrl}
-                                target="_blank"
-                                rel="noreferrer"
-                              >
-                                <Button
-                                  size="sm"
-                                  variant="outline"
-                                  className="h-8 gap-1.5 rounded-lg cursor-pointer"
-                                >
-                                  <PlayCircle className="h-3.5 w-3.5 text-primary" />
-                                  Ver grabación
-                                </Button>
-                              </a>
-                            )}
+                        <div key={session.id} id={`session-${session.id}`} tabIndex={-1} className="space-y-2 rounded-xl focus:outline-2 focus:outline-primary">
+                          <ClassSessionCard session={{ ...session, title: cleanSessionTitle }} now={now} manager />
+                          <div className="flex flex-wrap justify-end gap-2">
+                            {session.meetLink && <Button type="button" size="sm" variant="outline" onClick={async () => {
+                              try {
+                                await navigator.clipboard.writeText(session.meetLink ?? "");
+                                toast.success("Enlace de la clase copiado");
+                              } catch {
+                                toast.error("No se pudo copiar el enlace");
+                              }
+                            }}><Copy aria-hidden="true" className="size-4" /> Copiar enlace</Button>}
 
                             {canManageContent && (
                               <div className="flex items-center gap-1 border-l border-border/60 pl-2">
                                 <Button
                                   size="icon"
                                   variant="ghost"
-                                  className="h-8 w-8 rounded-lg cursor-pointer"
-                                  title="Editar sesión"
+                                  className={session.meetLink ? "h-8 w-8" : "h-8 w-auto gap-2 px-3"}
+                                  title={session.meetLink ? "Editar sesión" : "Agregar enlace"}
                                   onClick={() => handleEditSession(session)}
                                 >
                                   <Pencil className="h-3.5 w-3.5" />
+                                  <span className={session.meetLink ? "sr-only" : undefined}>{session.meetLink ? "Editar sesión" : "Agregar enlace"}</span>
                                 </Button>
                                 <Button
                                   size="icon"
@@ -1134,7 +1045,7 @@ export default function ClassDetailPage() {
               <section className="rounded-2xl border border-border/70 bg-card p-6 shadow-sm space-y-4">
                 <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between border-b border-border/60 pb-4">
                   <div className="flex items-center gap-3">
-                    <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-amber-500/10 text-amber-600 dark:text-amber-400 border border-amber-500/20">
+                    <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-warning text-warning-foreground border border-warning-foreground/25">
                       <Download className="h-5 w-5" />
                     </div>
                     <div>
@@ -1262,11 +1173,13 @@ export default function ClassDetailPage() {
                 )}
               </div>
 
-              {evaluations.length === 0 ? (
+              {evaluationQuery.loading || evaluationQuery.error ? (
+                <SectionStatus label="evaluaciones" query={evaluationQuery} />
+              ) : evaluations.length === 0 ? (
                 <div className="rounded-2xl border border-dashed border-border/70 bg-card p-10 text-center text-muted-foreground">
                   <ClipboardCheck className="mx-auto h-8 w-8 text-muted-foreground/60 mb-2" />
                   <p className="font-semibold text-foreground">
-                    No has publicado ninguna tarea para esta cohorte
+                    No has publicado ninguna tarea para esta edición
                   </p>
                   <p className="text-xs mt-1">
                     Usa el botón «Crear Tarea» para publicar proyectos, entregables o cuestionarios.
@@ -1301,7 +1214,7 @@ export default function ClassDetailPage() {
                             <div className="flex flex-wrap items-center gap-4 text-xs text-muted-foreground">
                               <span className="inline-flex items-center gap-1">
                                 <Calendar className="h-3.5 w-3.5 text-primary" />
-                                Límite: {new Date(ev.dueDate).toLocaleString("es-PE")}
+                                Límite: {ev.dueDate ? new Date(ev.dueDate).toLocaleString("es-PE") : "Sin fecha límite"}
                               </span>
                               <span>
                                 Entregas: <strong>{submittedCount}</strong> / {totalStudents} ·
@@ -1374,20 +1287,26 @@ export default function ClassDetailPage() {
                                     </div>
                                     {studentDeliverable ? (
                                       <div className="flex items-center gap-2 shrink-0">
-                                        <span
-                                          className={`text-[11px] font-bold px-2 py-0.5 rounded-full ${
+                                        <StatusBadge
+                                          tone={
                                             studentDeliverable.status === "GRADED"
-                                              ? "bg-emerald-500/15 text-emerald-700 dark:text-emerald-300"
-                                              : "bg-amber-500/15 text-amber-700 dark:text-amber-300"
-                                          }`}
+                                              ? "success"
+                                              : studentDeliverable.status === "RETURNED"
+                                                ? "info"
+                                                : "warning"
+                                          }
                                         >
                                           {studentDeliverable.status === "GRADED"
                                             ? `Calificado (${studentDeliverable.score ?? "-"})`
-                                            : "Por Calificar"}
-                                        </span>
+                                            : studentDeliverable.status === "RETURNED"
+                                              ? "Devuelto"
+                                              : "Por Calificar"}
+                                        </StatusBadge>
                                         <Button
                                           size="sm"
                                           variant="outline"
+                                          disabled={studentDeliverable.status === "RETURNED"}
+                                          title={studentDeliverable.status === "RETURNED" ? "Esperando reenvío del estudiante" : undefined}
                                           className="h-7 text-xs rounded-lg cursor-pointer"
                                           onClick={() => {
                                             if (ev.kind === "QUIZ" || ev.rubric?.length)
@@ -1400,7 +1319,7 @@ export default function ClassDetailPage() {
                                               });
                                           }}
                                         >
-                                          Calificar
+                                          {studentDeliverable.status === "RETURNED" ? "Esperando reenvío" : "Calificar"}
                                         </Button>
                                       </div>
                                     ) : (
@@ -1482,10 +1401,12 @@ export default function ClassDetailPage() {
       )}
 
       <TakeAttendanceModal
+        key={isAttendanceOpen ? attendanceSessionId : "closed"}
         isOpen={isAttendanceOpen}
-        onClose={() => setIsAttendanceOpen(false)}
+        onClose={() => { setIsAttendanceOpen(false); setAttendanceSessionId(""); }}
         cohort={cohort}
         sessions={attendanceSessions}
+        initialSessionId={attendanceSessionId}
       />
 
       <GradesSummaryModal
@@ -1497,6 +1418,7 @@ export default function ClassDetailPage() {
       <EditContentModal
         key={editingContent ? `${editingContent.kind}-${editingContent.id}` : "edit-content-closed"}
         content={editingContent}
+        focusRecording={focusRecording}
         onClose={() => setEditingContent(null)}
         onSuccess={loadData}
       />

@@ -14,13 +14,13 @@ export default function CheckoutSuccessPage() {
         
         <h1 className="text-4xl font-extrabold text-foreground mb-4">¡Pago Exitoso!</h1>
         <p className="text-lg text-muted-foreground mb-8">
-          Tu pago ha sido procesado correctamente. Tu matrícula ya está activa y puedes comenzar a estudiar inmediatamente.
+          Consulta la confirmación de tu pago y el estado de tu acceso al aula en Mis Pagos.
         </p>
 
         <div className="flex flex-col sm:flex-row gap-4 justify-center">
-          <Link href="/dashboard/my-courses">
+          <Link href="/dashboard/my-payments">
             <Button size="lg" className="w-full sm:w-auto rounded-full h-14 px-8 font-semibold text-lg">
-              Ir a mis Cursos <ArrowRight className="ml-2 w-5 h-5" />
+              Ver estado en Mis Pagos <ArrowRight className="ml-2 w-5 h-5" />
             </Button>
           </Link>
         </div>

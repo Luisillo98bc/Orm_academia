@@ -3,6 +3,7 @@ import { ConfigService } from '@nestjs/config';
 import * as net from 'net';
 import { PrismaService } from '../../shared/infrastructure/prisma/prisma.service';
 import { RequestMetricsService } from './request-metrics.service';
+import { getAdmissionsWhatsAppConfig } from '../communication/admissions-whatsapp.config';
 
 @Injectable()
 export class HealthService {
@@ -79,8 +80,13 @@ export class HealthService {
         ? storageQuotaBytes
         : 0,
       integrations: {
-        smtp: Boolean(this.config.get<string>('SMTP_HOST')),
+        smtp: Boolean(
+          this.config.get<string>('MAIL_HOST') &&
+          this.config.get<string>('MAIL_USER') &&
+          this.config.get<string>('MAIL_PASS'),
+        ),
         whatsapp: Boolean(this.config.get<string>('WHATSAPP_API_URL')),
+        admissionsWhatsApp: Boolean(getAdmissionsWhatsAppConfig(this.config)),
         storage: this.config.get<string>('STORAGE_PROVIDER') || 'local',
         clamav,
       },

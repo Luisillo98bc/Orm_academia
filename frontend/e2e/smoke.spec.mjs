@@ -90,15 +90,17 @@ test.describe('Academia Virtual — smoke y accesibilidad básica', () => {
 
   test('catalog reutiliza la respuesta pública en la misma sesión', async ({ page }) => {
     let coursesRequests = 0;
+    await page.route('**/api/v1/academic/public/courses', route => route.fulfill({ json: [] }));
     page.on('request', (request) => {
       if (request.url().includes('/academic/public/courses')) coursesRequests += 1;
     });
     await page.goto('/cursos');
     await expect(page.getByRole('heading', { name: /Encuentra el programa/i })).toBeVisible();
+    await expect.poll(() => page.evaluate(() => sessionStorage.getItem('academy:public-catalog:courses'))).toBeTruthy();
     const requestsAfterFirstVisit = coursesRequests;
     expect(requestsAfterFirstVisit).toBeGreaterThan(0);
-    const cachedCatalog = await page.evaluate(() => sessionStorage.getItem('academy:public-catalog:courses'));
-    expect(cachedCatalog).toBeTruthy();
+    await page.reload();
+    await expect(page.getByRole('heading', { name: /Encuentra el programa/i })).toBeVisible();
     expect(coursesRequests).toBe(requestsAfterFirstVisit);
   });
 

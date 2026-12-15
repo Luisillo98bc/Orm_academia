@@ -1,3 +1,4 @@
+import { ACADEMY_NAME } from "@/lib/brand";
 import type { Metadata } from "next";
 import { absoluteSiteUrl, getPublicSettings, siteUrl } from "@/lib/public-seo";
 
@@ -8,7 +9,7 @@ export async function generateMetadata({
 }): Promise<Metadata> {
   const { code } = await params;
   const settings = await getPublicSettings();
-  const academyName = settings?.academyName || "NTS KIDS";
+  const academyName = settings?.academyName || ACADEMY_NAME;
   const title = `Verificación Oficial de Certificado Digital (${code}) | ${academyName}`;
   const description = `Valida la autenticidad del certificado digital con código QR ${code} emitido por ${academyName}.`;
   const url = absoluteSiteUrl(`/verify/${code}`);

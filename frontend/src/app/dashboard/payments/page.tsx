@@ -1,12 +1,23 @@
 "use client";
 
+import { StatusBadge } from "@/components/ui/status-badge";
+
+import { downloadWorkbook } from "@/lib/export-utils";
+
+import { QueryState } from "@/components/dashboard/query-state";
+import { useAuth } from "@/components/auth-provider";
+import { useDashboardPosition, useWorkspacePreferences } from "@/lib/dashboard-position";
+import Link from "next/link";
+
 import type { Payment } from "@/types/domain";
 
-import { useEffect, useEffectEvent, useState } from "react";
-import { fetchApi, resolveFileUrl } from "@/lib/api";
+import { useEffect, useEffectEvent, useRef, useState } from "react";
+import { ApiError, fetchApi, getErrorMessage, resolveFileUrl } from "@/lib/api";
 import { formatMoney } from "@/lib/money";
 import { Button } from "@/components/ui/button";
-import { Loader2, CheckCircle2, FileImage, ExternalLink, X, ZoomIn, XCircle, MessageCircle, Phone, Download, CalendarDays } from "lucide-react";
+import { Loader2, CheckCircle2, FileImage, ExternalLink, X, ZoomIn, XCircle, Phone, Download, CalendarDays } from "lucide-react";
+import { WhatsAppLogo } from "@/components/whatsapp-logo";
+import { CULQI_WALLET_LABELS, isCulqiWallet } from "@/lib/culqi-wallets";
 import { DataTable, DataTableColumn, DataTableFilter } from "@/components/ui/data-table";
 import Image from "next/image";
 import { PageHeader } from "@/components/dashboard/page-header";
@@ -18,6 +29,15 @@ function getVoucherUrl(rawUrl?: string | null): string {
   return resolveFileUrl(rawUrl);
 }
 
+function paymentInstallmentTotal(payment: Payment) {
+  return Math.max(1, Number(payment.totalInstallments ?? payment.enrollment?.cohort?.installments ?? 1));
+}
+
+function hasExpiredReservation(payment: Payment, now: number) {
+  const expiresAt = payment.enrollment?.reservationExpiresAt;
+  return !payment.paidInstallments && !!expiresAt && new Date(expiresAt).getTime() <= now;
+}
+
 export default function AdminPaymentsPage() {
   const [payments, setPayments] = useState<Payment[]>([]);
   const [loading, setLoading] = useState(true);
@@ -26,19 +46,23 @@ export default function AdminPaymentsPage() {
   const [voucherImageError, setVoucherImageError] = useState(false);
   const [rejectionPaymentId, setRejectionPaymentId] = useState<string | null>(null);
   const [rejectionReason, setRejectionReason] = useState("");
-  const [page, setPage] = useState(1);
-  const [viewMode, setViewMode] = useState<"pending" | "due" | "history">("pending");
+  const [reviewPayment, setReviewPayment] = useState<Payment | null>(null);
+  const [reviewNote, setReviewNote] = useState("");
+  const { user } = useAuth();
+  const workspace = useWorkspacePreferences(`academy:payments:${user?.id}`, { page: 1, viewMode: "pending" as "pending" | "due" | "history" | "culqi-review", search: "", method: "" });
+  const { page, viewMode, search, method } = workspace.values;
+  const [enrollmentList, setEnrollmentList] = useState<string | null>(null);
+  const setPage = (page: number) => workspace.update({ page });
   const history = viewMode !== "pending";
+  const collectingInstallments = viewMode === "due";
+  const reviewingCulqi = viewMode === "culqi-review";
+  const vouchersToReview = payments.filter(payment => payment.status === "PENDING" && payment.voucherUrl && !isCulqiWallet(payment.method)).length;
   const [total, setTotal] = useState(0);
-  const [search, setSearch] = useState("");
-  const [method, setMethod] = useState("");
   const [error, setError] = useState("");
   const [now, setNow] = useState(() => Date.now());
-  useEffect(() => {
-    const timer = window.setTimeout(() => setSearch(new URLSearchParams(window.location.search).get("search") || ""), 0);
-    return () => window.clearTimeout(timer);
-  }, []);
+  const paymentRequest = useRef(0);
   const pageSize = 20;
+  useDashboardPosition(workspace.key, workspace.ready && !loading && !error);
 
   useEffect(() => {
     const handleKeyDown = (event: KeyboardEvent) => {
@@ -55,42 +79,26 @@ export default function AdminPaymentsPage() {
   }, [previewVoucher, rejectionPaymentId]);
 
   const loadPayments = async () => {
+    if (!workspace.ready) return;
+    const request = ++paymentRequest.current;
     setLoading(true);
     setError("");
     setNow(Date.now());
     try {
       const query = new URLSearchParams({
         page: String(page),
-        limit: String(viewMode === "due" ? 100 : pageSize),
+        limit: String(pageSize),
         ...(search ? { search } : {}),
         ...(method && method !== "__all__" ? { method } : {}),
       });
-      const response = await fetchApi(`/payments/${viewMode === "pending" ? "pending" : "history"}?${query}`);
-      const rawItems: Payment[] = response?.data || [];
-      if (viewMode === "due") {
-        const dueItems = rawItems.filter((p) => {
-          const totalInst = Math.max(
-            1,
-            Number(p.totalInstallments ?? 1),
-            Number(p.enrollment?.cohort?.installments ?? 1)
-          );
-          const currInst = Math.max(1, Number(p.installmentNumber ?? 1));
-          const paidCount =
-            p.status === "COMPLETED"
-              ? Math.max(1, Number(p.paidInstallments ?? 1), currInst)
-              : Number(p.paidInstallments ?? 0);
-          return p.status === "COMPLETED" && totalInst > 1 && paidCount < totalInst;
-        });
-        setPayments(dueItems);
-        setTotal(dueItems.length);
-      } else {
-        setPayments(rawItems);
-        setTotal(response?.pagination?.total || 0);
-      }
+      const response = await fetchApi(`/payments/${viewMode}?${query}`);
+      if (request !== paymentRequest.current) return;
+      setPayments(response?.data || []);
+      setTotal(response?.pagination?.total || 0);
     } catch (err) {
-      setError(err instanceof Error ? err.message : "No se pudieron cargar los pagos");
+      if (request === paymentRequest.current) setError(err instanceof Error ? err.message : "No se pudieron cargar los pagos");
     } finally {
-      setLoading(false);
+      if (request === paymentRequest.current) setLoading(false);
     }
   };
 
@@ -113,17 +121,42 @@ export default function AdminPaymentsPage() {
       loadPaymentsEffect();
     }, 250);
     return () => window.clearTimeout(timeoutId);
-  }, [page, viewMode, search, method]);
+  }, [workspace.ready, page, viewMode, search, method]);
 
-  const handleApprove = async (paymentId: string) => {
-    setProcessingId(paymentId);
+  const submitReview = async (event: React.FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    if (!reviewPayment || reviewNote.trim().length < 5 || processingId) return;
+    setProcessingId(reviewPayment.id);
     try {
-      await fetchApi(`/payments/${paymentId}/approve`, { method: "PATCH" });
+      await fetchApi("/payments/" + reviewPayment.id + "/culqi-review", {
+        method: "PATCH", body: JSON.stringify({ resolution: reviewNote.trim() }),
+      });
+      toast.success("Resolución registrada");
+      setReviewPayment(null);
+      await loadPayments();
+    } catch (error: unknown) {
+      toast.error(getErrorMessage(error, "No se pudo registrar la resolución."));
+    } finally {
+      setProcessingId(null);
+    }
+  };
+
+  const handleApprove = async (payment: Payment) => {
+    setProcessingId(payment.id);
+    try {
+      await fetchApi(`/payments/${payment.id}/approve`, {
+        method: "PATCH",
+        body: JSON.stringify({ approvalVersion: payment.approvalVersion }),
+      });
       setPreviewVoucher(null);
       await loadPayments();
       toast.success("Pago aprobado correctamente");
     } catch (error) {
-      toast.error(error instanceof Error ? error.message : "Error al aprobar pago");
+      if (error instanceof ApiError && error.status === 409) {
+        setPreviewVoucher(null);
+        await loadPayments();
+      }
+      toast.error(getErrorMessage(error, "Error al aprobar pago"));
     } finally {
       setProcessingId(null);
     }
@@ -153,7 +186,7 @@ export default function AdminPaymentsPage() {
   };
 
   const columns: DataTableColumn<Payment>[] = [
-    { key: "createdAt", header: "Registro", render: payment => <div className="whitespace-nowrap text-xs"><p>{payment.createdAt ? new Date(payment.createdAt).toLocaleDateString("es-PE") : "Sin fecha"}</p>{payment.status === "PENDING" && payment.createdAt && <p className="mt-1 text-muted-foreground">Hace {Math.max(0, Math.floor((Date.now() - new Date(payment.createdAt).getTime()) / 86400000))} días</p>}</div> },
+    { key: "createdAt", header: "Registro", render: payment => <div className="whitespace-nowrap text-xs tabular-nums"><p>{payment.createdAt ? new Date(payment.createdAt).toLocaleDateString("es-PE") : "Sin fecha"}</p>{payment.status === "PENDING" && payment.createdAt && <p className="mt-1 text-muted-foreground">Hace {Math.max(0, Math.floor((Date.now() - new Date(payment.createdAt).getTime()) / 86400000))} días</p>}</div> },
     {
       key: "student",
       header: "Estudiante / Contacto",
@@ -168,25 +201,25 @@ export default function AdminPaymentsPage() {
         const opCode = payment.operationNumber || `ORD-${payment.id.slice(0, 8).toUpperCase()}`;
         const courseTitle = payment.enrollment?.cohort?.course?.name || payment.enrollment?.cohort?.name || "el programa";
         const msg = encodeURIComponent(
-          `Hola ${student?.firstName || ""}, te escribimos del área de Admisión de Academia Virtual respecto a tu solicitud de matrícula (${opCode}) para "${courseTitle}" por S/ ${formatMoney(payment.amount)}. ¿Cómo podemos ayudarte a completar tu inscripción?`
+          `Hola ${student?.firstName || ""}, te escribimos del área de Admisión de VALECODE respecto a tu solicitud de matrícula (${opCode}) para "${courseTitle}" por S/ ${formatMoney(payment.amount)}. ¿Cómo podemos ayudarte a completar tu inscripción?`
         );
 
         return (
-          <div className="space-y-1">
-            <p className="font-medium text-foreground">
+          <div className="min-w-0 space-y-1">
+            <p className="font-medium [overflow-wrap:anywhere] text-foreground">
               {student?.firstName} {student?.lastName}
             </p>
-            <p className="text-xs text-muted-foreground">{student?.email}</p>
+            <p className="text-xs [overflow-wrap:anywhere] text-muted-foreground">{student?.email}</p>
             <div className="flex flex-wrap items-center gap-2 pt-0.5">
               {student?.phone ? (
                 <a
                   href={`https://wa.me/${whatsappPhone}?text=${msg}`}
                   target="_blank"
                   rel="noreferrer"
-                  className="inline-flex items-center gap-1 rounded-md bg-emerald-500/10 px-2 py-0.5 text-[11px] font-semibold text-emerald-700 dark:text-emerald-300 hover:bg-emerald-500/20 transition-colors"
+                  className="inline-flex items-center gap-1 rounded-md bg-accent px-2 py-0.5 text-[11px] font-semibold text-accent-foreground hover:bg-accent/75 transition-colors"
                   title="Escribir por WhatsApp al alumno"
                 >
-                  <MessageCircle className="h-3 w-3" />
+                  <WhatsAppLogo className="size-4" />
                   {student.phone}
                 </a>
               ) : (
@@ -206,11 +239,7 @@ export default function AdminPaymentsPage() {
       key: "course",
       header: "Curso / Operación",
       render: (payment) => {
-        const totalInstallments = Math.max(
-          1,
-          Number(payment.totalInstallments ?? 1),
-          Number(payment.enrollment?.cohort?.installments ?? 1)
-        );
+        const totalInstallments = paymentInstallmentTotal(payment);
         const installmentNumber = Math.max(1, Number(payment.installmentNumber ?? 1));
         const paidCount =
           payment.status === "COMPLETED"
@@ -218,17 +247,17 @@ export default function AdminPaymentsPage() {
             : Number(payment.paidInstallments ?? 0);
 
         return (
-          <div className="space-y-1">
-            <p className="font-medium text-sm text-foreground">
+          <div className="min-w-0 space-y-1">
+            <p className="font-medium text-sm [overflow-wrap:anywhere] text-foreground">
               {payment.enrollment?.cohort?.course?.name || "Programa académico"}
             </p>
-            <p className="text-xs text-muted-foreground">{payment.enrollment?.cohort?.name}</p>
+            <p className="text-xs [overflow-wrap:anywhere] text-muted-foreground">{payment.enrollment?.cohort?.name}</p>
             <div className="flex flex-wrap items-center gap-1.5 pt-0.5">
               <span className="text-[11px] font-mono text-primary">
                 {payment.operationNumber || `ORD-${payment.id.slice(0, 8).toUpperCase()}`}
               </span>
               {totalInstallments > 1 ? (
-                <span className="inline-flex items-center rounded-full border border-violet-500/30 bg-violet-500/15 px-2 py-0.5 text-[10px] font-extrabold uppercase tracking-wider text-violet-700 dark:text-violet-300">
+                <span className="inline-flex items-center rounded-full border border-primary/30 bg-primary/15 px-2 py-0.5 text-[10px] font-extrabold uppercase tracking-wider text-primary">
                   Mensualidad {installmentNumber} de {totalInstallments}
                 </span>
               ) : (
@@ -237,7 +266,7 @@ export default function AdminPaymentsPage() {
                 </span>
               )}
               {totalInstallments > 1 && paidCount > 0 && (
-                <span className="text-[10px] font-semibold text-emerald-700 dark:text-emerald-400">
+                <span className="text-[10px] font-semibold text-success-foreground">
                   ({paidCount}/{totalInstallments} pagadas)
                 </span>
               )}
@@ -250,7 +279,7 @@ export default function AdminPaymentsPage() {
       key: "amount",
       header: "Monto",
       render: (payment) => (
-        <span className="font-mono font-bold text-primary text-sm">
+        <span className="whitespace-nowrap font-mono font-bold tabular-nums text-primary text-sm">
           S/ {formatMoney(payment.amount)}
         </span>
       ),
@@ -261,7 +290,7 @@ export default function AdminPaymentsPage() {
       header: "Método",
       render: (payment) => (
         <span className="bg-primary/10 text-primary border border-primary/20 px-2.5 py-1 rounded-full text-xs font-bold uppercase tracking-wider">
-          {payment.method}
+          {isCulqiWallet(payment.method) ? CULQI_WALLET_LABELS[payment.method] : payment.method}
         </span>
       ),
     },
@@ -285,7 +314,7 @@ export default function AdminPaymentsPage() {
             <span>Ver Comprobante</span>
           </Button>
         ) : (
-          <span className="text-xs text-amber-500 font-semibold italic">Sin voucher</span>
+          <span className="text-xs text-warning-foreground font-semibold italic">Sin voucher</span>
         );
       },
     },
@@ -293,23 +322,26 @@ export default function AdminPaymentsPage() {
       key: "issue",
       header: "Situación",
       render: (payment) => {
+        if (payment.culqiReviewRequiredAt) {
+          return <div className="space-y-1 text-xs">
+            <StatusBadge tone={payment.culqiReviewResolvedAt ? "info" : "warning"}>{payment.culqiReviewResolvedAt ? "Revisión de Culqi atendida" : "Culqi requiere revisión"}</StatusBadge>
+            <p>{payment.culqiReviewResolution || payment.rejectionReason}</p>
+            <p className="break-all text-muted-foreground">{payment.culqiChargeId || payment.culqiOrderId}</p>
+          </div>;
+        }
         if (payment.status === 'COMPLETED') {
-          const totalInst = Math.max(
-            1,
-            Number(payment.totalInstallments ?? 1),
-            Number(payment.enrollment?.cohort?.installments ?? 1)
-          );
+          const totalInst = paymentInstallmentTotal(payment);
           const currInst = Math.max(1, Number(payment.installmentNumber ?? 1));
           const paidCount = Math.max(1, Number(payment.paidInstallments ?? 1), currInst);
           const owesNext = totalInst > 1 && paidCount < totalInst;
 
           return (
             <div className="space-y-1">
-              <span className="text-xs font-semibold text-emerald-700 block">
+              <StatusBadge tone="success">
                 Aprobado {payment.validatedAt ? new Date(payment.validatedAt).toLocaleDateString('es-PE') : ''}
-              </span>
+              </StatusBadge>
               {owesNext && (
-                <span className="inline-flex items-center gap-1 rounded-md border border-violet-500/30 bg-violet-500/10 px-2 py-0.5 text-[11px] font-bold text-violet-700 dark:text-violet-300">
+                <span className="inline-flex items-center gap-1 rounded-md border border-info-foreground/20 bg-info px-2 py-0.5 text-[11px] font-bold text-info-foreground tabular-nums">
                   <CalendarDays className="h-3 w-3" />
                   Por cobrar: Mes {paidCount + 1}/{totalInst}
                   {payment.nextDueDate
@@ -320,23 +352,28 @@ export default function AdminPaymentsPage() {
             </div>
           );
         }
-        if (payment.status === 'REJECTED') return <span className="text-xs text-red-600">Rechazado{payment.rejectionReason ? `: ${payment.rejectionReason}` : ''}</span>;
-        const expired = payment.enrollment?.reservationExpiresAt && new Date(payment.enrollment.reservationExpiresAt).getTime() <= Date.now();
-        if (payment.chargeAttemptKey) return <span className="text-xs font-semibold text-amber-700">Cobro por conciliar. Comprueba Culqi antes de modificar.</span>;
-        if (expired) return <span className="text-xs font-semibold text-red-600">Reserva vencida. Revisar disponibilidad antes de aprobar.</span>;
-        return <span className="text-xs text-muted-foreground">Pendiente de revisión</span>;
+        if (payment.status === 'REJECTED') return <StatusBadge tone="error" className="whitespace-normal">Rechazado{payment.rejectionReason ? `: ${payment.rejectionReason}` : ''}</StatusBadge>;
+        const expired = hasExpiredReservation(payment, now);
+        if (payment.chargeAttemptKey) return <StatusBadge tone="warning" className="whitespace-normal">Cobro por conciliar. Comprueba Culqi antes de modificar.</StatusBadge>;
+        if (expired) return <StatusBadge tone="error" className="whitespace-normal">Reserva vencida. Revisar disponibilidad antes de aprobar.</StatusBadge>;
+        return <StatusBadge tone="warning">Pendiente de revisión</StatusBadge>;
       },
     },
     {
       key: "actions",
       header: "",
       render: (payment) => {
+        if (payment.culqiReviewRequiredAt && !payment.culqiReviewResolvedAt) {
+          return <Button variant="outline" size="sm" onClick={() => {
+            setReviewNote("");
+            setReviewPayment(payment);
+          }}>Registrar resolución</Button>;
+        }
+        if (payment.status === "PENDING" && isCulqiWallet(payment.method)) {
+          return <span className="text-xs text-muted-foreground">Confirmación de Culqi</span>;
+        }
         if (payment.status === "COMPLETED") {
-          const totalInst = Math.max(
-            1,
-            Number(payment.totalInstallments ?? 1),
-            Number(payment.enrollment?.cohort?.installments ?? 1)
-          );
+          const totalInst = paymentInstallmentTotal(payment);
           const currInst = Math.max(1, Number(payment.installmentNumber ?? 1));
           const paidCount = Math.max(1, Number(payment.paidInstallments ?? 1), currInst);
           if (totalInst > 1 && paidCount < totalInst) {
@@ -355,7 +392,7 @@ export default function AdminPaymentsPage() {
               ? ` con vencimiento el ${new Date(payment.nextDueDate).toLocaleDateString("es-PE")}`
               : "";
             const reminderMsg = encodeURIComponent(
-              `Hola ${student?.firstName || ""}, te saludamos de Academia Virtual para recordarte que tu Mensualidad ${paidCount + 1} de ${totalInst} del programa "${courseTitle}" (S/ ${formatMoney(payment.amount)})${dueText} ya se encuentra habilitada en tu sección "Mis Pagos".`
+              `Hola ${student?.firstName || ""}, te saludamos de VALECODE para recordarte que tu Mensualidad ${paidCount + 1} de ${totalInst} del programa "${courseTitle}" (S/ ${formatMoney(payment.amount)})${dueText} ya se encuentra habilitada en tu sección "Mis Pagos".`
             );
             return whatsappPhone ? (
               <div className="flex justify-end">
@@ -363,9 +400,9 @@ export default function AdminPaymentsPage() {
                   href={`https://wa.me/${whatsappPhone}?text=${reminderMsg}`}
                   target="_blank"
                   rel="noreferrer"
-                  className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-violet-500/30 bg-violet-500/10 px-2.5 text-xs font-bold text-violet-700 hover:bg-violet-500/20 dark:text-violet-300 transition-colors"
+                  className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-primary/30 bg-primary/10 px-2.5 text-xs font-bold text-primary hover:bg-primary/20 dark:text-primary transition-colors"
                 >
-                  <MessageCircle className="h-3.5 w-3.5" />
+                  <WhatsAppLogo className="size-4" />
                   Recordar cuota {paidCount + 1}
                 </a>
               </div>
@@ -378,22 +415,22 @@ export default function AdminPaymentsPage() {
           <div className="flex justify-end gap-2"><Button
             size="sm"
             variant="outline"
-            className="h-8 text-xs text-red-600"
+            className="h-8 text-xs text-[var(--error-text)]"
             disabled={processingId === payment.id || !!payment.chargeAttemptKey}
             onClick={() => handleReject(payment.id)}
-          ><XCircle className="mr-1 h-3.5 w-3.5" />Rechazar</Button><Button
+          ><XCircle className="mr-1 h-3.5 w-3.5" />Rechazar</Button>{!payment.voucherUrl && payment.method === "EFECTIVO" && <Button
             size="sm"
             className="h-8 text-xs rounded-lg shadow-sm"
-            disabled={processingId === payment.id || !!payment.chargeAttemptKey || !!(payment.enrollment?.reservationExpiresAt && new Date(payment.enrollment.reservationExpiresAt).getTime() <= Date.now())}
-            onClick={() => handleApprove(payment.id)}
+            disabled={processingId === payment.id || !!payment.chargeAttemptKey || hasExpiredReservation(payment, now)}
+            onClick={() => handleApprove(payment)}
           >
             {processingId === payment.id ? (
               <Loader2 className="h-3.5 w-3.5 animate-spin mr-1" />
             ) : (
               <CheckCircle2 className="h-3.5 w-3.5 mr-1" />
             )}
-            Validar Pago
-          </Button></div>
+            Confirmar efectivo
+          </Button>}</div>
         );
       },
       className: "text-right",
@@ -408,6 +445,8 @@ export default function AdminPaymentsPage() {
         { value: "TARJETA", label: "Tarjeta" },
         { value: "YAPE", label: "Yape" },
         { value: "PLIN", label: "Plin" },
+        { value: "YAPE_ONLINE", label: CULQI_WALLET_LABELS.YAPE_ONLINE },
+        { value: "PLIN_QR", label: CULQI_WALLET_LABELS.PLIN_QR },
         { value: "EFECTIVO", label: "Efectivo" },
       ],
     },
@@ -415,32 +454,40 @@ export default function AdminPaymentsPage() {
 
   return (
     <div className="space-y-6">
+      <QueryState onChange={params => {
+        const view = params.get("view");
+        setEnrollmentList(params.get("enrollmentList"));
+        workspace.restore(params, { page: 1, search: params.get("search") ?? "", method: "", viewMode: view === "history" || view === "due" || view === "culqi-review" ? view : "pending" });
+      }} />
+      {enrollmentList !== null && <Button asChild variant="outline" size="sm"><Link scroll={false} href={`/dashboard/rrhh/enrollments?${new URLSearchParams(enrollmentList ? enrollmentList + "&restoreList=1" : "restoreList=1")}`}>Volver a matrículas</Link></Button>}
       <PageHeader eyebrow="Control financiero" title="Control de pagos" description="Revisa comprobantes, valida solicitudes y consulta el historial de pagos." />
-      <SummaryStrip items={[{ label: history ? "Pagos en el historial" : "Pagos por revisar", value: total, detail: "Según los filtros actuales" }, { label: "Volumen en esta página", value: `S/ ${formatMoney(payments.reduce((sum, p) => sum + Number(p.amount || 0), 0))}` }, { label: "Comprobantes en esta página", value: payments.filter(p => p.voucherUrl).length }, { label: "Por conciliar en esta página", value: payments.filter(p => p.chargeAttemptKey).length }]} />
+      {!history && !loading && !error && vouchersToReview > 0 && <p className="flex items-center gap-2 rounded-xl border border-[var(--warning-foreground)]/20 bg-[var(--warning)] px-4 py-3 text-sm font-semibold text-[var(--warning-foreground)]"><FileImage className="size-4 shrink-0" aria-hidden="true" />{vouchersToReview} {vouchersToReview === 1 ? "comprobante listo" : "comprobantes listos"} para revisar en esta página</p>}
+      <SummaryStrip items={[{ label: collectingInstallments ? "Matrículas con cuotas por cobrar" : reviewingCulqi ? "Cobros Culqi por revisar" : history ? "Pagos en el historial" : "Pagos por revisar", value: total, detail: "Según los filtros actuales" }, { label: collectingInstallments ? "Importe de la próxima cuota en esta página" : "Volumen en esta página", value: `S/ ${formatMoney(payments.reduce((sum, p) => sum + Number(p.amount || 0), 0))}` }, { label: "Comprobantes en esta página", value: payments.filter(p => p.voucherUrl).length }, { label: "Por conciliar en esta página", value: payments.filter(p => p.chargeAttemptKey).length }]} />
       {error && <div role="alert" className="workspace-note">{error}<Button variant="outline" size="sm" className="ml-3" onClick={loadPayments}>Reintentar</Button></div>}
 
       <div className="flex flex-wrap gap-2" aria-label="Vista de pagos">
-        <Button variant={viewMode === "pending" ? "default" : "outline"} onClick={() => { setPage(1); setViewMode("pending"); }}>Pendientes</Button>
-        <Button variant={viewMode === "due" ? "default" : "outline"} onClick={() => { setPage(1); setViewMode("due"); }} className="gap-1.5">
+        <Button variant={viewMode === "pending" ? "default" : "outline"} onClick={() => workspace.update({ page: 1, viewMode: "pending" })}>Pendientes</Button>
+        <Button variant={viewMode === "due" ? "default" : "outline"} onClick={() => workspace.update({ page: 1, viewMode: "due" })} className="gap-1.5">
           <CalendarDays className="h-4 w-4" />
           Mensualidades por cobrar
         </Button>
-        <Button variant={viewMode === "history" ? "default" : "outline"} onClick={() => { setPage(1); setViewMode("history"); }}>Historial</Button>
+        <Button variant={viewMode === "history" ? "default" : "outline"} onClick={() => workspace.update({ page: 1, viewMode: "history" })}>Historial</Button>
+        <Button variant={reviewingCulqi ? "default" : "outline"} onClick={() => workspace.update({ page: 1, viewMode: "culqi-review" })}>Revisión Culqi</Button>
         <Button
           type="button"
           variant="outline"
           className="ml-auto gap-2 cursor-pointer"
-          onClick={() => {
+          onClick={async () => {
             if (!payments.length) {
               toast.error("No hay pagos visibles para exportar");
               return;
             }
-            const headers = ["Fecha", "Operacion", "Estudiante", "Correo", "Telefono", "Curso", "Cohorte", "Cuota", "Metodo", "Monto", "Estado"];
+            const headers = ["Fecha", "Operación", "Estudiante", "Correo", "Teléfono", "Curso", "Edición", "Cuota", "Método", "Monto", "Estado"];
             const rows = payments.map((p) => {
-              const totalInst = Math.max(1, Number(p.totalInstallments ?? 1), Number(p.enrollment?.cohort?.installments ?? 1));
+              const totalInst = paymentInstallmentTotal(p);
               const currInst = Math.max(1, Number(p.installmentNumber ?? 1));
               return [
-                p.createdAt ? new Date(p.createdAt).toLocaleDateString("es-PE") : "",
+                p.createdAt ? new Date(p.createdAt) : null,
                 p.operationNumber || `ORD-${p.id.slice(0, 8).toUpperCase()}`,
                 `${p.enrollment?.user?.firstName || ""} ${p.enrollment?.user?.lastName || ""}`.trim(),
                 p.enrollment?.user?.email || "",
@@ -449,29 +496,19 @@ export default function AdminPaymentsPage() {
                 p.enrollment?.cohort?.name || "",
                 totalInst > 1 ? `Mensualidad ${currInst}/${totalInst}` : "Pago único",
                 p.method,
-                formatMoney(p.amount),
+                Number(p.amount),
                 p.status,
               ];
             });
-            const csvContent =
-              "\uFEFF" +
-              [headers, ...rows]
-                .map((row) => row.map((cell) => `"${String(cell).replace(/"/g, '""')}"`).join(","))
-                .join("\n");
-            const blob = new Blob([csvContent], { type: "text/csv;charset=utf-8;" });
-            const url = URL.createObjectURL(blob);
-            const link = document.createElement("a");
-            link.href = url;
-            link.download = `pagos-${history ? "historial" : "pendientes"}-${new Date().toISOString().slice(0, 10)}.csv`;
-            document.body.appendChild(link);
-            link.click();
-            link.remove();
-            URL.revokeObjectURL(url);
-            toast.success("Reporte CSV de pagos descargado");
+            try {
+              const name = collectingInstallments ? "mensualidades-por-cobrar" : viewMode === "history" ? "pagos-historial" : "pagos-pendientes";
+              await downloadWorkbook(headers, rows, name + "-" + new Date().toISOString().slice(0, 10), "Pagos");
+              toast.success("Reporte de pagos descargado");
+            } catch { toast.error("No se pudo descargar el reporte de pagos."); }
           }}
         >
           <Download className="h-4 w-4" />
-          Exportar CSV
+          Exportar Excel
         </Button>
       </div>
 
@@ -481,10 +518,10 @@ export default function AdminPaymentsPage() {
         filters={filters}
         loading={loading}
         searchPlaceholder="Buscar por nombre, curso, método..."
-        emptyMessage={history ? "No hay pagos aprobados o rechazados." : "No hay pagos pendientes por validar."}
-        emptyIcon={<CheckCircle2 className="h-12 w-12 text-green-500 opacity-50 mb-2" />}
+        emptyMessage={collectingInstallments ? "No hay mensualidades por cobrar." : reviewingCulqi ? "No hay cobros de Culqi por revisar." : history ? "No hay pagos aprobados o rechazados." : "No hay pagos pendientes por validar."}
+        emptyIcon={<CheckCircle2 className="h-12 w-12 text-success-foreground opacity-50 mb-2" />}
         pageSize={Math.max(payments.length, 1)}
-        serverPagination={{ page, pageSize, total, search, filters: { method }, onPageChange: setPage, onSearchChange: value => { setSearch(value); setPage(1); }, onFilterChange: (_, value) => { setMethod(value); setPage(1); } }}
+        serverPagination={{ page, pageSize, total, search, filters: { method }, onPageChange: setPage, onSearchChange: value => workspace.update({ search: value, page: 1 }), onFilterChange: (_, value) => workspace.update({ method: value, page: 1 }) }}
       />
 
       {/* Voucher Lightbox / Preview Modal */}
@@ -511,10 +548,12 @@ export default function AdminPaymentsPage() {
               </p>
             </div>
 
-            {/* Voucher Image Display */}
-            <div className="bg-black/60 rounded-xl overflow-hidden border border-border/50 flex justify-center items-center min-h-[300px] max-h-[500px]">
-              {voucherImageError ? (
-                <div className="p-8 text-center text-red-400 font-semibold">
+            {/* Voucher Image / PDF Display */}
+            <div className="bg-brand-ink/80 rounded-xl overflow-hidden border border-border/50 flex justify-center items-center min-h-[300px] max-h-[500px]">
+              {(previewVoucher.payment.voucherUrl?.toLowerCase().endsWith(".pdf") || /\.pdf($|\?)/i.test(previewVoucher.url)) ? (
+                <iframe src={previewVoucher.url} className="w-full h-[460px] bg-white" title="Comprobante PDF" />
+              ) : voucherImageError ? (
+                <div className="p-8 text-center text-[var(--error-text)] font-semibold">
                   <p>No se pudo cargar la imagen del comprobante.</p>
                   <p className="text-xs text-muted-foreground mt-2">Puedes abrir el comprobante en otra pestaña para revisarlo.</p>
                 </div>
@@ -547,8 +586,8 @@ export default function AdminPaymentsPage() {
                   Cerrar
                 </Button>
                 {previewVoucher.payment.status === "PENDING" && <Button
-                  disabled={processingId === previewVoucher.payment.id || !!previewVoucher.payment.chargeAttemptKey || !!(previewVoucher.payment.enrollment?.reservationExpiresAt && new Date(previewVoucher.payment.enrollment.reservationExpiresAt).getTime() <= now)}
-                  onClick={() => handleApprove(previewVoucher.payment.id)}
+                  disabled={!previewVoucher.payment.approvalVersion || processingId === previewVoucher.payment.id || !!previewVoucher.payment.chargeAttemptKey || previewVoucher.payment.method === "TARJETA" || isCulqiWallet(previewVoucher.payment.method) || hasExpiredReservation(previewVoucher.payment, now)}
+                  onClick={() => handleApprove(previewVoucher.payment)}
                   className="rounded-xl px-6"
                 >
                   {processingId === previewVoucher.payment.id ? (
@@ -561,6 +600,24 @@ export default function AdminPaymentsPage() {
               </div>
             </div>
           </div>
+        </Modal>
+      )}
+
+      {reviewPayment && (
+        <Modal title="Registrar resolución de Culqi" onClose={() => { if (!processingId) setReviewPayment(null); }}>
+          <form onSubmit={submitReview} className="space-y-4 rounded-2xl bg-card p-6">
+            <h2 className="text-xl font-semibold">Registrar resolución de Culqi</h2>
+            <p className="text-sm text-muted-foreground">Verifica el cargo en Culqi. Registra la devolución o regularización ya realizada.</p>
+            <p className="break-all text-sm font-medium">{reviewPayment.culqiChargeId || reviewPayment.culqiOrderId}</p>
+            <label className="block text-sm font-medium" htmlFor="culqi-review-note">Detalle de la resolución</label>
+            <textarea id="culqi-review-note" required minLength={5} maxLength={500} rows={3}
+              value={reviewNote} onChange={event => setReviewNote(event.target.value)}
+              className="w-full rounded-lg border border-input bg-background p-2" />
+            <div className="flex justify-end gap-2">
+              <Button type="button" variant="outline" disabled={!!processingId} onClick={() => setReviewPayment(null)}>Cancelar</Button>
+              <Button type="submit" disabled={!!processingId || reviewNote.trim().length < 5}>Guardar resolución</Button>
+            </div>
+          </form>
         </Modal>
       )}
 

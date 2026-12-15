@@ -1,23 +1,31 @@
 "use client";
 
-import { useState, useEffect, useEffectEvent } from "react";
+import { Suspense, useState, useEffect, useEffectEvent } from "react";
+import { ClassroomHeader } from "@/components/classroom/classroom-header";
+import { ACADEMY_NAME, VALECODE_ASSETS } from "@/lib/brand";
+import { ClassroomWorkspace } from "@/components/classroom/classroom-workspace";
+import { CourseForum } from "@/components/classroom/course-forum";
+import { ClassSessionCard } from "@/components/dashboard/class-session-card";
+import { sessionStatus, upcomingSessions, useSessionClock } from "@/lib/class-sessions";
+import { useDashboardPosition } from "@/lib/dashboard-position";
 import { useAuth } from "@/components/auth-provider";
 import { SectionSkeleton } from "@/components/dashboard/data-section";
-import { useParams } from "next/navigation";
+import { useParams, useSearchParams } from "next/navigation";
 import Link from "next/link";
 import { fetchApi, getErrorMessage, resolveFileUrl } from "@/lib/api";
+import { getCohortImageUrl } from "@/lib/media";
+import { formatCourseDate } from "@/lib/course-date";
+import { cohortModalityLabel, normalizeCohortModality } from "@/lib/cohort-modality";
 import { Button } from "@/components/ui/button";
-import { ArrowLeft, ArrowRight, Loader2, FileText, MessageSquare, PlayCircle, BookOpen, Download, BarChart3, TrendingUp, Video, CheckCircle2, CalendarDays, Printer } from "lucide-react";
+import { StatusBadge } from "@/components/ui/status-badge";
+import { ArrowLeft, ArrowRight, Loader2, FileText, BookOpen, Download, BarChart3, TrendingUp, Video, CheckCircle2, Printer, CalendarDays, ChevronRight, Circle, ClipboardList, ExternalLink, MessageSquare, PlayCircle } from "lucide-react";
 import { EvaluateTeacherModal } from "@/components/student/evaluate-teacher-modal";
-import { WeeklyTaskTracker } from "@/components/student/weekly-task-tracker";
 import { RecoveryScreen } from "@/components/system/recovery-screen";
 import type {
   AttendanceRecord,
   Certificate,
-  ClassSession,
   Cohort,
   Enrollment,
-  Evaluation,
   Material,
   ProgressGrade,
   StudentProgress,
@@ -60,16 +68,32 @@ function cleanAcademicTitle(
 }
 
 
+const classroomSections = [
+  { id: "clases", label: "Clases en vivo", icon: Video },
+  { id: "semanas", label: "Semanas y materiales", icon: BookOpen },
+  { id: "tareas", label: "Tareas y notas", icon: ClipboardList },
+  { id: "comunidad", label: "Anuncios y foro", icon: MessageSquare },
+] as const;
+
 export default function StudentCourseDetailPage() {
-  const params = useParams();
+  const { id } = useParams<{ id: string }>();
+  return <Suspense fallback={<SectionSkeleton label="Cargando el aula virtual" />}><StudentClassroom key={id} cohortId={id} /></Suspense>;
+}
+
+function StudentClassroom({ cohortId }: { cohortId: string }) {
+  const params = useSearchParams();
+  const requestedSection = params.get("seccion");
+  const section = classroomSections.find(item => item.id === requestedSection)?.id ?? (params.get("resume") === "1" ? "semanas" : "clases");
+  const showGrades = section === "tareas" && params.get("vista") === "notas";
+  const classroomHref = `/dashboard/my-courses/${encodeURIComponent(cohortId)}`;
   const { user } = useAuth();
+  const now = useSessionClock();
   const [resumeMaterialId, setResumeMaterialId] = useState<string | null>(null);
   const [progressError, setProgressError] = useState("");
-  const cohortId = params.id as string;
 
   const [cohort, setCohort] = useState<Cohort | null>(null);
   const [modules, setModules] = useState<SyllabusModule[]>([]);
-  const [evaluations, setEvaluations] = useState<Evaluation[]>([]); // Para evaluaciones sueltas
+  const [modulesUnavailable, setModulesUnavailable] = useState(false);
   const [loading, setLoading] = useState(true);
 
   const [selectedModule, setSelectedModule] = useState<SyllabusModule | null>(null);
@@ -79,16 +103,14 @@ export default function StudentCourseDetailPage() {
   const [isEmitting, setIsEmitting] = useState(false);
   const [progress, setProgress] = useState<StudentProgress | null>(null);
   const [progressLoading, setProgressLoading] = useState(false);
-  const [showProgress, setShowProgress] = useState(false);
   const [loadError, setLoadError] = useState("");
 
   const loadData = async () => {
     setLoading(true);
     setLoadError("");
     try {
-      const [mods, evals, myEnrollments, myCertificates, progressData] = await Promise.all([
-        fetchApi(`/academic/cohorts/${cohortId}/modules`),
-        fetchApi(`/evaluations/cohort/${cohortId}`),
+      const [mods, myEnrollments, myCertificates, progressData] = await Promise.all([
+        fetchApi(`/academic/cohorts/${cohortId}/modules`).catch(() => null),
         fetchApi("/academic/enrollments/me"),
         fetchApi("/certificates/me").catch(() => null),
         fetchApi(`/academic/cohorts/${cohortId}/my-progress`).catch(() => null),
@@ -96,21 +118,24 @@ export default function StudentCourseDetailPage() {
       if (progressData) setProgress(progressData);
       setProgressError(progressData ? "" : "No pudimos consultar tu progreso. Vuelve a cargar el curso para recuperar tu avance.");
 
+      setModulesUnavailable(mods === null);
       setModules(mods || []);
 
       const enrollmentItems = myEnrollments?.data || myEnrollments || [];
       const myEnrollment = enrollmentItems.find((item: Enrollment) => item.cohortId === cohortId);
       setEnrollment(myEnrollment || null);
       setCohort(myEnrollment?.cohort || null);
-
-      if (myCertificates?.data && myEnrollment) {
-        const cert = myCertificates.data.find((item: Certificate) => item.enrollmentId === myEnrollment.id);
-        setCertificate(cert || null);
+      if (myEnrollment && !myEnrollment.firstClassroomAccessAt && ["ACTIVE", "COMPLETED"].includes(myEnrollment.status)) {
+        void fetchApi(`/academic/cohorts/${encodeURIComponent(cohortId)}/classroom-access`, { method: "POST" }).catch(() => undefined);
       }
 
-      // EvaluationController returns { data: [...] } unlike other endpoints
-      const evalsData = evals?.data || evals || [];
-      setEvaluations(Array.isArray(evalsData) ? evalsData : []);
+      if (myCertificates?.data && myEnrollment) {
+        const activeCerts = myCertificates.data.filter(
+          (item: Certificate) => item.enrollmentId === myEnrollment.id && !item.revokedAt
+        );
+        const completionCert = activeCerts.find((item: Certificate) => item.type === "COMPLETION");
+        setCertificate(completionCert || activeCerts[0] || null);
+      }
 
       if (mods && mods.length > 0) {
         let lastModuleId: string | null = null;
@@ -162,6 +187,19 @@ export default function StudentCourseDetailPage() {
 
   const loadDataEffect = useEffectEvent(loadData);
 
+  async function reloadProgress() {
+    setProgressLoading(true);
+    try {
+      const data: StudentProgress = await fetchApi(`/academic/cohorts/${cohortId}/my-progress`);
+      setProgress(data);
+      setProgressError("");
+    } catch (err) {
+      setProgressError(getErrorMessage(err, "No pudimos consultar tu progreso."));
+    } finally {
+      setProgressLoading(false);
+    }
+  }
+
   useEffect(() => {
     const timeoutId = window.setTimeout(() => {
       loadDataEffect();
@@ -171,16 +209,21 @@ export default function StudentCourseDetailPage() {
 
   useEffect(() => {
     try {
-      if (selectedModule && user) window.localStorage.setItem(`academy:last-module:${user.id}:${cohortId}`, selectedModule.id);
+      if (selectedModule && user && cohort?.id === cohortId) window.localStorage.setItem(`academy:last-module:${user.id}:${cohortId}`, selectedModule.id);
     } catch { /* Storage is optional. */ }
-  }, [cohortId, selectedModule, user]);
+  }, [cohort?.id, cohortId, selectedModule, user]);
 
   useEffect(() => {
-    if (loading || !resumeMaterialId) return;
-    const target = document.getElementById(`material-${resumeMaterialId}`);
-    target?.scrollIntoView({ block: "center" });
+    if (loading) return;
+    const preparationRequested = window.location.hash === "#primera-clase";
+    const target = preparationRequested
+      ? document.getElementById("primera-clase")
+      : resumeMaterialId ? document.getElementById(`material-${resumeMaterialId}`) : null;
+    target?.scrollIntoView({ block: preparationRequested ? "start" : "center" });
     target?.focus({ preventScroll: true });
   }, [loading, resumeMaterialId]);
+
+  const saveCoursePosition = useDashboardPosition(`academy:course:${user?.id}:${cohortId}:${showGrades ? "notas" : section}`, Boolean(user && cohort && !loading), section !== "semanas" || !resumeMaterialId);
 
   if (loading) {
     return <SectionSkeleton label="Cargando contenido del curso" />;
@@ -282,26 +325,26 @@ export default function StudentCourseDetailPage() {
   <title>Constancia de Matrícula y Récord Académico - ${courseName}</title>
   <style>
     * { box-sizing: border-box; margin: 0; padding: 0; }
-    body { font-family: 'Segoe UI', system-ui, -apple-system, sans-serif; color: #0f172a; background: #f8fafc; padding: 28px 16px; }
-    .sheet { max-width: 760px; margin: 0 auto; background: #fff; border: 1px solid #e2e8f0; border-radius: 16px; padding: 36px; box-shadow: 0 10px 30px rgba(15,23,42,0.06); }
-    .header { display: flex; justify-content: space-between; align-items: flex-start; border-bottom: 2px solid #0f766e; padding-bottom: 18px; margin-bottom: 22px; gap: 16px; }
-    .header h1 { font-size: 20px; font-weight: 800; color: #0f766e; }
-    .header p { font-size: 12px; color: #64748b; margin-top: 4px; }
-    .badge { border: 2px solid #0f766e; background: #f0fdfa; color: #0f766e; padding: 8px 14px; border-radius: 10px; font-size: 11px; font-weight: 800; text-transform: uppercase; letter-spacing: 0.06em; text-align: center; }
-    .grid { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 12px; padding: 16px; margin-bottom: 20px; }
-    .field span { display: block; font-size: 10px; text-transform: uppercase; color: #64748b; font-weight: 700; letter-spacing: 0.05em; }
-    .field strong { font-size: 13px; color: #0f172a; }
+    body { font-family: 'Segoe UI', system-ui, -apple-system, sans-serif; color: #131b25; background: #f9f6f1; padding: 28px 16px; }
+    .sheet { max-width: 760px; margin: 0 auto; background: #fffefc; border: 1px solid #d9d5cd; border-radius: 16px; padding: 36px; box-shadow: 0 10px 30px rgba(8,31,60,0.08); }
+    .header { display: flex; justify-content: space-between; align-items: flex-start; border-bottom: 2px solid #064883; padding-bottom: 18px; margin-bottom: 22px; gap: 16px; }
+    .header h1 { font-size: 20px; font-weight: 800; color: #064883; }
+    .header p { font-size: 12px; color: #4d5660; margin-top: 4px; }
+    .badge { border: 2px solid #064883; background: #f9f6f1; color: #064883; padding: 8px 14px; border-radius: 10px; font-size: 11px; font-weight: 800; text-transform: uppercase; letter-spacing: 0.06em; text-align: center; }
+    .grid { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; background: #f9f6f1; border: 1px solid #d9d5cd; border-radius: 12px; padding: 16px; margin-bottom: 20px; }
+    .field span { display: block; font-size: 10px; text-transform: uppercase; color: #4d5660; font-weight: 700; letter-spacing: 0.05em; }
+    .field strong { font-size: 13px; color: #131b25; }
     .kpis { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; margin-bottom: 22px; }
-    .kpi { border: 1px solid #cbd5e1; border-radius: 10px; padding: 12px; text-align: center; background: #ffffff; }
-    .kpi .val { font-size: 20px; font-weight: 800; color: #0f766e; }
-    .kpi .lbl { font-size: 11px; color: #64748b; margin-top: 2px; }
-    h3 { font-size: 13px; text-transform: uppercase; letter-spacing: 0.06em; color: #334155; margin: 18px 0 8px; }
+    .kpi { border: 1px solid #d9d5cd; border-radius: 10px; padding: 12px; text-align: center; background: #fffefc; }
+    .kpi .val { font-size: 20px; font-weight: 800; color: #064883; }
+    .kpi .lbl { font-size: 11px; color: #4d5660; margin-top: 2px; }
+    h3 { font-size: 13px; text-transform: uppercase; letter-spacing: 0.06em; color: #064883; margin: 18px 0 8px; }
     table { width: 100%; border-collapse: collapse; margin-bottom: 16px; }
-    th { background: #0f172a; color: #fff; font-size: 11px; text-transform: uppercase; padding: 8px 12px; text-align: left; }
-    td { padding: 10px 12px; border-bottom: 1px solid #e2e8f0; font-size: 12px; }
-    .footer { margin-top: 24px; border-top: 1px dashed #cbd5e1; padding-top: 14px; text-align: center; font-size: 11px; color: #64748b; line-height: 1.5; }
+    th { background: #081f3c; color: #fff; font-size: 11px; text-transform: uppercase; padding: 8px 12px; text-align: left; }
+    td { padding: 10px 12px; border-bottom: 1px solid #d9d5cd; font-size: 12px; }
+    .footer { margin-top: 24px; border-top: 1px dashed #d9d5cd; padding-top: 14px; text-align: center; font-size: 11px; color: #4d5660; line-height: 1.5; }
     .actions { max-width: 760px; margin: 0 auto 14px; display: flex; justify-content: flex-end; }
-    .btn { background: #0f766e; color: #fff; border: none; border-radius: 8px; padding: 8px 16px; font-size: 13px; font-weight: 700; cursor: pointer; }
+    .btn { background: #064883; color: #fff; border: none; border-radius: 8px; padding: 8px 16px; font-size: 13px; font-weight: 700; cursor: pointer; }
     @media print {
       body { background: #fff; padding: 0; }
       .sheet { box-shadow: none; border: 1px solid #cbd5e1; }
@@ -316,6 +359,7 @@ export default function StudentCourseDetailPage() {
   <div class="sheet">
     <div class="header">
       <div>
+        <p><img src="${window.location.origin}${VALECODE_ASSETS.icon192}" width="30" height="30" alt="" style="vertical-align:middle;margin-right:6px;border-radius:5px"><strong>${ACADEMY_NAME}</strong></p>
         <h1>CONSTANCIA DE MATRÍCULA Y RÉCORD ACADÉMICO</h1>
         <p>Emitido el ${issueDate}</p>
       </div>
@@ -326,7 +370,7 @@ export default function StudentCourseDetailPage() {
       <div class="field"><span>Estudiante</span><strong>${studentName}</strong></div>
       <div class="field"><span>Correo Electrónico</span><strong>${user?.email || "-"}</strong></div>
       <div class="field"><span>Programa Académico</span><strong>${courseName}</strong></div>
-      <div class="field"><span>Edición / Cohorte</span><strong>${cohort.name}</strong></div>
+      <div class="field"><span>Edición</span><strong>${cohort.name}</strong></div>
       <div class="field"><span>Periodo Académico</span><strong>${startStr} al ${endStr}</strong></div>
       <div class="field"><span>Código de Matrícula</span><strong>${(enrollment?.id || cohort.id).slice(0, 10).toUpperCase()}</strong></div>
     </div>
@@ -384,21 +428,137 @@ export default function StudentCourseDetailPage() {
     win.document.close();
   };
 
+  const sessions = modules.flatMap(module => module.sessions ?? []).sort((a, b) => Date.parse(b.date) - Date.parse(a.date));
+  const nextSession = upcomingSessions(sessions, now)[0];
+  const lastRecording = sessions.find(session => session.recordingUrl && sessionStatus(session, now) === "ended");
+  const featuredSessions = [nextSession, lastRecording].filter(session => session !== undefined);
+  const otherSessions = sessions.filter(session => !featuredSessions.some(featured => featured.id === session.id));
+  const courseTitle = cohort.course?.name || cohort.name;
+  const groupLabel = cohort.name.split("|").map(part => part.trim())
+    .filter(part => part && part.toLocaleLowerCase("es") !== courseTitle.toLocaleLowerCase("es")).join(" · ");
+  const progressPercent = Math.max(0, Math.min(progress?.progressPercent ?? 0, 100));
+  const modality = normalizeCohortModality(cohort.modality);
+  const online = modality === "ONLINE" || modality === "HIBRIDA" || Boolean(cohort.googleMeetLink || sessions.some(session => session.meetLink));
+  const requirements = cohort.course?.requirements?.trim();
+
+  function openModule(module: SyllabusModule, moveToContent = true) {
+    setSelectedModule(module);
+    if (!moveToContent) return;
+    window.requestAnimationFrame(() => {
+      const section = document.getElementById("contenido-semana");
+      section?.scrollIntoView({ block: "start" });
+      section?.focus({ preventScroll: true });
+    });
+  }
+
   return (
-    <div className="flex flex-col md:flex-row gap-6 min-h-[80vh]">
-      {/* ── PANEL IZQUIERDO: SYLLABUS ── */}
-      <div className="w-full md:w-1/3 lg:w-1/4 space-y-4">
-        <div className="glass p-4 rounded-xl border border-border sticky top-4">
-          <h3 className="font-bold text-lg mb-4 flex items-center gap-2">
-            <BookOpen className="h-5 w-5 text-primary" /> Ruta de aprendizaje
-          </h3>
-          <div className="mb-4 rounded-lg bg-primary/[0.06] p-3" aria-label="Resumen de la ruta de aprendizaje">
-            <div className="flex items-center justify-between text-xs font-semibold"><span>Avance de la ruta</span><span className="text-primary">{progress?.progressPercent ?? 0}%</span></div>
-            <div className="mt-2 h-2 overflow-hidden rounded-full bg-muted"><div className="h-full rounded-full bg-primary transition-all" style={{ width: `${progress?.progressPercent ?? 0}%` }} /></div>
-            <p className="mt-2 text-[11px] text-muted-foreground">Completa materiales y tareas de cada módulo para avanzar.</p>
+    <div className="grid min-w-0 items-start gap-5 pb-10 lg:grid-cols-[minmax(15rem,1fr)_minmax(0,2.8fr)] xl:gap-6">
+      <div className="overflow-hidden rounded-3xl border bg-card lg:col-span-2">
+        <ClassroomHeader title={courseTitle} subtitle={groupLabel ? `Aula virtual · ${groupLabel}` : "Aula virtual"} backLabel="Mis cursos" backHref="/dashboard/my-courses" imageSrc={getCohortImageUrl(cohort) ?? undefined}>
+          {progress && (
+            <div className="min-w-0 rounded-2xl border border-white/20 bg-black/25 p-3 sm:p-4 lg:w-72">
+              <div className="flex items-center justify-between gap-3">
+                <span className="text-sm font-semibold text-teal-100">Tu progreso</span>
+                <span className="text-2xl font-bold tabular-nums">{progressPercent}%</span>
+              </div>
+              <div role="progressbar" aria-label="Tu progreso" aria-valuenow={progressPercent} className="mt-2 h-1.5 overflow-hidden rounded-full bg-white/25">
+                <div className="h-full rounded-full bg-teal-300 transition-[width]" style={{ width: `${progressPercent}%` }} />
+              </div>
+              <p className="mt-2 text-xs text-slate-200">{progress.completedModules} de {progress.modules} módulos completados</p>
+            </div>
+          )}
+        </ClassroomHeader>
+        <nav aria-label="Secciones del aula" className="grid grid-cols-2 gap-1 p-2 sm:flex sm:flex-wrap sm:gap-2 sm:px-4">
+          {classroomSections.map(({ id, label, icon: Icon }) => (
+            <Button key={id} asChild variant="ghost" className={`h-auto min-h-11 min-w-0 justify-start gap-2 whitespace-normal px-2 text-left sm:px-4 ${section === id ? "bg-primary/10 text-primary" : ""}`}>
+              <Link href={id === "clases" ? classroomHref : `${classroomHref}?seccion=${id}`} aria-current={section === id ? "page" : undefined} scroll={false} onNavigate={saveCoursePosition}>
+                <Icon aria-hidden="true" className="size-4 shrink-0" />{label}
+              </Link>
+            </Button>
+          ))}
+        </nav>
+      </div>
+      {section === "clases" && <section id="clases-en-vivo" aria-labelledby="course-class-sessions" className="min-w-0 scroll-mt-5 space-y-4 lg:col-span-2">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <h2 id="course-class-sessions" className="text-xl font-bold tracking-tight">Clases en vivo y grabaciones</h2>
+          {cohort.googleMeetLink && <Button asChild variant="outline" className="min-h-10 gap-2"><a href={cohort.googleMeetLink} target="_blank" rel="noreferrer"><Video aria-hidden="true" className="size-4" /> Enlace general del curso <ExternalLink aria-hidden="true" className="size-3" /></a></Button>}
+        </div>
+        {featuredSessions.length > 0 ? (
+          <div className={`grid gap-3 ${featuredSessions.length > 1 ? "xl:grid-cols-2" : ""}`}>
+            {featuredSessions.map(session => {
+              const recording = session.id === lastRecording?.id;
+              const Icon = recording ? PlayCircle : Video;
+              const label = recording ? "Última grabación" : sessionStatus(session, now) === "running" ? "Clase en curso" : "Próxima clase";
+              return (
+                <div key={session.id} className={`min-w-0 space-y-2 rounded-2xl border p-3 sm:p-4 ${recording ? "bg-muted/60" : "border-info-foreground/15 bg-info"}`}>
+                  <p className={`flex items-center gap-2 text-sm font-semibold ${recording ? "text-muted-foreground" : "text-info-foreground"}`}><Icon aria-hidden="true" className="size-4" />{label}</p>
+                  <ClassSessionCard session={{ ...session, title: cleanAcademicTitle(session.title, cohort, session.title) }} now={now} />
+                </div>
+              );
+            })}
           </div>
-          <div className="space-y-2">
-            {modules.length === 0 ? (
+        ) : modulesUnavailable ? (
+          <div role="alert" className="flex flex-wrap items-center gap-3 rounded-2xl border bg-card p-4 text-sm"><p>No pudimos cargar las clases.</p><Button type="button" variant="outline" onClick={() => void loadData()}>Reintentar</Button></div>
+        ) : (
+          <p className="rounded-2xl border border-dashed bg-card px-4 py-4 text-sm text-muted-foreground">
+            {sessions.length ? "No hay clases próximas ni grabaciones publicadas." : "No hay clases registradas."}
+          </p>
+        )}
+        {otherSessions.length > 0 && <details className="rounded-xl border bg-card px-4 py-3">
+          <summary className="cursor-pointer text-sm font-medium">Otras sesiones ({otherSessions.length})</summary>
+          <div className="mt-3 space-y-3">{otherSessions.map(session => <ClassSessionCard key={session.id} session={{ ...session, title: cleanAcademicTitle(session.title, cohort, session.title) }} now={now} />)}</div>
+        </details>}
+      </section>}
+      {section === "clases" && enrollment?.status === "ACTIVE" && (
+        <section id="primera-clase" tabIndex={-1} aria-labelledby="primera-clase-titulo" className="min-w-0 scroll-mt-5 space-y-4 rounded-2xl border bg-card p-4 focus:outline-2 focus:outline-primary sm:p-5 lg:col-span-2">
+          <div>
+            <h2 id="primera-clase-titulo" className="text-xl font-bold tracking-tight">Prepara tu primera clase</h2>
+            <p className="mt-1 text-sm text-muted-foreground">Inicio <time dateTime={cohort.startDate}>{formatCourseDate(cohort.startDate, "long")}</time>{cohort.schedule && ` · ${cohort.schedule}`} · {cohortModalityLabel(cohort.modality)}</p>
+          </div>
+          <div className="grid gap-3 md:grid-cols-2">
+            <div className="rounded-xl bg-info p-4 text-info-foreground">
+              <h3 className="font-semibold">Acceso a la clase</h3>
+              <p className="mt-1 text-sm leading-relaxed">{online ? "Abre el enlace de la sesión en Clases en vivo. Prueba tu conexión y micrófono antes de entrar." : "Revisa los avisos del curso para confirmar las indicaciones de tu primera sesión."}</p>
+              <Button asChild variant="link" className="-ml-4 mt-1"><a href="#clases-en-vivo">Ver clases en vivo</a></Button>
+            </div>
+            <div className="rounded-xl bg-muted/65 p-4">
+              <h3 className="font-semibold">Qué preparar</h3>
+              <p className="mt-1 whitespace-pre-line break-words text-sm leading-relaxed text-muted-foreground">{requirements || "Revisa los materiales publicados y los anuncios del curso para conocer las indicaciones del docente."}</p>
+              <Button asChild variant="link" className="-ml-4 mt-1"><Link href={`${classroomHref}?seccion=comunidad`} onNavigate={saveCoursePosition}>Ver anuncios del curso</Link></Button>
+            </div>
+          </div>
+        </section>
+      )}
+      {section === "clases" && (certificate || enrollment?.status === "COMPLETED") && (
+        <div className="min-w-0 space-y-3 lg:col-span-2">
+            {enrollment?.status === "COMPLETED" && (!certificate || certificate.type !== "COMPLETION") && (
+              <div className="mt-4 p-4 bg-[var(--warning)] border border-[var(--warning-foreground)]/25 rounded-xl">
+                <p className="font-bold text-[var(--warning-foreground)] mb-2">¡Felicidades, has completado este curso!</p>
+                <Button onClick={handleEmitCertificate} disabled={isEmitting} variant="enrollment">
+                  {isEmitting ? <Loader2 className="h-4 w-4 animate-spin mr-2" /> : null}
+                  Emitir Certificado Automático
+                </Button>
+              </div>
+            )}
+            {certificate && (
+              <div className="mt-4 p-4 bg-[var(--success)] border border-[var(--success-foreground)]/25 rounded-xl flex items-center justify-between gap-3">
+                <div>
+                  <p className="font-bold text-[var(--success-foreground)]">Certificado Emitido</p>
+                  <p className="text-sm text-[var(--success-foreground)]/85">Código: {certificate.code}</p>
+                </div>
+                <Button asChild><Link href={`/verify/${certificate.code}`} target="_blank">Ver Certificado</Link></Button>
+              </div>
+            )}
+        </div>
+      )}
+      {section === "semanas" && <aside id="semanas-del-curso" aria-labelledby="ruta-aprendizaje" className="min-w-0 scroll-mt-5 rounded-2xl border bg-card lg:col-start-1">
+          <h2 id="ruta-aprendizaje" className="flex items-center gap-2 border-b px-4 py-4 text-base font-bold">
+            <BookOpen className="size-5 text-primary" aria-hidden="true" /> Ruta de aprendizaje
+          </h2>
+          <div className="space-y-1 p-2">
+            {modulesUnavailable ? (
+              <div role="alert" className="space-y-2 p-2 text-sm"><p>No pudimos cargar las semanas.</p><Button type="button" variant="outline" onClick={() => void loadData()}>Reintentar</Button></div>
+            ) : modules.length === 0 ? (
               <p className="text-sm text-muted-foreground">Aún no hay módulos publicados.</p>
             ) : (
             modules.map((mod, idx) => {
@@ -406,161 +566,52 @@ export default function StudentCourseDetailPage() {
               const totalMaterials = mod.materials?.length || 0;
               const cleanedTitle = cleanAcademicTitle(mod.title, cohort, `Semana ${idx + 1}`);
               const isRedundantWeek = new RegExp(`^semana\\s*0?${idx + 1}$`, "i").test(cleanedTitle.trim());
-              const labelText = isRedundantWeek ? `Semana ${idx + 1}` : `Semana ${idx + 1}: ${cleanedTitle}`;
+              const week = `Semana ${idx + 1}`;
+              const active = selectedModule?.id === mod.id;
               return (
               <button
+                type="button"
                 key={mod.id}
-                onClick={() => setSelectedModule(mod)}
-                aria-current={selectedModule?.id === mod.id ? "page" : undefined}
-                className={`w-full text-left p-3 rounded-lg transition-all text-sm font-medium ${
-                  selectedModule?.id === mod.id
-                    ? 'bg-primary text-primary-foreground shadow-md'
-                    : 'hover:bg-muted/50 text-muted-foreground hover:text-foreground'
-                }`}
+                onClick={() => openModule(mod, window.matchMedia("(max-width: 1023px)").matches)}
+                aria-current={active ? "page" : undefined}
+                aria-label={isRedundantWeek ? week : `${week}: ${cleanedTitle}`}
+                className={`flex min-h-12 w-full items-center gap-3 rounded-xl border px-3 py-2.5 text-left transition-colors focus-visible:outline-2 focus-visible:outline-primary ${active ? "border-primary/25 bg-primary/10" : "border-transparent hover:bg-muted/70"}`}
               >
-                  <span className="flex items-center justify-between gap-2"><span>{labelText}</span>{totalMaterials > 0 && <span className="text-[10px] opacity-75">{completedMaterials}/{totalMaterials}</span>}</span>
+                <span className="min-w-0 flex-1">
+                  <span className={`block text-xs font-semibold ${active ? "text-primary" : "text-muted-foreground"}`}>{week}</span>
+                  {!isRedundantWeek && <span className="mt-0.5 block break-words text-sm font-semibold">{cleanedTitle}</span>}
+                </span>
+                {progress && totalMaterials > 0 && <span aria-hidden="true" className={`rounded-md px-1.5 py-0.5 text-xs font-medium tabular-nums ${completedMaterials === totalMaterials ? "bg-success text-success-foreground" : "bg-muted text-muted-foreground"}`}>{completedMaterials}/{totalMaterials}</span>}
+                {active && <ChevronRight aria-hidden="true" className="size-4 shrink-0 text-primary" />}
               </button>
               );
             })
             )}
 
-            <hr className="my-4 border-border/50" />
-            <button
-              onClick={() => setSelectedModule(null)}
-              className={`w-full text-left p-3 rounded-lg transition-all text-sm font-medium ${
-                selectedModule === null && !showProgress
-                  ? 'bg-primary text-primary-foreground shadow-md'
-                  : 'hover:bg-muted/50 text-muted-foreground hover:text-foreground'
-              }`}
-            >
-              Ver Tareas y Evaluaciones
-            </button>
-            <button
-              onClick={async () => {
-                setShowProgress(true);
-                setSelectedModule(null);
-                if (!progress) {
-                  setProgressLoading(true);
-                  try {
-                    const data = await fetchApi(`/academic/cohorts/${cohortId}/my-progress`);
-                    setProgress(data);
-                  } catch (err) { console.error(err); }
-                  finally { setProgressLoading(false); }
-                }
-              }}
-              className={`w-full text-left p-3 rounded-lg transition-all text-sm font-medium flex items-center gap-2 ${
-                showProgress
-                  ? 'bg-primary text-primary-foreground shadow-md'
-                  : 'hover:bg-muted/50 text-muted-foreground hover:text-foreground'
-              }`}
-            >
-              <BarChart3 className="h-4 w-4" /> Mi Progreso
-            </button>
           </div>
+      </aside>}
+
+      {section === "tareas" && <div className="min-w-0 space-y-4 lg:col-span-2">
+        <nav aria-label="Tareas y notas" className="flex flex-wrap gap-2 rounded-xl border bg-card p-2">
+          <Button asChild variant={showGrades ? "ghost" : "secondary"} className="gap-2">
+            <Link href={`${classroomHref}?seccion=tareas`} scroll={false} onNavigate={saveCoursePosition} aria-current={!showGrades ? "page" : undefined}><ClipboardList className="size-4" aria-hidden="true" />Actividades</Link>
+          </Button>
+          <Button asChild variant={showGrades ? "secondary" : "ghost"} className="gap-2">
+            <Link href={`${classroomHref}?seccion=tareas&vista=notas`} scroll={false} onNavigate={saveCoursePosition} aria-current={showGrades ? "page" : undefined}><BarChart3 className="size-4" aria-hidden="true" />Notas y progreso</Link>
+          </Button>
+        </nav>
+        {!showGrades && <ClassroomWorkspace cohortId={cohortId} section="activities" />}
+      </div>}
+      {section === "comunidad" && <div className="min-w-0 space-y-5 lg:col-span-2">
+        <div className="space-y-3">
+          <h2 className="text-xl font-bold tracking-tight">Anuncios del curso</h2>
+          <ClassroomWorkspace cohortId={cohortId} section="posts" />
         </div>
-      </div>
+        <CourseForum cohortId={cohortId} embedded />
+      </div>}
 
-      {/* ── PANEL DERECHO: CONTENIDO ── */}
-      <div className="w-full md:w-2/3 lg:w-3/4 space-y-6">
-        <div className="border-b border-border/50 pb-6 flex justify-between items-start">
-          <div>
-            <span className="text-sm font-semibold text-primary bg-primary/10 px-2 py-1 rounded-md mb-2 inline-block">
-              {cohort.name}
-            </span>
-            <h2 className="text-3xl font-bold tracking-tight">{cohort.course?.name}</h2>
-            <p className="mt-1 text-sm text-muted-foreground">{cohort.name} · {modules.length} módulos de aprendizaje</p>
-            {progress && (
-              <div className="mt-4 max-w-xl rounded-xl border border-border/50 bg-card/70 p-3">
-                <div className="flex items-center justify-between text-xs font-medium"><span>Tu progreso</span><span className="text-primary">{progress.progressPercent}%</span></div>
-                <div className="mt-2 h-2 overflow-hidden rounded-full bg-muted"><div className="h-full rounded-full bg-primary transition-all" style={{ width: `${progress.progressPercent}%` }} /></div>
-                <div className="mt-2 flex flex-wrap items-center justify-between gap-2 text-xs text-muted-foreground">
-                  <span>{progress.completedModules} de {progress.modules} módulos completados</span>
-                  <div className="flex flex-wrap items-center gap-1.5 text-[11px]">
-                    <span className={`rounded-md border px-1.5 py-0.5 font-semibold ${progress.attendance?.rate >= 80 ? "border-emerald-500/30 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300" : "border-border bg-muted/40 text-muted-foreground"}`}>
-                      Asistencia: {progress.attendance?.rate ?? 0}%
-                    </span>
-                    <span className={`rounded-md border px-1.5 py-0.5 font-semibold ${progress.averageScore >= 11 ? "border-emerald-500/30 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300" : "border-border bg-muted/40 text-muted-foreground"}`}>
-                      Promedio: {progress.averageScore ?? 0}
-                    </span>
-                  </div>
-                </div>
-              </div>
-            )}
-            {enrollment?.status === "COMPLETED" && !certificate && (
-              <div className="mt-4 p-4 bg-yellow-500/10 border border-yellow-500/20 rounded-xl">
-                <p className="font-bold text-yellow-600 mb-2">¡Felicidades, has completado este curso!</p>
-                <Button onClick={handleEmitCertificate} disabled={isEmitting} className="bg-yellow-500 hover:bg-yellow-600 text-white">
-                  {isEmitting ? <Loader2 className="h-4 w-4 animate-spin mr-2" /> : null}
-                  Emitir Certificado Automático
-                </Button>
-              </div>
-            )}
-            {certificate && (
-              <div className="mt-4 p-4 bg-green-500/10 border border-green-500/20 rounded-xl flex items-center justify-between">
-                <div>
-                  <p className="font-bold text-green-600">Certificado Emitido</p>
-                  <p className="text-sm text-green-700/80">Código: {certificate.code}</p>
-                </div>
-                <Link href={`/verify/${certificate.code}`} target="_blank">
-                  <Button className="bg-green-600 hover:bg-green-700 text-white">Ver Certificado</Button>
-                </Link>
-              </div>
-            )}
-          </div>
-          <div className="flex flex-wrap gap-2">
-            <Button asChild className="gap-2">
-              <Link href={`/dashboard/aula/${cohortId}`}>
-                <BookOpen className="h-4 w-4" /> Ir al Aula Virtual
-              </Link>
-            </Button>
-            <Link href="/dashboard/calendar">
-              <Button variant="outline" className="hidden items-center gap-2 sm:flex">
-                <CalendarDays className="h-4 w-4" /> Calendario
-              </Button>
-            </Link>
-            <Link href={`/dashboard/classes/${cohortId}/forum`}>
-              <Button variant="outline" className="flex items-center gap-2">
-                <MessageSquare className="h-4 w-4" /> Foro
-              </Button>
-            </Link>
-            <Button variant="outline" onClick={handleDownloadAcademicRecord} className="flex items-center gap-2 cursor-pointer">
-              <Printer className="h-4 w-4" /> Constancia / Boleta PDF
-            </Button>
-            <Button variant="outline" onClick={() => setIsEvaluateOpen(true)}>
-              Evaluar Docente
-            </Button>
-          </div>
-        </div>
-
-        {/* BANNER CLASE EN VIVO (GOOGLE MEET) */}
-        {cohort.googleMeetLink && (
-          <div className="bg-gradient-to-r from-blue-600/15 via-indigo-600/15 to-purple-600/15 border border-blue-500/30 rounded-2xl p-5 flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4 shadow-sm mb-6">
-            <div className="flex items-center gap-3.5">
-              <div className="p-3 bg-blue-500/20 text-blue-400 rounded-xl shrink-0">
-                <Video className="h-6 w-6" />
-              </div>
-              <div>
-                <h4 className="font-bold text-base text-foreground flex items-center gap-2">
-                  Clase en Vivo de la Semana
-                  <span className="inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-500/20 text-emerald-400 border border-emerald-500/30 animate-pulse">
-                    EN DIRECTO / GOOGLE MEET
-                  </span>
-                </h4>
-                <p className="text-xs text-muted-foreground mt-0.5">
-                  Conéctate al aula virtual interactiva para hacer preguntas en directo a tu docente.
-                </p>
-              </div>
-            </div>
-            <a href={cohort.googleMeetLink} target="_blank" rel="noreferrer" className="w-full sm:w-auto">
-              <Button className="w-full sm:w-auto bg-blue-600 hover:bg-blue-700 text-white font-semibold gap-2 shadow-md">
-                <Video className="h-4 w-4" />
-                Unirse a la Clase en Vivo
-              </Button>
-            </a>
-          </div>
-        )}
-
-        {showProgress ? (
+      {(showGrades || (section === "semanas" && selectedModule)) && <div className={`min-w-0 rounded-2xl border bg-card p-4 sm:p-6 ${showGrades ? "lg:col-span-2" : "lg:col-start-2"}`}>
+        {showGrades ? (
           <div className="space-y-6 animate-fade-in-up">
             <h3 className="text-xl font-bold flex items-center gap-2">
               <TrendingUp className="h-5 w-5 text-primary" /> Mi Progreso
@@ -581,7 +632,7 @@ export default function StudentCourseDetailPage() {
                     <p className="text-xs text-muted-foreground mt-1">Nota Promedio</p>
                   </div>
                   <div className="p-4 rounded-xl border border-border/50 bg-card text-center">
-                    <p className="text-3xl font-bold text-blue-500">{progress.attendance.rate}%</p>
+                    <p className="text-3xl font-bold text-primary">{progress.attendance.rate}%</p>
                     <p className="text-xs text-muted-foreground mt-1">Asistencia</p>
                   </div>
                   <div className="p-4 rounded-xl border border-border/50 bg-card text-center">
@@ -592,7 +643,7 @@ export default function StudentCourseDetailPage() {
 
                 <div className="rounded-xl border border-border/50 bg-card p-4" aria-labelledby="certificate-requirements-title">
                   <div className="flex flex-col gap-1 sm:flex-row sm:items-center sm:justify-between"><h4 id="certificate-requirements-title" className="font-semibold">Requisitos para certificarte</h4><span className="text-xs text-muted-foreground">Avance académico</span></div>
-                  <div className="mt-4 grid gap-2 sm:grid-cols-3"><div className={`rounded-lg border p-3 text-sm ${progress.completedModules === progress.modules ? "border-emerald-500/30 bg-emerald-500/10" : "border-border"}`}><span className="font-semibold">{progress.completedModules === progress.modules ? "✓" : "1."} Ruta completa</span><p className="mt-1 text-xs text-muted-foreground">{progress.completedModules}/{progress.modules} módulos</p></div><div className={`rounded-lg border p-3 text-sm ${progress.attendance.rate >= 80 ? "border-emerald-500/30 bg-emerald-500/10" : "border-border"}`}><span className="font-semibold">{progress.attendance.rate >= 80 ? "✓" : "2."} Asistencia mínima</span><p className="mt-1 text-xs text-muted-foreground">{progress.attendance.rate}% registrado</p></div><div className={`rounded-lg border p-3 text-sm ${progress.averageScore >= 11 ? "border-emerald-500/30 bg-emerald-500/10" : "border-border"}`}><span className="font-semibold">{progress.averageScore >= 11 ? "✓" : "3."} Nota aprobatoria</span><p className="mt-1 text-xs text-muted-foreground">Promedio {progress.averageScore}</p></div></div>
+                  <div className="mt-4 grid gap-2 sm:grid-cols-3"><div className={`rounded-lg border p-3 text-sm ${progress.completedModules === progress.modules ? "border-[var(--success-foreground)]/25 bg-[var(--success)] text-[var(--success-foreground)]" : "border-border"}`}><span className="font-semibold">{progress.completedModules === progress.modules ? "✓" : "1."} Ruta completa</span><p className="mt-1 text-xs opacity-80">{progress.completedModules}/{progress.modules} módulos</p></div><div className={`rounded-lg border p-3 text-sm ${progress.attendance.rate >= 80 ? "border-[var(--success-foreground)]/25 bg-[var(--success)] text-[var(--success-foreground)]" : "border-border"}`}><span className="font-semibold">{progress.attendance.rate >= 80 ? "✓" : "2."} Asistencia mínima</span><p className="mt-1 text-xs opacity-80">{progress.attendance.rate}% registrado</p></div><div className={`rounded-lg border p-3 text-sm ${progress.averageScore >= 13 ? "border-[var(--success-foreground)]/25 bg-[var(--success)] text-[var(--success-foreground)]" : "border-border"}`}><span className="font-semibold">{progress.averageScore >= 13 ? "✓" : "3."} Nota aprobatoria</span><p className="mt-1 text-xs opacity-80">Promedio {progress.averageScore} / mín. 13</p></div></div>
                 </div>
 
                 {/* Grades Table */}
@@ -601,7 +652,7 @@ export default function StudentCourseDetailPage() {
                     <h4 className="font-semibold">Calificaciones</h4>
                   </div>
                   <div className="overflow-x-auto">
-                    <table className="w-full text-sm">
+                    <table data-mobile-records className="w-full text-sm">
                       <thead className="bg-muted/50">
                         <tr>
                           <th className="text-left px-4 py-2 font-medium">Evaluación</th>
@@ -613,19 +664,33 @@ export default function StudentCourseDetailPage() {
                       <tbody>
                         {progress.grades.map((g: ProgressGrade) => (
                           <tr key={g.evaluationId} className="border-t border-border/20">
-                            <td className="px-4 py-3">{g.title}</td>
-                            <td className="px-4 py-3 text-center">{g.weight}%</td>
-                            <td className="px-4 py-3 text-center font-bold">
+                            <td data-label="Evaluación" className="px-4 py-3">{g.title}</td>
+                            <td data-label="Peso" className="px-4 py-3 text-center">{g.weight}%</td>
+                            <td data-label="Nota" className="px-4 py-3 text-center font-bold">
                               {g.score !== null ? `${g.score}/${g.maxScore}` : '-'}
                             </td>
-                            <td className="px-4 py-3 text-center">
-                              <span className={`text-xs px-2 py-0.5 rounded-full font-medium ${
-                                g.status === 'PUBLISHED' ? 'bg-emerald-500/10 text-emerald-600' :
-                                g.status === 'PENDING' ? 'bg-amber-500/10 text-amber-600' :
-                                'bg-muted text-muted-foreground'
-                              }`}>
-                                {g.status === 'PUBLISHED' ? 'Publicada' : g.status === 'PENDING' ? 'Pendiente' : 'Sin Entregar'}
-                              </span>
+                            <td data-label="Estado" className="px-4 py-3 text-center">
+                              <StatusBadge
+                                tone={
+                                  g.status === "PUBLISHED" || g.status === "GRADED"
+                                    ? "success"
+                                    : g.status === "RETURNED"
+                                      ? "info"
+                                      : g.status === "PENDING" || g.status === "LATE"
+                                        ? "warning"
+                                        : "neutral"
+                                }
+                              >
+                                {g.status === "PUBLISHED" || g.status === "GRADED"
+                                  ? "Publicada"
+                                  : g.status === "RETURNED"
+                                    ? "Devuelto"
+                                    : g.status === "LATE"
+                                      ? "Entrega tardía"
+                                      : g.status === "PENDING"
+                                        ? "Pendiente"
+                                        : "Sin Entregar"}
+                              </StatusBadge>
                             </td>
                           </tr>
                         ))}
@@ -643,9 +708,9 @@ export default function StudentCourseDetailPage() {
                         key={`${r.sessionId || 'legacy'}-${r.date}-${i}`}
                         title={`${new Date(r.date).toLocaleDateString()}${r.sessionTitle ? ` · ${r.sessionTitle}` : ''} - ${r.isPresent ? 'Presente' : r.isExcused ? 'Justificado' : 'Ausente'}`}
                         className={`w-6 h-6 rounded text-[9px] flex items-center justify-center font-bold ${
-                          r.isPresent ? 'bg-emerald-500/20 text-emerald-600' :
-                          r.isExcused ? 'bg-amber-500/20 text-amber-600' :
-                          'bg-red-500/20 text-red-600'
+                          r.isPresent ? 'bg-[var(--success)] text-[var(--success-foreground)]' :
+                          r.isExcused ? 'bg-[var(--warning)] text-[var(--warning-foreground)]' :
+                          'bg-[var(--error-surface)] text-[var(--error-text)]'
                         }`}
                       >
                         {r.isPresent ? '✓' : r.isExcused ? 'J' : '✗'}
@@ -663,70 +728,44 @@ export default function StudentCourseDetailPage() {
                 </div>
               </>
             ) : (
-              <p className="text-sm text-muted-foreground text-center py-8">No se pudo cargar el progreso</p>
+              <div role="alert" className="space-y-3 py-8 text-center">
+                <p className="text-sm text-muted-foreground">{progressError || "No se pudo cargar el progreso."}</p>
+                <Button type="button" variant="outline" onClick={() => void reloadProgress()}>Reintentar</Button>
+              </div>
             )}
           </div>
         ) : selectedModule ? (
-          <div className="space-y-8 animate-fade-in-up">
-            <div>
-              <h3 className="text-2xl font-bold mb-2">{cleanAcademicTitle(selectedModule.title, cohort, selectedModule.title)}</h3>
-              <p className="text-muted-foreground">{selectedModule.description}</p>
+          <div className="space-y-5">
+            <div id="contenido-semana" tabIndex={-1} aria-labelledby="titulo-semana" className="scroll-mt-5 rounded-xl bg-muted/65 p-4 focus-visible:outline-2 focus-visible:outline-primary sm:p-5">
+              <h2 id="titulo-semana" className="break-words text-xl font-bold tracking-tight sm:text-2xl">{cleanAcademicTitle(selectedModule.title, cohort, selectedModule.title)}</h2>
+              {selectedModule.description && <p className="mt-2 break-words text-sm leading-relaxed text-muted-foreground sm:text-base">{selectedModule.description}</p>}
               {progressError && <p role="alert" className="mt-3 text-sm text-destructive">{progressError}</p>}
             </div>
 
-            {/* Clases en Vivo / Grabaciones */}
-            <section>
-              <h4 className="text-lg font-semibold flex items-center gap-2 mb-4">
-                <PlayCircle className="h-5 w-5 text-primary" /> Clases en Vivo & Grabaciones
-              </h4>
-              {selectedModule.sessions?.length === 0 ? (
-                <p className="text-sm text-muted-foreground italic">No hay clases registradas aún.</p>
-              ) : (
-                <div className="grid gap-4">
-                  {selectedModule.sessions?.map((session: ClassSession) => (
-                    <div key={session.id} className="glass p-4 rounded-xl border border-border flex justify-between items-center">
-                      <div>
-                        <p className="font-bold">{cleanAcademicTitle(session.title, cohort, session.title)}</p>
-                        <p className="text-xs text-muted-foreground">{new Date(session.date).toLocaleDateString()}</p>
-                      </div>
-                      <div className="flex gap-2">
-                        {session.meetLink && (
-                          <a href={session.meetLink} target="_blank" rel="noreferrer">
-                            <Button size="sm">Unirse a Meet</Button>
-                          </a>
-                        )}
-                        {session.recordingUrl && (
-                          <a href={session.recordingUrl} target="_blank" rel="noreferrer">
-                            <Button size="sm" variant="outline">Ver Grabación</Button>
-                          </a>
-                        )}
-                      </div>
-                    </div>
-                  ))}
-                </div>
-              )}
-            </section>
-
             {/* Materiales */}
-            <section>
-              <h4 className="text-lg font-semibold flex items-center gap-2 mb-4">
-                <Download className="h-5 w-5 text-primary" /> Material de Estudio
-              </h4>
-              {selectedModule.materials?.length === 0 ? (
-                <p className="text-sm text-muted-foreground italic">No hay materiales de estudio.</p>
+            <section id="materiales-curso" tabIndex={-1} aria-labelledby="materiales-titulo" className="scroll-mt-5">
+              <h3 id="materiales-titulo" className="mb-3 flex items-center gap-2 text-base font-semibold">
+                <Download className="size-5 text-primary" aria-hidden="true" /> Material de estudio
+              </h3>
+              {!selectedModule.materials?.length ? (
+                <p className="rounded-xl border border-dashed p-4 text-sm text-muted-foreground">No hay materiales de estudio.</p>
               ) : (
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                <div className="space-y-2.5">
                   {selectedModule.materials?.map((mat: Material) => {
-                    const completed = Boolean(progress?.materialProgress?.find((item) => item.materialId === mat.id)?.completed);
+                    const completed = completionByMaterial.has(mat.id);
+                    const current = resumeMaterialId === mat.id && !completed;
                     return (
-                      <div key={mat.id} id={`material-${mat.id}`} tabIndex={-1} className={`glass scroll-mt-5 rounded-xl border p-4 focus:outline-2 focus:outline-primary ${resumeMaterialId === mat.id ? "border-primary bg-primary/5" : "border-border"}`}>
-                        {resumeMaterialId === mat.id && <p className="mb-3 text-xs font-semibold text-primary">Siguiente material pendiente</p>}
-                        <a href={resolveFileUrl(mat.fileUrl)} target="_blank" rel="noreferrer" className="flex items-center gap-3 hover:text-primary">
-                          <FileText className="h-8 w-8 text-primary opacity-80" />
-                          <div><p className="font-bold text-sm">{mat.title}</p><p className="text-xs text-muted-foreground">{mat.type}</p></div>
+                      <div key={mat.id} id={`material-${mat.id}`} tabIndex={-1} className={`flex scroll-mt-5 flex-col gap-3 rounded-xl border p-3 focus:outline-2 focus:outline-primary sm:flex-row sm:items-center sm:justify-between ${current ? "border-primary/45 bg-primary/5" : "border-border"}`}>
+                        <a href={resolveFileUrl(mat.fileUrl)} target="_blank" rel="noreferrer" className="flex min-h-11 min-w-0 items-center gap-3 rounded-md hover:text-primary focus-visible:outline-2 focus-visible:outline-primary">
+                          <span className="grid size-10 shrink-0 place-items-center rounded-lg bg-info text-info-foreground"><FileText aria-hidden="true" className="size-5" /></span>
+                          <span className="min-w-0">
+                            {current && <span className="block text-xs font-semibold text-primary">Siguiente material pendiente</span>}
+                            <span className="block break-words text-sm font-semibold">{mat.title}</span>
+                            <span className="flex items-center gap-1 text-xs text-muted-foreground">{mat.type}<ExternalLink aria-hidden="true" className="size-3" /></span>
+                          </span>
                         </a>
-                        <Button type="button" variant={completed ? "secondary" : "outline"} size="sm" className="mt-3 w-full gap-2" onClick={() => toggleMaterial(mat.id)}>
-                          <CheckCircle2 className="h-4 w-4" /> {completed ? "Completado" : "Marcar como completado"}
+                        <Button type="button" variant="outline" aria-pressed={completed} className={`min-h-10 justify-start gap-2 sm:shrink-0 [&_svg]:size-4 ${completed ? "border-success-foreground/20 bg-success text-success-foreground" : ""}`} onClick={() => toggleMaterial(mat.id)}>
+                          {completed ? <CheckCircle2 aria-hidden="true" /> : <Circle aria-hidden="true" />} {completed ? "Completado" : "Marcar como completado"}
                         </Button>
                       </div>
                     );
@@ -736,31 +775,31 @@ export default function StudentCourseDetailPage() {
             </section>
 
             <div className="flex flex-col justify-between gap-3 border-t border-border/50 pt-5 sm:flex-row">
-              <Button type="button" variant="outline" className="gap-2" disabled={selectedModuleIndex <= 0} onClick={() => setSelectedModule(modules[selectedModuleIndex - 1])}>
+              <Button type="button" variant="outline" className="gap-2" disabled={selectedModuleIndex <= 0} onClick={() => openModule(modules[selectedModuleIndex - 1])}>
                 <ArrowLeft className="h-4 w-4" /> Módulo anterior
               </Button>
-              <Button type="button" className="gap-2" disabled={selectedModuleIndex < 0 || selectedModuleIndex >= modules.length - 1} onClick={() => setSelectedModule(modules[selectedModuleIndex + 1])}>
+              <Button type="button" className="gap-2" disabled={selectedModuleIndex < 0 || selectedModuleIndex >= modules.length - 1} onClick={() => openModule(modules[selectedModuleIndex + 1])}>
                 Siguiente módulo <ArrowRight className="h-4 w-4" />
               </Button>
             </div>
           </div>
-        ) : (
-          <div className="space-y-4 animate-fade-in-up">
-            <h3 className="text-xl font-bold flex items-center gap-2">
-              <FileText className="h-5 w-5 text-primary" /> Mis Tareas y Entregables Semanales
-            </h3>
+        ) : null}
 
-            <WeeklyTaskTracker evaluations={evaluations} />
-          </div>
-        )}
+      </div>}
 
+      <div aria-label="Gestiones del curso" className="flex flex-wrap gap-2 border-t pt-4 lg:col-span-2 [&_a]:gap-2 [&_button]:gap-2 [&_svg]:size-4">
+        <Button asChild variant="ghost"><Link href="/dashboard/calendar"><CalendarDays aria-hidden="true" />Calendario</Link></Button>
+        <Button variant="ghost" onClick={handleDownloadAcademicRecord}><Printer aria-hidden="true" />Constancia / Boleta PDF</Button>
+        <Button variant="ghost" onClick={() => setIsEvaluateOpen(true)}>Evaluar docente</Button>
       </div>
 
-      <EvaluateTeacherModal
-        isOpen={isEvaluateOpen}
-        onClose={() => setIsEvaluateOpen(false)}
-        cohort={cohort}
-      />
+      {isEvaluateOpen && (
+        <EvaluateTeacherModal
+          isOpen
+          onClose={() => setIsEvaluateOpen(false)}
+          cohort={cohort}
+        />
+      )}
     </div>
   );
 }

@@ -1,3 +1,4 @@
+import { ACADEMY_NAME } from "@/lib/brand";
 import type { Metadata } from "next";
 import {
   absoluteSiteUrl,
@@ -11,7 +12,7 @@ export async function generateMetadata(): Promise<Metadata> {
     getPublicSettings(),
     getPublicCourses(),
   ]);
-  const academyName = settings?.academyName || "NTS KIDS";
+  const academyName = settings?.academyName || ACADEMY_NAME;
   const courseList =
     Array.from(new Set(courses.map((c) => c.name).filter(Boolean))).slice(0, 5).join(", ") ||
     "Programación, Robótica, Desarrollo Web Fullstack, Python, Diseño UX/UI y Cloud";

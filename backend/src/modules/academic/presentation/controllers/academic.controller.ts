@@ -6,14 +6,15 @@ import {
   Delete,
   Body,
   Param,
+  ParseUUIDPipe,
   Query,
   UseGuards,
-  HttpCode,
-  HttpStatus,
   UseInterceptors,
   UploadedFile,
   BadRequestException,
   NotFoundException,
+  HttpCode,
+  HttpStatus,
 } from '@nestjs/common';
 import { Throttle } from '@nestjs/throttler';
 import { ApiTags, ApiOperation, ApiBearerAuth } from '@nestjs/swagger';
@@ -63,6 +64,8 @@ function publicCourse(course: CourseEntity) {
     whatYouWillLearn: course.whatYouWillLearn,
     requirements: course.requirements,
     targetAudience: course.targetAudience,
+    publicOutlineUrl: course.publicOutlineUrl,
+    requiresGuardian: false,
     level: course.level,
     durationHours: course.durationHours,
     imageUrl: course.imageUrl,
@@ -269,6 +272,7 @@ export class AcademicController {
         isPublished: true,
         createdAt: true,
         student: { select: { firstName: true, lastName: true, email: true } },
+        teacher: { select: { firstName: true, lastName: true } },
         cohort: {
           select: {
             name: true,
@@ -435,6 +439,26 @@ export class AcademicController {
           cohort.course?.isAvailable === true,
       )
       .map(publicCohort);
+  }
+
+  @Get('public/cohorts/:id')
+  @Public()
+  @Throttle({ default: { limit: 600, ttl: 60_000 } })
+  @ApiOperation({
+    summary: 'Obtener una cohorte pública por ID (incluye agotadas)',
+  })
+  async getPublicCohortById(@Param('id', ParseUUIDPipe) id: string) {
+    const now = new Date();
+    const cohort = await this.manageCohortUseCase.getCohortById(id);
+    if (
+      !cohort ||
+      !cohort.isOperational ||
+      cohort.endDate < now ||
+      cohort.course?.isAvailable !== true
+    ) {
+      throw new NotFoundException('La cohorte no existe o no está disponible');
+    }
+    return publicCohort(cohort);
   }
 
   @Get('cohorts/:id')
@@ -658,6 +682,16 @@ export class AcademicController {
   }
 
   // ── PROGRESO DEL ESTUDIANTE ──
+
+  @Post('cohorts/:id/classroom-access')
+  @Roles('ESTUDIANTE')
+  @HttpCode(204)
+  recordClassroomAccess(
+    @CurrentUser() user: AuthenticatedUser,
+    @Param('id', ParseUUIDPipe) cohortId: string,
+  ) {
+    return this.academicExtrasService.recordClassroomAccess(user.id, cohortId);
+  }
 
   @Get('cohorts/:id/my-progress')
   @Roles('ESTUDIANTE')

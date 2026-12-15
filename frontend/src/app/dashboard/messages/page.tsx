@@ -294,7 +294,7 @@ export default function MessagesPage() {
 
       <div className="flex min-h-[420px] rounded-xl border border-border/50 bg-card overflow-hidden" style={{ height: "min(760px, calc(100dvh - 220px))" }}>
         {/* Contacts Sidebar */}
-        <div className={`${selectedContact ? "hidden md:flex" : "flex w-full"} md:w-80 border-r border-border/50 flex-col shrink-0`}>
+        <div className={`${selectedContact ? "hidden md:flex" : "flex w-full"} min-w-0 max-w-full md:w-80 border-r border-border/50 flex-col shrink-0`}>
           <div className="p-3 border-b border-border/30">
             <div className="mb-3 flex flex-wrap items-center gap-2"><select aria-label="Filtrar contactos por rol" value={roleFilter} onChange={event => setRoleFilter(event.target.value)} className="min-w-0 flex-1 rounded-lg border border-border bg-background px-2 py-2 text-xs"><option value="">Todos los roles</option>{Object.entries(ROLE_LABELS).map(([value, label]) => <option key={value} value={value}>{label}</option>)}</select><label className="flex items-center gap-1 text-xs"><input type="checkbox" checked={unreadOnly} onChange={event => setUnreadOnly(event.target.checked)} />Sin leer</label></div>
             <div className="relative">
@@ -309,7 +309,7 @@ export default function MessagesPage() {
               />
             </div>
           </div>
-          <div className="flex-1 overflow-y-auto">
+          <div className="flex-1 overflow-y-auto overscroll-contain">
             {filteredContacts.length === 0 ? (
               <div className="text-center py-8 text-sm text-muted-foreground">
                 <Users className="h-8 w-8 mx-auto mb-2 opacity-50" />
@@ -395,7 +395,7 @@ export default function MessagesPage() {
                     getInitials(selectedContact.firstName, selectedContact.lastName)
                   )}
                 </div>
-                <div>
+                <div className="min-w-0">
                   <p className="font-semibold text-sm">
                     {selectedContact.firstName} {selectedContact.lastName}
                   </p>
@@ -405,7 +405,7 @@ export default function MessagesPage() {
 
               {/* Messages */}
               <div className="border-b border-border px-4 py-2"><input aria-label="Buscar en mensajes cargados" value={messageSearch} onChange={event => setMessageSearch(event.target.value)} placeholder="Buscar en los mensajes cargados…" className="w-full rounded-lg bg-muted/50 px-3 py-2 text-sm" />{messageSearch && <p role="status" className="mt-1 text-xs text-muted-foreground">{visibleMessages.length} coincidencias. Carga mensajes anteriores para ampliar la búsqueda.</p>}</div>
-              <div className="flex-1 overflow-y-auto p-4 space-y-3">
+              <div className="flex-1 overflow-y-auto overscroll-contain p-4 space-y-3">
                 {hasOlderMessages && <button type="button" disabled={loadingOlder} onClick={() => void loadOlderMessages()} className="block mx-auto text-sm font-medium text-primary disabled:opacity-50">{loadingOlder ? "Cargando mensajes..." : "Ver mensajes anteriores"}</button>}
                 {messages.length === 0 ? (
                   <p className="text-center text-sm text-muted-foreground py-8">
@@ -436,7 +436,7 @@ export default function MessagesPage() {
                                   : "bg-muted rounded-bl-md"
                               }`}
                             >
-                              <p className="whitespace-pre-wrap break-words">{msg.content}</p>
+                              <p className="whitespace-pre-wrap [overflow-wrap:anywhere]">{msg.content}</p>
                               <div className={`flex items-center gap-1 mt-1 ${isMine ? "justify-end" : ""}`}>
                                 <span className={`text-[10px] ${isMine ? "text-primary-foreground/60" : "text-muted-foreground"}`}>
                                   {formatTime(msg.createdAt)}
@@ -473,13 +473,14 @@ export default function MessagesPage() {
                     value={newMessage}
                     onChange={(e) => setNewMessage(e.target.value)}
                     placeholder="Escribe un mensaje..."
-                    className="flex-1 px-4 py-2.5 rounded-lg bg-muted border-0 text-sm focus:outline-none focus:ring-2 focus:ring-primary/30"
+                    enterKeyHint="send"
+                    className="flex-1 px-4 py-2.5 rounded-lg bg-muted border-0 text-base sm:text-sm focus:outline-none focus:ring-2 focus:ring-primary/30"
                   />
                   <button
                     type="submit"
                     aria-label="Enviar mensaje"
                     disabled={!newMessage.trim() || sendingMsg}
-                    className="p-2.5 rounded-lg bg-primary text-primary-foreground hover:bg-primary/90 transition-colors disabled:opacity-50"
+                    className="p-2.5 rounded-lg bg-primary text-primary-foreground hover:bg-primary/90 transition-[transform,background-color] duration-150 ease-[var(--ease-out)] active:scale-[0.97] disabled:opacity-50"
                   >
                     {sendingMsg ? (
                       <Loader2 className="h-4 w-4 animate-spin" />

@@ -12,6 +12,7 @@ function settingsRow(overrides: Record<string, unknown> = {}) {
     tagline: null,
     description: null,
     logoUrl: null,
+    darkLogoUrl: null,
     faviconUrl: null,
     primaryColor: null,
     whatsappNumber: null,
@@ -37,16 +38,36 @@ function settingsRow(overrides: Record<string, unknown> = {}) {
 }
 
 describe('SettingsService', () => {
+  it('returns complete transfer accounts separately from the public contact', async () => {
+    const row = settingsRow({
+      whatsappNumber: '51900110022',
+      yapeNumber: '900110011',
+      yapeHolder: 'VALECODE Pruebas',
+      plinNumber: '900110033',
+    });
+    const prisma = { platformSettings: { findUnique: jest.fn().mockResolvedValue(row) } };
+    const service = new SettingsService(prisma as never, {} as never);
+
+    await expect(service.getPaymentInstructions()).resolves.toEqual({
+      yape: { number: '900110011', holder: 'VALECODE Pruebas' },
+      plin: null,
+    });
+    const publicSettings = await service.getPublicSettings();
+    expect(publicSettings.whatsappNumber).toBe('51900110022');
+    expect(publicSettings).not.toHaveProperty('yapeNumber');
+    expect(publicSettings).not.toHaveProperty('yapeHolder');
+  });
+
   it('creates default settings when the platform has not been configured', async () => {
     const created = settingsRow();
     const prisma = {
       platformSettings: {
-        findFirst: jest.fn().mockResolvedValue(null),
+        findUnique: jest.fn().mockResolvedValue(null),
         create: jest.fn().mockResolvedValue(created),
         update: jest.fn(),
       },
     };
-    const service = new SettingsService(prisma as never);
+    const service = new SettingsService(prisma as never, {} as never);
 
     await expect(service.getSettings()).resolves.toMatchObject({
       id: 'settings-1',
@@ -54,7 +75,7 @@ describe('SettingsService', () => {
       certificateTemplate: DEFAULT_CERTIFICATE_TEMPLATE,
     });
     expect(prisma.platformSettings.create).toHaveBeenCalledWith({
-      data: { academyName: 'Academia Virtual' },
+      data: { isCurrent: true, academyName: 'VALECODE' },
     });
   });
 
@@ -66,7 +87,7 @@ describe('SettingsService', () => {
     });
     const prisma = {
       platformSettings: {
-        findFirst: jest.fn().mockResolvedValue(legacy),
+        findUnique: jest.fn().mockResolvedValue(legacy),
         create: jest.fn(),
         update: jest.fn().mockResolvedValue({
           ...legacy,
@@ -75,7 +96,7 @@ describe('SettingsService', () => {
         }),
       },
     };
-    const service = new SettingsService(prisma as never);
+    const service = new SettingsService(prisma as never, {} as never);
 
     const result = await service.getSettings();
 
@@ -104,12 +125,12 @@ describe('SettingsService', () => {
       .mockResolvedValue(updated);
     const prisma = {
       platformSettings: {
-        findFirst: jest.fn().mockResolvedValue(current),
+        findUnique: jest.fn().mockResolvedValue(current),
         create: jest.fn(),
         update: updateMock,
       },
     };
-    const service = new SettingsService(prisma as never);
+    const service = new SettingsService(prisma as never, {} as never);
 
     const publicSettings = await service.getPublicSettings();
     const result = await service.updateSettings({
@@ -122,6 +143,7 @@ describe('SettingsService', () => {
       expect.objectContaining({
         academyName: '  Academia  ',
         logoUrl: undefined,
+        darkLogoUrl: undefined,
       }),
     );
     const updateCall = updateMock.mock.calls[0]?.[0] as {
@@ -142,5 +164,38 @@ describe('SettingsService', () => {
       academyLabel: 'MI ACADEMIA',
     });
     expect(result.academyName).toBe('Academia');
+  });
+
+  it('elimina las nuevas cargas cuando falla el guardado de la configuración', async () => {
+    const uploadFile = jest
+      .fn()
+      .mockResolvedValue('storage://local/courses/logo.png');
+    const deleteFile = jest.fn().mockResolvedValue(undefined);
+    const service = new SettingsService(
+      {} as never,
+      { uploadFile, deleteFile } as never,
+    );
+    const update = jest
+      .spyOn(service, 'updateSettings')
+      .mockRejectedValue(new Error('db down'));
+    const file = {
+      originalname: 'logo.png',
+      mimetype: 'application/octet-stream',
+    } as Express.Multer.File;
+    await expect(
+      service.updateWithLogos(
+        { darkLogoUrl: 'https://example.test/logo.png' },
+        { logoUrl: [file] },
+      ),
+    ).rejects.toThrow('db down');
+    expect(uploadFile).toHaveBeenCalledWith(
+      { ...file, mimetype: 'image/png' },
+      'courses',
+    );
+    expect(update).toHaveBeenCalledWith({
+      logoUrl: 'storage://local/courses/logo.png',
+      darkLogoUrl: 'https://example.test/logo.png',
+    });
+    expect(deleteFile).toHaveBeenCalledWith('storage://local/courses/logo.png');
   });
 });

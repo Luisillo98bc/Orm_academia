@@ -1,4 +1,5 @@
 import { test, expect } from '@playwright/test';
+import ExcelJS from 'exceljs';
 
 const user = { id: 'admin-1', firstName: 'Ana', lastName: 'Torres', email: 'ana@example.local', roles: ['ADMIN'], isActive: true, profileComplete: true, dni: '12345678', phone: '987654321', address: 'Av. Principal 123', district: 'Lima', province: 'Lima', department: 'Lima' };
 const course = { id: 'course-1', name: 'React profesional', code: 'REACT', description: 'Construye aplicaciones modernas.', level: 'BEGINNER', durationHours: 40, isPublished: false, whatYouWillLearn: 'Componentes y estado', requirements: 'JavaScript básico' };
@@ -25,6 +26,10 @@ async function fixture(page) {
     const url = new URL(request.url());
     const path = url.pathname.replace('/api/v1', '');
     state.requests.push({ path, query: Object.fromEntries(url.searchParams) });
+    if (path === '/auth/activity') {
+      const now = Date.now();
+      return route.fulfill({ json: { idleExpiresAt: new Date(now + 30 * 60_000).toISOString(), serverTime: new Date(now).toISOString() } });
+    }
     if (request.method() !== 'GET') {
       const body = request.postDataJSON();
       state.mutations.push({ path, body });
@@ -98,16 +103,17 @@ test('directorio busca en el servidor y abre la ficha con pestañas', async ({ p
   expect(errors).toEqual([]);
 });
 
-test('cursos muestran faltantes y cohortes muestran ocupación', async ({ page }) => {
+test('cursos muestran faltantes y ediciones muestran ocupación', async ({ page }) => {
   const { errors } = await fixture(page);
   await page.goto('/dashboard/courses');
   await page.getByRole('button', { name: 'Vista previa', exact: true }).click();
   await expect(page.getByRole('dialog').getByText('Revisa antes de publicar: portada.')).toBeVisible();
   await page.keyboard.press('Escape');
   await page.goto('/dashboard/cohorts');
+  await expect(page.getByRole('heading', { name: 'Gestión de ediciones y docentes' })).toBeVisible();
   await expect(page.getByRole('meter', { name: 'Ocupación de React enero' })).toHaveAttribute('aria-valuenow', '5');
-  await page.getByLabel('Buscar cohorte').fill('No existe');
-  await expect(page.getByText('No hay cohortes que coincidan con esta vista.')).toBeVisible();
+  await page.getByLabel('Buscar edición').fill('No existe');
+  await expect(page.getByText('No hay ediciones que coincidan con esta vista.')).toBeVisible();
   expect(errors).toEqual([]);
 });
 
@@ -127,6 +133,27 @@ test('reportes y configuración separan áreas y conservan cambios', async ({ pa
   expect(errors).toEqual([]);
 });
 
+test('reportes descarga un libro Excel con importes y encabezados visibles', async ({ page }) => {
+  await fixture(page);
+  await page.route('**/api/v1/reports/export/payments*', route => route.fulfill({
+    contentType: 'text/csv',
+    body: 'Estudiante,Monto,FechaInscripcion\nAlumno de prueba,150.25,2026-12-14\n',
+  }));
+  await page.goto('/dashboard/reports');
+  const [download] = await Promise.all([
+    page.waitForEvent('download'),
+    page.getByRole('button', { name: 'Pagos', exact: true }).click(),
+  ]);
+  expect(download.suggestedFilename()).toBe('reporte-pagos.xlsx');
+  const book = new ExcelJS.Workbook();
+  await book.xlsx.readFile(await download.path());
+  const sheet = book.getWorksheet('Pagos');
+  expect(sheet.getCell('C1').value).toBe('Fecha de inscripción');
+  expect(sheet.getCell('B2').value).toBe(150.25);
+  expect(sheet.getCell('B2').numFmt).toContain('S/');
+  expect(sheet.views[0].state).toBe('frozen');
+});
+
 test('calendario y prospectos ofrecen vistas de trabajo', async ({ page }) => {
   const { errors } = await fixture(page);
   await page.goto('/dashboard/calendar');
@@ -137,6 +164,216 @@ test('calendario y prospectos ofrecen vistas de trabajo', async ({ page }) => {
   await expect(page.getByRole('region', { name: 'Tablero comercial' })).toBeVisible();
   await expect(page.getByRole('region', { name: 'Tablero comercial' }).getByText('María Rojas')).toBeVisible();
   expect(errors).toEqual([]);
+});
+
+test('recordatorios antiguos aplican la búsqueda y vencidos se consultan en el servidor', async ({ page }) => {
+  const { state } = await fixture(page);
+  await page.goto('/dashboard/prospects?search=Mar%C3%ADa+Rojas');
+  const search = page.getByPlaceholder('Buscar por nombre, correo o teléfono...');
+  await expect(search).toHaveValue('María Rojas');
+  await expect.poll(() => state.requests.some(({ path, query }) => path === '/prospects' && query.search === 'María Rojas')).toBe(true);
+  await page.getByRole('button', { name: 'Ver seguimientos vencidos' }).click();
+  await expect.poll(() => state.requests.some(({ path, query }) => path === '/prospects' && query.overdue === 'true' && !query.search)).toBe(true);
+  await page.goto(`/dashboard/prospects?prospect=${prospect.id}`);
+  await expect(page.getByRole('heading', { name: 'María Rojas', exact: true })).toBeVisible();
+});
+
+test('finanzas permite reintentar la rentabilidad y mantener disponible el registro de costos', async ({ page }) => {
+  await fixture(page);
+  let available = false;
+  await page.route('**/api/v1/reports/financial-profitability*', route => available
+    ? route.fulfill({ json: { revenue: '150', costs: '50', profit: '100', margin: 66, projectedRevenue: '200', costsCount: 1 } })
+    : route.fulfill({ status: 503, json: { message: 'Finanzas temporalmente fuera de servicio' } }));
+  await page.goto('/dashboard/reports');
+  await page.getByRole('tab', { name: 'Finanzas y costos', exact: true }).click();
+  await expect(page.getByRole('alert').filter({ hasText: 'No pudimos cargar la rentabilidad' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Registrar costo' })).toBeVisible();
+  available = true;
+  await page.getByRole('button', { name: 'Reintentar la rentabilidad' }).click();
+  await expect(page.getByRole('heading', { name: 'Rentabilidad financiera' })).toBeVisible();
+});
+
+test('reportes conserva el último periodo aunque una consulta anterior termine después', async ({ page }) => {
+  await fixture(page);
+  let releaseEarlier;
+  const earlier = new Promise(resolve => { releaseEarlier = resolve; });
+  await page.route('**/api/v1/reports/summary*', async route => {
+    const date = new URL(route.request().url()).searchParams.get('startDate');
+    if (date === '2026-11-01') await earlier;
+    await route.fulfill({ json: {
+      totalUsers: 1, totalCourses: 1, activeCohorts: 1, totalEnrollments: 1,
+      pendingPayments: 0, totalRevenue: date === '2026-11-01' ? '775' : date === '2026-12-01' ? '500' : '150',
+    } });
+  });
+  await page.goto('/dashboard/reports');
+  await expect(page.getByText('S/ 150.00', { exact: true })).toBeVisible();
+  const startDate = page.getByLabel('Desde', { exact: true });
+  const earlierPattern = '**/api/v1/reports/summary?startDate=2026-11-01';
+  const firstRequest = page.waitForRequest(earlierPattern);
+  await startDate.fill('2026-11-01');
+  await firstRequest;
+  await startDate.fill('2026-12-01');
+  await expect(page.getByText('S/ 500.00', { exact: true })).toBeVisible();
+  const lateResponse = page.waitForResponse(earlierPattern);
+  releaseEarlier();
+  await (await lateResponse).finished();
+  await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+  await expect(startDate).toHaveValue('2026-12-01');
+  await expect(page.getByText('S/ 500.00', { exact: true })).toBeVisible();
+  await expect(page.getByText('S/ 775.00', { exact: true })).toHaveCount(0);
+});
+
+test('reportes conserva otras áreas cuando un indicador falla', async ({ page }) => {
+  await fixture(page);
+  await page.route('**/api/v1/reports/attendance-summary', route => route.fulfill({ status: 503, json: { message: 'Servicio no disponible' } }));
+  await page.route('**/api/v1/analytics/operational-overview?days=30', route => route.fulfill({ json: {
+    notificationDeliveries: [
+      { channel: 'PUSH', status: 'SENT', count: 9 },
+      { channel: 'WHATSAPP_ADMISSIONS', status: 'UNCERTAIN', count: 2 },
+    ],
+  } }));
+  await page.goto('/dashboard/reports');
+  await expect(page.getByRole('alert').filter({ hasText: 'No pudimos cargar asistencia.' })).toBeVisible();
+  await page.getByRole('tab', { name: 'Comunicación y testimonios' }).click();
+  const deliveries = page.getByRole('region', { name: 'Salud de notificaciones' });
+  await expect(deliveries.getByText('Notificaciones del dispositivo')).toBeVisible();
+  await expect(deliveries.getByText('WhatsApp de Admisión')).toBeVisible();
+  await expect(deliveries.getByText('Sin confirmación')).toBeVisible();
+});
+
+test('el detalle móvil de un prospecto devuelve el foco a su fila', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await fixture(page);
+  await page.goto('/dashboard/prospects');
+  const row = page.getByRole('button', { name: /María Rojas/ }).first();
+  await row.focus();
+  await row.click();
+  const details = page.getByRole('dialog', { name: 'María Rojas' });
+  await expect(details.getByRole('heading', { name: 'María Rojas' })).toBeInViewport();
+  await details.getByRole('button', { name: 'Volver a la lista' }).click();
+  await expect(details).toBeHidden();
+  await expect(row).toBeFocused();
+});
+
+test('la actividad de sesión no recarga Prospectos y los cambios reales respetan el borrador', async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  const { errors } = await fixture(page);
+  await page.goto('/dashboard/prospects');
+  const note = page.getByPlaceholder('Escribe una nota de la llamada o acuerdo...');
+  await expect(note).toBeVisible();
+  await page.evaluate(() => {
+    window.prospectSyncEndpoints = [];
+    window.addEventListener('academy:data-changed', (event) => {
+      window.prospectSyncEndpoints.push(event.detail?.endpoint);
+    });
+  });
+
+  const activity = page.waitForResponse(response => response.url().endsWith('/auth/activity') && response.request().method() === 'POST');
+  await note.click();
+  await activity;
+  await note.fill('Nota en edición');
+
+  let refreshStarted = false;
+  let finishRefresh;
+  const refreshDelay = new Promise(resolve => { finishRefresh = resolve; });
+  await page.route('**/api/v1/prospects?*', async (route) => {
+    refreshStarted = true;
+    await refreshDelay;
+    const updated = { ...prospect, notes: [{ id: 'remote-note', content: 'Nota de otro asesor', createdAt: new Date().toISOString(), author: user }] };
+    await route.fulfill({ json: { data: [updated], pagination: { total: 1 } } });
+  });
+
+  try {
+    await page.evaluate(() => window.dispatchEvent(new CustomEvent('academy:api-mutation', {
+      detail: { method: 'PATCH', endpoint: '/prospects/prospect-1' },
+    })));
+    await expect.poll(() => refreshStarted).toBe(true);
+    expect(await page.evaluate(() => window.prospectSyncEndpoints)).toContain('/prospects/prospect-1');
+    expect(await page.evaluate(() => window.prospectSyncEndpoints)).not.toContain('/auth/activity');
+    await expect(note).toBeFocused();
+    await expect(note).toHaveValue('Nota en edición');
+  } finally {
+    finishRefresh();
+  }
+
+  await expect(page.getByText('Nota de otro asesor')).toBeVisible();
+  await expect(note).toBeFocused();
+  await expect(note).toHaveValue('Nota en edición');
+  expect(errors).toEqual([]);
+});
+
+test('soporte diferencia una falla del listado y abre la conversación en móvil', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await fixture(page);
+  let available = false;
+  await page.route('**/api/v1/support/tickets?*', (route) => available
+    ? route.fulfill({ json: [ticket] })
+    : route.fulfill({ status: 503, json: { message: 'Soporte no disponible' } }));
+  await page.goto('/dashboard/support');
+  const failure = page.getByRole('alert').filter({ hasText: 'No pudimos cargar las solicitudes' });
+  await expect(failure).toBeVisible();
+  await expect(page.getByText('No hay solicitudes para estos filtros.')).toHaveCount(0);
+  available = true;
+  await failure.getByRole('button', { name: /Reintentar/ }).click();
+  const row = page.getByRole('button', { name: /Acceso al curso/ });
+  await row.focus();
+  await row.click();
+  const details = page.getByRole('dialog', { name: 'Conversación de soporte' });
+  await expect(details.getByRole('textbox', { name: 'Respuesta' })).toBeInViewport();
+  await details.getByRole('button', { name: 'Volver a solicitudes' }).click();
+  await expect(details).toBeHidden();
+  await expect(row).toBeFocused();
+});
+
+test('el certificado permite reintentar una falla y el diploma se adapta a móvil', async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 844 });
+  await fixture(page);
+  await page.route('**/api/v1/settings/public', (route) => route.fulfill({ json: { academyName: 'V&M Academy' } }));
+  let available = false;
+  await page.route('**/api/v1/certificates/verify/AUDIT-VALIDO', (route) => available
+    ? route.fulfill({ json: { data: { code: 'AUDIT-VALIDO', issueDate: '2026-12-07T15:00:00Z', enrollment: { ...enrollment, user: { firstName: 'Ana Valentina', lastName: 'Fernández de la Cruz' } } } } })
+    : route.fulfill({ status: 503, json: { message: 'Verificación no disponible' } }));
+  await page.route('**/api/v1/certificates/verify/AUDIT-INVALIDO', (route) => route.fulfill({ status: 404, json: { message: 'Código inexistente' } }));
+  await page.goto('/verify/AUDIT-INVALIDO');
+  await expect(page.getByRole('heading', { name: 'No encontramos un certificado con ese código' })).toBeVisible();
+  await page.getByRole('textbox', { name: 'Código de certificado a verificar' }).fill('AUDIT-VALIDO');
+  await page.getByRole('button', { name: 'Verificar código' }).click();
+  await expect(page.getByRole('heading', { name: 'No pudimos verificar el certificado' })).toBeVisible();
+  available = true;
+  await page.getByRole('button', { name: 'Reintentar', exact: true }).click();
+  const heading = page.getByRole('heading', { name: 'Certificado de Finalización' });
+  await expect(heading).toBeVisible();
+  await expect(heading.locator('..').getByText('V&M Academy', { exact: true })).toBeVisible();
+  expect(await heading.evaluate((el) => el.scrollWidth <= el.clientWidth + 1)).toBe(true);
+});
+
+test('las categorías de notificaciones se buscan en todo el historial', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await fixture(page);
+  let query;
+  await page.route('**/communication/notifications/page?*', (route) => {
+    query = new URL(route.request().url()).searchParams;
+    const item = {
+      id: 'n1', title: 'Nueva solicitud', type: 'admissions_prospect',
+      isRead: false, createdAt: '2026-12-09T15:00:00Z',
+    };
+    return route.fulfill({
+      json: {
+        data: [query.get('type') === 'payment' ? { ...item, id: 'n2', title: 'Pago anterior', type: 'payment' } : item],
+        types: ['admissions_prospect', 'payment'],
+        total: query.get('type') ? 1 : 16,
+        unread: 16,
+      },
+    });
+  });
+  await page.goto('/dashboard/notifications');
+  await expect(page.getByRole('heading', { name: 'Avisos en este dispositivo' })).toBeInViewport();
+  await expect(page.getByText('Nueva solicitud', { exact: true })).toBeVisible();
+  await page.getByLabel('Tipo de notificación').selectOption('payment');
+  await expect(page.getByText('Pago anterior', { exact: true })).toBeVisible();
+  await expect(page.getByText('Nueva solicitud', { exact: true })).toHaveCount(0);
+  expect(query.get('type')).toBe('payment');
+  expect(query.get('page')).toBe('1');
 });
 
 test('pagos filtra toda la colección y permite recuperarse de errores', async ({ page }) => {
@@ -298,4 +535,66 @@ test('comunicación permite buscar mensajes y priorizar soporte', async ({ page 
   await expect.poll(() => state.requests.some(request => request.path === '/support/tickets' && request.query.priority === 'HIGH')).toBe(true);
   await expect(page.getByText('Sin responsable', { exact: false })).toBeVisible();
   expect(errors).toEqual([]);
+});
+
+test('guarda logos desde archivo, portapapeles y URL y cambia con el tema', async ({ page }) => {
+  await fixture(page);
+  const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+a8x8AAAAASUVORK5CYII=', 'base64');
+  const storageRef = 'storage://local/courses/claro.png';
+  const darkUrl = 'https://example.test/oscuro.png';
+  const requests = [];
+  const settings = { academyName: 'Academia de pruebas' };
+  await page.route('**/example.test/oscuro.png', route => route.fulfill({ contentType: 'image/png', body: png }));
+  await page.route('**/api/v1/storage/public?*', route => route.fulfill({ contentType: 'image/png', body: png }));
+  await page.route('**/api/v1/settings/public', route => route.fulfill({ json: settings }));
+  await page.route('**/api/v1/settings', route => route.fulfill({ json: settings }));
+  await page.route('**/api/v1/settings/with-logos', route => {
+    requests.push(route.request().postDataBuffer().toString());
+    settings.logoUrl = storageRef;
+    settings.darkLogoUrl = requests.length === 1 ? 'storage://local/courses/oscuro.png' : darkUrl;
+    return route.fulfill({ json: settings });
+  });
+  await page.goto('/dashboard/settings');
+  const light = page.getByRole('group', { name: 'Logo para modo claro' });
+  const dark = page.getByRole('group', { name: 'Logo para modo oscuro' });
+  await light.getByLabel('Subir imagen').setInputFiles({ name: 'claro.png', mimeType: 'image/png', buffer: png });
+  await dark.getByLabel('Enlace o imagen del portapapeles').evaluate((element, base64) => {
+    const bytes = Uint8Array.from(atob(base64), character => character.charCodeAt(0));
+    const clipboardData = new DataTransfer();
+    clipboardData.items.add(new File([bytes], 'clipboard.png', { type: 'image/png' }));
+    element.dispatchEvent(new ClipboardEvent('paste', { bubbles: true, cancelable: true, clipboardData }));
+  }, png.toString('base64'));
+  await expect(light.getByRole('img')).toBeVisible();
+  await expect(dark.getByRole('img')).toBeVisible();
+  const save = page.getByRole('button', { name: 'Guardar cambios' });
+  await save.click();
+  await expect(light.getByText('Imagen guardada')).toBeVisible();
+  expect(requests[0]).toContain('name="logoUrl"; filename="claro.png"');
+  expect(requests[0]).toContain('name="darkLogoUrl"; filename="logo.png"');
+  await dark.getByLabel('Enlace o imagen del portapapeles').fill(darkUrl);
+  await light.getByLabel('Subir imagen').setInputFiles({ name: 'claro.png', mimeType: 'image/png', buffer: png });
+  await save.click();
+  await expect.poll(() => requests.length).toBe(2);
+  expect(requests[1]).toContain('"darkLogoUrl":"' + darkUrl + '"');
+  await expect(save).toBeEnabled();
+  await page.evaluate(() => localStorage.setItem('theme', 'light'));
+  await page.goto('/cursos');
+  const publicBrand = page.locator('.public-navbar').getByRole('link', { name: 'Academia de pruebas', exact: true });
+  const publicLogo = publicBrand.locator('img');
+  await expect(publicLogo).toHaveAttribute('src', /courses%2Fclaro\.png/);
+  await expect(publicBrand).toHaveText('');
+  const themeToggle = page.getByRole('button', { name: 'Cambiar tema de color', exact: true }).filter({ visible: true });
+  if (!await themeToggle.isVisible()) {
+    await page.getByRole('button', { name: 'Menú principal' }).click();
+  }
+  await themeToggle.click();
+  await expect(publicLogo).toHaveAttribute('src', darkUrl);
+  settings.darkLogoUrl = undefined;
+  await page.evaluate(() => sessionStorage.removeItem('academy:public-catalog:settings'));
+  await page.reload();
+  await expect(publicLogo).toHaveAttribute('src', /courses%2Fclaro\.png/);
+  settings.logoUrl = undefined;
+  await page.evaluate(() => sessionStorage.removeItem('academy:public-catalog:settings'));
+  await page.reload();
+  await expect(publicBrand).toHaveText('Academia de pruebas');
 });

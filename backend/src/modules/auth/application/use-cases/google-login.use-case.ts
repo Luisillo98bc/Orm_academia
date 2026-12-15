@@ -6,6 +6,7 @@ import {
 } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { JwtService } from '@nestjs/jwt';
+import { Prisma } from '@prisma/client';
 import { OAuth2Client } from 'google-auth-library';
 import * as crypto from 'crypto';
 
@@ -32,7 +33,10 @@ export class GoogleLoginUseCase {
     private readonly configService: ConfigService,
   ) {}
 
-  async execute(credential: string): Promise<LoginResponseDto> {
+  async execute(
+    credential: string,
+    updateLastLogin = true,
+  ): Promise<LoginResponseDto> {
     const clientId = this.configService.get<string>('GOOGLE_CLIENT_ID')?.trim();
     if (!clientId) {
       throw new InternalServerErrorException(
@@ -89,18 +93,31 @@ export class GoogleLoginUseCase {
           payload.family_name ?? fullName.split(' ').slice(1).join(' ')
         ).trim();
 
-        user = await this.userRepository.create(
-          {
-            email,
-            googleSubject: payload.sub,
-            passwordHash: crypto.randomBytes(32).toString('hex'),
-            firstName: firstName || 'Estudiante',
-            lastName: lastName || 'Academia',
-            profilePicture: payload.picture ?? null,
-            emailVerifiedAt: new Date(),
-          },
-          email === initialAdminEmail ? 'ADMIN' : 'ESTUDIANTE',
-        );
+        try {
+          user = await this.userRepository.create(
+            {
+              email,
+              googleSubject: payload.sub,
+              passwordHash: crypto.randomBytes(32).toString('hex'),
+              firstName: firstName || 'Estudiante',
+              lastName: lastName || 'Academia',
+              profilePicture: payload.picture ?? null,
+              emailVerifiedAt: new Date(),
+              notifyAdmissions: email !== initialAdminEmail,
+            },
+            email === initialAdminEmail ? 'ADMIN' : 'ESTUDIANTE',
+          );
+        } catch (error: unknown) {
+          if (
+            error instanceof Prisma.PrismaClientKnownRequestError &&
+            error.code === 'P2002'
+          ) {
+            throw new UnauthorizedException(
+              'La cuenta se encuentra deshabilitada. Contacte al administrador.',
+            );
+          }
+          throw error;
+        }
       }
     }
 
@@ -126,13 +143,15 @@ export class GoogleLoginUseCase {
       permissions,
     });
 
-    this.userRepository
-      .updateLastLogin(user.id, new Date())
-      .catch((error: unknown) =>
-        console.error(
-          `[GoogleLoginUseCase] Error actualizando lastLoginAt: ${error instanceof Error ? error.message : String(error)}`,
-        ),
-      );
+    if (updateLastLogin) {
+      this.userRepository
+        .updateLastLogin(user.id, new Date())
+        .catch((error: unknown) =>
+          console.error(
+            `[GoogleLoginUseCase] Error actualizando lastLoginAt: ${error instanceof Error ? error.message : String(error)}`,
+          ),
+        );
+    }
 
     return new LoginResponseDto({
       accessToken,

@@ -1,64 +1,14 @@
 "use client";
 
 import { Modal } from "@/components/ui/modal";
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { Download, FileSpreadsheet, Loader2, Upload, X } from "lucide-react";
 import type { Evaluation, User } from "@/types/domain";
 import { fetchApi, getErrorMessage } from "@/lib/api";
 import { Button } from "@/components/ui/button";
 
-type ImportRow = {
-  studentEmail: string;
-  score: number;
-  feedback?: string;
-};
-
-function parseCsv(text: string): string[][] {
-  const rows: string[][] = [];
-  let row: string[] = [];
-  let cell = "";
-  let quoted = false;
-
-  for (let index = 0; index < text.length; index += 1) {
-    const char = text[index];
-    const next = text[index + 1];
-    if (char === '"' && quoted && next === '"') {
-      cell += '"';
-      index += 1;
-    } else if (char === '"') {
-      quoted = !quoted;
-    } else if ((char === "," || char === ";") && !quoted) {
-      row.push(cell.trim());
-      cell = "";
-    } else if ((char === "\n" || char === "\r") && !quoted) {
-      if (char === "\r" && next === "\n") index += 1;
-      row.push(cell.trim());
-      if (row.some(Boolean)) rows.push(row);
-      row = [];
-      cell = "";
-    } else {
-      cell += char;
-    }
-  }
-
-  row.push(cell.trim());
-  if (row.some(Boolean)) rows.push(row);
-  return rows;
-}
-
-function downloadTemplate(students: User[]) {
-  const header = "studentEmail,score,feedback";
-  const rows = students.map((student) => `${student.email},,`);
-  const blob = new Blob(["\uFEFF", [header, ...rows].join("\r\n")], {
-    type: "text/csv;charset=utf-8",
-  });
-  const url = URL.createObjectURL(blob);
-  const link = document.createElement("a");
-  link.href = url;
-  link.download = "plantilla-notas.csv";
-  link.click();
-  URL.revokeObjectURL(url);
-}
+import { downloadWorkbook } from "@/lib/export-utils";
+import { readGradeFile, type GradeImportRow } from "@/lib/grade-workbook";
 
 export function ImportGradesModal({
   isOpen,
@@ -76,42 +26,28 @@ export function ImportGradesModal({
   onSuccess: () => void;
 }) {
   const [evaluationId, setEvaluationId] = useState("");
-  const [rows, setRows] = useState<ImportRow[]>([]);
+  const [rows, setRows] = useState<GradeImportRow[]>([]);
   const [fileName, setFileName] = useState("");
   const [error, setError] = useState("");
   const [saving, setSaving] = useState(false);
 
+  const fileRequest = useRef(0);
+  const [reading, setReading] = useState(false);
+
   const handleFile = async (file?: File) => {
     if (!file) return;
     setError("");
+    const request = ++fileRequest.current;
+    setRows([]);
+    setReading(true);
     setFileName(file.name);
     try {
-      const parsed = parseCsv(await file.text());
-      if (parsed.length < 2) throw new Error("El CSV no contiene filas de notas");
-      const header = parsed[0].map((value) => value.toLowerCase());
-      const emailIndex = header.findIndex((value) => ["studentemail", "email", "correo"].includes(value));
-      const scoreIndex = header.findIndex((value) => ["score", "nota", "calificacion"].includes(value));
-      const feedbackIndex = header.findIndex((value) => ["feedback", "comentario", "observacion"].includes(value));
-      if (emailIndex < 0 || scoreIndex < 0) {
-        throw new Error("El archivo debe incluir las columnas studentEmail y score");
-      }
-
-      const importedRows = parsed.slice(1).map((values, index) => {
-        const email = values[emailIndex]?.trim().toLowerCase();
-        const score = Number(String(values[scoreIndex] || "").replace(",", "."));
-        if (!email || !Number.isFinite(score)) {
-          throw new Error(`Fila ${index + 2}: email o nota inválida`);
-        }
-        return {
-          studentEmail: email,
-          score,
-          feedback: feedbackIndex >= 0 ? values[feedbackIndex]?.trim() || undefined : undefined,
-        };
-      });
-      setRows(importedRows);
+      const importedRows = await readGradeFile(file);
+      if (request === fileRequest.current) setRows(importedRows);
     } catch (requestError: unknown) {
-      setRows([]);
-      setError(getErrorMessage(requestError, "No se pudo leer el CSV"));
+      if (request === fileRequest.current) setError(getErrorMessage(requestError, "No se pudo leer el archivo de notas."));
+    } finally {
+      if (request === fileRequest.current) setReading(false);
     }
   };
 
@@ -121,7 +57,12 @@ export function ImportGradesModal({
       return;
     }
     if (!rows.length) {
-      setError("Selecciona un CSV con al menos una nota");
+      setError("Selecciona un archivo con al menos una nota");
+      return;
+    }
+    const evaluation = evaluations.find(item => item.id === evaluationId);
+    if (evaluation && rows.some(row => row.score > evaluation.maxScore)) {
+      setError(`La nota supera el máximo de ${evaluation.maxScore} para esta evaluación.`);
       return;
     }
     setSaving(true);
@@ -145,12 +86,12 @@ export function ImportGradesModal({
   return (
     <Modal title="Importar notas" onClose={() => { if (!saving) onClose(); }}>
 
-      <div className="w-full max-w-xl rounded-2xl border border-border bg-card p-6 shadow-2xl">
+      <div className="w-full min-w-0 max-w-xl rounded-2xl border border-border bg-card p-6 shadow-2xl">
         <div className="flex items-start justify-between gap-4">
           <div>
             <p className="text-xs font-bold uppercase tracking-[0.16em] text-primary">Carga académica</p>
             <h2 id="import-grades-title" className="mt-1 flex items-center gap-2 text-xl font-bold">
-              <FileSpreadsheet className="h-5 w-5 text-primary" /> Importar notas desde CSV
+              <FileSpreadsheet className="h-5 w-5 text-primary" /> Importar notas
             </h2>
             <p className="mt-1 text-sm text-muted-foreground">Las notas se publican inmediatamente y actualizan el promedio del estudiante.</p>
           </div>
@@ -169,24 +110,25 @@ export function ImportGradesModal({
           </div>
 
           <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-dashed border-primary/30 bg-primary/5 p-4">
-            <div className="text-sm"><p className="font-semibold">Formato esperado</p><p className="text-muted-foreground">studentEmail, score, feedback</p></div>
-            <Button type="button" variant="outline" size="sm" onClick={() => downloadTemplate(students)} className="gap-2"><Download className="h-4 w-4" /> Descargar plantilla</Button>
+            <div className="text-sm"><p className="font-semibold">Formato esperado</p><p className="text-muted-foreground">Correo · Nota · Comentario</p></div>
+            <Button type="button" variant="outline" size="sm" onClick={() => void downloadWorkbook(["Correo", "Nota", "Comentario"], students.map(student => [student.email, null, null]), "plantilla-notas", "Notas").catch(() => setError("No se pudo descargar la plantilla."))} className="gap-2"><Download className="h-4 w-4" /> Descargar plantilla</Button>
           </div>
 
           <label htmlFor="grades-csv" className="flex cursor-pointer flex-col items-center justify-center rounded-xl border border-border bg-muted/20 px-4 py-8 text-center transition-colors hover:border-primary/50 hover:bg-primary/5">
             <Upload className="h-7 w-7 text-primary" />
-            <span className="mt-2 text-sm font-semibold">Seleccionar archivo CSV</span>
-            <span className="mt-1 text-xs text-muted-foreground">{fileName || "CSV UTF-8 con las columnas studentEmail, score y feedback"}</span>
-            <input id="grades-csv" type="file" accept=".csv,text/csv" className="sr-only" onChange={(event) => void handleFile(event.target.files?.[0])} />
+            <span className="mt-2 text-sm font-semibold">Seleccionar Excel o CSV</span>
+            <span className="mt-1 max-w-full break-all text-xs text-muted-foreground">{fileName || "Completa solo las notas que deseas publicar."}</span>
+            <input id="grades-csv" type="file" disabled={saving} accept=".xlsx,.csv" className="sr-only" onChange={(event) => { void handleFile(event.target.files?.[0]); event.target.value = ""; }} />
           </label>
 
+          {reading && <p role="status" className="text-sm text-muted-foreground">Leyendo archivo…</p>}
           {rows.length > 0 && <p className="text-sm font-medium text-emerald-600 dark:text-emerald-400">{rows.length} fila(s) listas para importar.</p>}
           {error && <p className="rounded-lg border border-destructive/20 bg-destructive/10 p-3 text-sm text-destructive" role="alert">{error}</p>}
         </div>
 
         <div className="mt-6 flex justify-end gap-3 border-t border-border/50 pt-4">
           <Button type="button" variant="outline" onClick={onClose}>Cancelar</Button>
-          <Button type="button" onClick={() => void handleSubmit()} disabled={saving || !rows.length} className="gap-2">
+          <Button type="button" onClick={() => void handleSubmit()} disabled={saving || reading || !rows.length} className="gap-2">
             {saving && <Loader2 className="h-4 w-4 animate-spin" />} {saving ? "Importando…" : "Importar notas"}
           </Button>
         </div>

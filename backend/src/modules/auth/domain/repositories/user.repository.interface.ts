@@ -67,6 +67,7 @@ export interface IUserRepository {
       profilePicture?: string | null;
       googleSubject?: string | null;
       emailVerifiedAt?: Date | null;
+      notifyAdmissions?: boolean;
     },
     roleName: string,
   ): Promise<UserEntity>;

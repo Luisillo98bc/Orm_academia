@@ -54,4 +54,35 @@ describe('SettingsController', () => {
       updated,
     );
   });
+
+  it('valida los datos de una solicitud que adjunta un logo y conserva el enlace del otro tema', async () => {
+    const updateWithLogos = jest.fn().mockResolvedValue({ id: 'settings-1' });
+    const service = {
+      getSettings: jest.fn().mockResolvedValue({ id: 'settings-1' }),
+      updateWithLogos,
+    };
+    const controller = new SettingsController(
+      service as never,
+      { log: jest.fn() } as never,
+    );
+    const request = { user: { id: 'admin' }, headers: {} } as never;
+    const files = {
+      darkLogoUrl: [{ originalname: 'oscuro.png' } as Express.Multer.File],
+    };
+    await expect(
+      controller.updateWithLogos(
+        '{"logoUrl":"https://example.test/logo.png"}',
+        files,
+        request,
+      ),
+    ).resolves.toEqual({ id: 'settings-1' });
+    expect(updateWithLogos).toHaveBeenCalledWith(
+      { logoUrl: 'https://example.test/logo.png' },
+      files,
+    );
+    await expect(
+      controller.updateWithLogos('{"darkLogoUrl":true}', files, request),
+    ).rejects.toThrow();
+    expect(updateWithLogos).toHaveBeenCalledTimes(1);
+  });
 });

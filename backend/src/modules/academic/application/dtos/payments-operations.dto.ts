@@ -1,8 +1,10 @@
+import { PaymentMethod } from '@prisma/client';
 import {
-  IsIn,
+  IsEnum,
   IsNotEmpty,
   IsOptional,
   IsString,
+  Matches,
   MaxLength,
 } from 'class-validator';
 
@@ -32,10 +34,10 @@ export class ChargeTokenDto {
 
 export class NextInstallmentDto {
   @IsOptional()
-  @IsIn(['TARJETA', 'YAPE', 'PLIN', 'EFECTIVO'], {
+  @IsEnum(PaymentMethod, {
     message: 'Método de pago inválido',
   })
-  readonly method?: 'TARJETA' | 'YAPE' | 'PLIN' | 'EFECTIVO';
+  readonly method?: PaymentMethod;
 }
 
 export class RejectPaymentDto {
@@ -43,4 +45,16 @@ export class RejectPaymentDto {
   @IsNotEmpty({ message: 'El motivo de rechazo es obligatorio' })
   @MaxLength(500)
   readonly reason!: string;
+}
+
+export class ApprovePaymentDto {
+  @IsOptional()
+  @Matches(/^[0-9a-f]{64}$/, { message: 'La versión del pago no es válida' })
+  readonly approvalVersion?: string;
+}
+
+export class ResolveCulqiReviewDto {
+  @IsString()
+  @MaxLength(500)
+  readonly resolution!: string;
 }

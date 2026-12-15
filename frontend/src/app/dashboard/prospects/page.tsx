@@ -1,16 +1,27 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { WhatsAppLogo } from "@/components/whatsapp-logo";
+import { downloadWorkbook } from "@/lib/export-utils";
+
+import { QueryState } from "@/components/dashboard/query-state";
+
+import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
+import Link from "next/link";
 import {
+  Bookmark,
+  ArrowLeft,
   CalendarClock,
+  CheckCircle2,
   Download,
   Loader2,
   Mail,
-  MessageCircle,
   MessageSquarePlus,
+  MinusCircle,
   Phone,
+  PhoneCall,
   Plus,
   Search,
+  Sparkles,
   UserCheck,
   UserRoundCheck,
   Users,
@@ -18,20 +29,32 @@ import {
 } from "lucide-react";
 import { toast } from "sonner";
 import { fetchApi, getErrorMessage } from "@/lib/api";
+import { useAuth } from "@/components/auth-provider";
+import { getSocialSourceLabel } from "@/lib/course-campaign";
+import { subscribeLiveSync } from "@/lib/live-sync";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { Modal } from "@/components/ui/modal";
 import type { Cohort, User } from "@/types/domain";
 import { PageHeader } from "@/components/dashboard/page-header";
 import { MetricCard } from "@/components/dashboard/metric-card";
 import { TablePagination } from "@/components/dashboard/table-pagination";
+import { ProspectJourney } from "@/components/dashboard/prospect-journey";
 
 type Status = "NEW" | "CONTACTED" | "INTERESTED" | "ENROLLED" | "LOST";
+
+const compactProspects = "(max-width: 63.999rem)";
+function subscribeToProspectLayout(notify: () => void) {
+  const media = window.matchMedia(compactProspects);
+  media.addEventListener("change", notify);
+  return () => media.removeEventListener("change", notify);
+}
 
 interface Note {
   id: string;
   content: string;
   createdAt: string;
-  author: { firstName: string; lastName: string };
+  author: { firstName: string; lastName: string } | null;
 }
 
 interface Prospect {
@@ -43,6 +66,8 @@ interface Prospect {
   source: string;
   status: Status;
   nextFollowUpAt?: string | null;
+  lastContactAt?: string | null;
+  enrollment?: { id: string; status: string; deletedAt?: string | null } | null;
   createdAt: string;
   assignedTo?: { id: string; firstName: string; lastName: string } | null;
   cohort?: { id: string; course: { name: string }; name: string } | null;
@@ -57,31 +82,48 @@ const labels: Record<Status, string> = {
   LOST: "Descartado",
 };
 
-const colors: Record<Status, string> = {
-  NEW: "bg-blue-500/10 text-blue-700 dark:text-blue-400 border-blue-500/20",
-  CONTACTED: "bg-amber-500/10 text-amber-700 dark:text-amber-400 border-amber-500/20",
-  INTERESTED: "bg-purple-500/10 text-purple-700 dark:text-purple-400 border-purple-500/20",
-  ENROLLED: "bg-emerald-500/10 text-emerald-700 dark:text-emerald-400 border-emerald-500/20",
-  LOST: "bg-slate-500/10 text-slate-600 dark:text-slate-400 border-slate-500/20",
+type SourceCounts = { source: string; prospects: number; confirmed: number };
+
+const enrollmentLabels: Record<string, string> = {
+  ACTIVE: "Matrícula confirmada",
+  COMPLETED: "Curso completado",
+  PENDING_PAYMENT: "Matrícula pendiente de pago",
+  PENDING_AUTHORIZATION: "Matrícula pendiente de confirmación",
+  DROPPED: "Matrícula retirada",
+  SUSPENDED: "Matrícula suspendida",
+};
+
+import { StatusBadge, type StatusTone } from "@/components/ui/status-badge";
+
+const crmToneMap: Record<Status, { tone: StatusTone; icon: typeof Sparkles }> = {
+  NEW: { tone: "info", icon: Sparkles },
+  CONTACTED: { tone: "warning", icon: PhoneCall },
+  INTERESTED: { tone: "info", icon: Bookmark },
+  ENROLLED: { tone: "success", icon: CheckCircle2 },
+  LOST: { tone: "neutral", icon: MinusCircle },
 };
 
 function formatSource(source: string): { label: string; badgeClass: string } {
+  const inquiryLabel = getSocialSourceLabel(source) ?? (source === "COHORT_INQUIRY" ? "Ficha del curso" : undefined);
+  if (inquiryLabel) {
+    return { label: inquiryLabel, badgeClass: "bg-primary/10 text-primary border-primary/20" };
+  }
   if (source.includes("LIBRO_RECLAMACIONES")) {
-    return { label: "Libro Reclamaciones", badgeClass: "bg-rose-500/10 text-rose-700 dark:text-rose-300 border-rose-500/20" };
+    return { label: "Libro Reclamaciones", badgeClass: "bg-[var(--error-surface)] text-[var(--error-text)] border-[var(--error-text)]/20" };
   }
   if (source.includes("BROCHURE")) {
-    return { label: "Temario PDF", badgeClass: "bg-indigo-500/10 text-indigo-700 dark:text-indigo-300 border-indigo-500/20" };
+    return { label: "Temario PDF", badgeClass: "bg-primary/10 text-primary border-primary/20" };
   }
   if (source.includes("EFECTIVO")) {
-    return { label: "Reserva Efectivo", badgeClass: "bg-amber-500/10 text-amber-700 border-amber-500/20" };
+    return { label: "Reserva Efectivo", badgeClass: "bg-[var(--warning)] text-[var(--warning-foreground)] border-[var(--warning-foreground)]/20" };
   }
   if (source.includes("CHECKOUT")) {
-    return { label: "Checkout Web", badgeClass: "bg-purple-500/10 text-purple-700 border-purple-500/20" };
+    return { label: "Checkout Web", badgeClass: "bg-primary/10 text-primary border-primary/20" };
   }
   if (source.includes("MANUAL") || source.includes("DIRECT")) {
-    return { label: "Ingreso Manual", badgeClass: "bg-slate-500/10 text-slate-700 border-slate-500/20" };
+    return { label: "Ingreso Manual", badgeClass: "bg-muted text-muted-foreground border-border" };
   }
-  return { label: "Web Landing", badgeClass: "bg-teal-500/10 text-teal-700 border-teal-500/20" };
+  return { label: "Web Landing", badgeClass: "bg-[var(--success)] text-[var(--success-foreground)] border-[var(--success-foreground)]/20" };
 }
 
 function cleanPhoneForWhatsApp(phone: string): string {
@@ -91,20 +133,26 @@ function cleanPhoneForWhatsApp(phone: string): string {
 }
 
 export default function ProspectsPage() {
+  const { user } = useAuth();
+  const isAdmin = Boolean(user?.roles?.includes("ADMIN"));
   const [items, setItems] = useState<Prospect[]>([]);
   const [users, setUsers] = useState<User[]>([]);
   const [cohorts, setCohorts] = useState<Cohort[]>([]);
-  const [stats, setStats] = useState<{ byStatus: Partial<Record<Status, number>>; overdue: number }>({
+  const [stats, setStats] = useState<{ byStatus: Partial<Record<Status, number>>; overdue: number; bySource?: SourceCounts[] }>({
     byStatus: {},
     overdue: 0,
   });
   const [selectedId, setSelectedId] = useState<string | null>(null);
+  const [requestedProspectId, setRequestedProspectId] = useState<string | null>(null);
+  const [mobileDetailOpen, setMobileDetailOpen] = useState(false);
+  const isCompact = useSyncExternalStore(subscribeToProspectLayout, () => window.matchMedia(compactProspects).matches, () => false);
   const [filter, setFilter] = useState("");
   const [cohortFilter, setCohortFilter] = useState("");
   const [assignedFilter, setAssignedFilter] = useState("");
   const [search, setSearch] = useState("");
   const [note, setNote] = useState("");
   const [loading, setLoading] = useState(true);
+  const activeRequest = useRef<AbortController | null>(null);
   const [saving, setSaving] = useState(false);
   const [page, setPage] = useState(1);
   const pageSize = 20;
@@ -112,7 +160,13 @@ export default function ProspectsPage() {
   const [view, setView] = useState<"list" | "board">("list");
   const [onlyDue, setOnlyDue] = useState(false);
   const isDue = (item: Prospect) => !!item.nextFollowUpAt && new Date(item.nextFollowUpAt) <= new Date() && !["ENROLLED", "LOST"].includes(item.status);
-  const visibleItems = items.filter(item => !onlyDue || isDue(item)).toSorted((a, b) => Number(isDue(b)) - Number(isDue(a)));
+  const visibleItems = items.toSorted((a, b) => Number(isDue(b)) - Number(isDue(a)));
+
+  function filterOverdue(enabled: boolean) {
+    setOnlyDue(enabled);
+    setRequestedProspectId(null);
+    setPage(1);
+  }
 
   // Modal para nuevo prospecto manual
   const [showCreateModal, setShowCreateModal] = useState(false);
@@ -130,51 +184,92 @@ export default function ProspectsPage() {
   });
 
   const load = useCallback(async () => {
-    setLoading(true);
+    activeRequest.current?.abort();
+    const request = new AbortController();
+    activeRequest.current = request;
+    const { signal } = request;
     try {
       const query = new URLSearchParams();
       if (filter) query.set("status", filter);
       if (cohortFilter) query.set("cohortId", cohortFilter);
       if (assignedFilter) query.set("assignedToId", assignedFilter);
       if (search.trim()) query.set("search", search.trim());
+      if (onlyDue) query.set("overdue", "true");
       query.set("page", String(page));
       query.set("limit", String(pageSize));
 
       const [prospects, summary, staffResponse, cohortsResponse] = await Promise.all([
-        fetchApi(`/prospects?${query}`),
-        fetchApi("/prospects/stats"),
-        fetchApi("/users?limit=100"),
-        fetchApi("/academic/public/cohorts").catch(() => []),
+        fetchApi(`/prospects?${query}`, { signal }),
+        fetchApi("/prospects/stats", { signal }),
+        isAdmin ? fetchApi("/users?limit=100", { signal }).catch(() => ({ data: [] })) : Promise.resolve({ data: [] }),
+        fetchApi("/academic/public/cohorts", { signal }).catch(() => []),
       ]);
+      if (signal.aborted) return;
 
       const staff = staffResponse?.data || staffResponse || [];
-      const prospectRows = prospects?.data || prospects || [];
-      setItems(prospectRows);
+      const prospectRows: Prospect[] = prospects?.data || prospects || [];
+      const targetId = requestedProspectId;
+      let resolvedRows = prospectRows;
+      if (targetId && !prospectRows.some((item) => item.id === targetId)) {
+        const directProspect = await fetchApi(`/prospects/${encodeURIComponent(targetId)}`, { signal }).catch(() => null) as Prospect | null;
+        if (signal.aborted) return;
+        if (directProspect?.id) {
+          resolvedRows = [directProspect, ...prospectRows];
+        }
+      }
+      setItems(resolvedRows);
       setTotal(prospects?.pagination?.total || prospectRows.length);
       setStats(summary || { byStatus: {}, overdue: 0 });
-      setUsers(staff.filter((user: User) => user.isActive !== false));
+      setUsers(staff.filter((u: User) => u.isActive !== false));
       setCohorts(cohortsResponse || []);
-      setSelectedId((current) =>
-        current && prospectRows.some((item: Prospect) => item.id === current)
-          ? current
-          : prospectRows[0]?.id || null,
-      );
+      setSelectedId((current) => {
+        if (current && resolvedRows.some((item) => item.id === current)) {
+          return current;
+        }
+        if (targetId && resolvedRows.some((item) => item.id === targetId)) {
+          return targetId;
+        }
+        return resolvedRows[0]?.id || null;
+      });
     } catch {
-      toast.error("No se pudieron cargar los prospectos");
+      if (!signal.aborted) toast.error("No se pudieron cargar los prospectos");
     } finally {
-      setLoading(false);
+      if (!signal.aborted) {
+        activeRequest.current = null;
+        setLoading(false);
+      }
     }
-  }, [filter, cohortFilter, assignedFilter, search, page]);
+  }, [filter, cohortFilter, assignedFilter, search, page, isAdmin, requestedProspectId, onlyDue]);
 
   useEffect(() => {
     const id = window.setTimeout(load, 250);
-    return () => window.clearTimeout(id);
+    const unsubscribe = subscribeLiveSync(() => void load());
+    return () => {
+      window.clearTimeout(id);
+      unsubscribe();
+      activeRequest.current?.abort();
+    };
   }, [load]);
 
   const selected = useMemo(
     () => items.find((item) => item.id === selectedId) || null,
     [items, selectedId],
   );
+  const welcomeMessage = selected ? `¡Hola, ${selected.name.split(" ")[0]}! Tu matrícula en ${selected.cohort?.course.name || "VALECODE"} está confirmada. Entra a Mis cursos en el campus para revisar el horario y preparar tu primera clase. Si necesitas ayuda para ingresar, escríbenos.` : "";
+  const welcomeNumber = selected?.phone ? cleanPhoneForWhatsApp(selected.phone) : "";
+  const welcomeHref = /^\d{8,15}$/.test(welcomeNumber)
+    ? `https://wa.me/${welcomeNumber}?text=${encodeURIComponent(welcomeMessage)}`
+    : selected?.email ? `mailto:${selected.email}?subject=${encodeURIComponent("Bienvenida a VALECODE")}&body=${encodeURIComponent(welcomeMessage)}` : undefined;
+  const advisors = new Map<string, Pick<User, "id" | "firstName" | "lastName">>(
+    (isAdmin ? users : []).map(person => [person.id, person]),
+  );
+  if (user) advisors.set(user.id, { id: user.id, firstName: user.firstName ?? "Mi cuenta", lastName: user.lastName ?? "" });
+  if (selected?.assignedTo) advisors.set(selected.assignedTo.id, selected.assignedTo);
+
+  function openProspect(id: string) {
+    setSelectedId(id);
+    setMobileDetailOpen(isCompact);
+  }
 
   const update = async (data: Record<string, unknown>) => {
     if (!selected) return;
@@ -185,7 +280,6 @@ export default function ProspectsPage() {
         body: JSON.stringify(data),
       });
       toast.success("Prospecto actualizado");
-      await load();
     } catch {
       toast.error("No se pudo actualizar");
     } finally {
@@ -203,7 +297,6 @@ export default function ProspectsPage() {
       });
       setNote("");
       toast.success("Nota registrada");
-      await load();
     } catch {
       toast.error("No se pudo guardar la nota");
     } finally {
@@ -252,7 +345,6 @@ export default function ProspectsPage() {
         message: "",
         nextFollowUpAt: "",
       });
-      await load();
     } catch (err) {
       toast.error(getErrorMessage(err, "No se pudo registrar el prospecto"));
     } finally {
@@ -273,17 +365,21 @@ export default function ProspectsPage() {
   ];
 
   const funnelSteps: Status[] = ["NEW", "CONTACTED", "INTERESTED", "ENROLLED"];
-  const funnelTotal = Math.max(
-    funnelSteps.reduce((sum, step) => sum + (stats.byStatus[step] || 0), 0),
-    1,
-  );
+  const funnelTotal = Object.values(stats.byStatus).reduce((sum, count) => sum + count, 0);
+  const totalsByChannel = new Map<string, { prospects: number; confirmed: number }>();
+  for (const row of stats.bySource ?? []) {
+    const channel = formatSource(row.source).label;
+    const totals = totalsByChannel.get(channel) ?? { prospects: 0, confirmed: 0 };
+    totalsByChannel.set(channel, { prospects: totals.prospects + row.prospects, confirmed: totals.confirmed + row.confirmed });
+  }
+  const channels = [...totalsByChannel.entries()].sort((a, b) => b[1].confirmed - a[1].confirmed || b[1].prospects - a[1].prospects);
 
-  const handleExportCsv = () => {
+  const handleExportExcel = async () => {
     if (!visibleItems.length) {
       toast.error("No hay prospectos visibles para exportar");
       return;
     }
-    const headers = ["Nombre", "Correo", "Telefono", "Programa", "Origen", "Estado", "Asesor", "Fecha Registro"];
+    const headers = ["Nombre", "Correo", "Teléfono", "Programa", "Origen", "Estado", "Asesor", "Fecha Registro"];
     const rows = visibleItems.map((p) => [
       p.name,
       p.email || "",
@@ -292,42 +388,272 @@ export default function ProspectsPage() {
       formatSource(p.source).label,
       labels[p.status],
       p.assignedTo ? `${p.assignedTo.firstName} ${p.assignedTo.lastName}` : "Sin asignar",
-      new Date(p.createdAt).toLocaleDateString("es-PE"),
+      new Date(p.createdAt),
     ]);
-    const csvContent =
-      "\uFEFF" +
-      [headers, ...rows]
-        .map((row) => row.map((cell) => `"${String(cell).replace(/"/g, '""')}"`).join(","))
-        .join("\n");
-    const blob = new Blob([csvContent], { type: "text/csv;charset=utf-8;" });
-    const url = URL.createObjectURL(blob);
-    const link = document.createElement("a");
-    link.href = url;
-    link.download = `prospectos-${new Date().toISOString().slice(0, 10)}.csv`;
-    document.body.appendChild(link);
-    link.click();
-    link.remove();
-    URL.revokeObjectURL(url);
-    toast.success("Reporte CSV de prospectos descargado");
+    try {
+      await downloadWorkbook(headers, rows, "prospectos-" + new Date().toISOString().slice(0, 10), "Prospectos");
+      toast.success("Reporte de prospectos descargado");
+    } catch { toast.error("No se pudo descargar el reporte de prospectos."); }
   };
+
+  const prospectDetails = selected && (
+    <>
+      {/* Header Profile & Status Selector */}
+      <div className="flex flex-col justify-between gap-4 sm:flex-row sm:items-start border-b pb-5">
+        <div className="min-w-0">
+          <div className="flex flex-wrap items-center gap-3">
+            <h2 className="text-2xl font-bold [overflow-wrap:anywhere] text-foreground">{selected.name}</h2>
+            <StatusBadge tone={crmToneMap[selected.status].tone} icon={crmToneMap[selected.status].icon}>
+              {labels[selected.status]}
+            </StatusBadge>
+          </div>
+          <p className="mt-1 text-xs text-muted-foreground">
+            Registrado el {new Date(selected.createdAt).toLocaleString("es-PE")}
+          </p>
+        </div>
+
+        <div className="flex items-center gap-2">
+          <label className="text-xs font-medium text-muted-foreground">Estado:</label>
+          <select
+            value={selected.status}
+            disabled={saving}
+            onChange={(e) =>
+              void update({
+                status: e.target.value,
+                markContacted: e.target.value === "CONTACTED",
+              })
+            }
+            className="h-9 rounded-lg border border-input bg-background px-3 text-xs font-semibold focus:outline-none focus:ring-2 focus:ring-primary/30"
+          >
+            {(Object.keys(labels) as Status[]).map((s) => (
+              <option key={s} value={s}>
+                {labels[s]}
+              </option>
+            ))}
+          </select>
+        </div>
+      </div>
+
+      {/* Direct Actions: WhatsApp & Email */}
+      <div className="flex flex-wrap items-center gap-2.5">
+        {selected.phone && (
+          <a
+            href={`https://wa.me/${cleanPhoneForWhatsApp(selected.phone)}?text=${encodeURIComponent(
+              `¡Hola ${selected.name.split(" ")[0]}! Te saluda el equipo de Admisiones de la academia. Vimos tu interés en ${
+                selected.cohort?.course?.name || "nuestros programas"
+              }. ¿En qué podemos ayudarte para tu inscripción?`,
+            )}`}
+            target="_blank"
+            rel="noreferrer"
+            className="inline-flex items-center gap-2 rounded-xl bg-emerald-600 px-4 py-2 text-xs font-semibold text-white shadow-sm hover:bg-emerald-700 transition"
+          >
+            <WhatsAppLogo className="size-5" />
+            Abrir WhatsApp directo
+          </a>
+        )}
+        {selected.email && (
+          <a
+            href={`mailto:${selected.email}?subject=${encodeURIComponent(
+              `Información sobre ${selected.cohort?.course?.name || "nuestra oferta académica"}`,
+            )}`}
+            className="inline-flex items-center gap-2 rounded-xl border border-border bg-background px-4 py-2 text-xs font-semibold hover:bg-muted transition"
+          >
+            <Mail className="h-4 w-4" />
+            Enviar correo
+          </a>
+        )}
+      </div>
+
+      {/* Contact and Academic Interest Cards */}
+      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+        <div className="min-w-0 rounded-xl border border-border/60 bg-muted/20 p-4 space-y-2">
+          <p className="text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">
+            Datos de Contacto
+          </p>
+          <div className="min-w-0">
+            <span className="text-xs text-muted-foreground">Correo:</span>
+            <p className="text-sm font-medium [overflow-wrap:anywhere] text-foreground">
+              {selected.email || "No registrado"}
+            </p>
+          </div>
+          <div className="min-w-0">
+            <span className="text-xs text-muted-foreground">Teléfono:</span>
+            <p className="text-sm font-medium tabular-nums text-foreground">
+              {selected.phone || "No registrado"}
+            </p>
+          </div>
+        </div>
+
+        <div className="rounded-xl border border-border/60 bg-muted/20 p-4 space-y-2">
+          <p className="text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">
+            Interés Académico y Origen
+          </p>
+          <div>
+            <span className="text-xs text-muted-foreground">Programa:</span>
+            <p className="text-sm font-medium text-foreground">
+              {selected.cohort?.course.name || selected.cohort?.name || "Consulta general"}
+            </p>
+          </div>
+          <div>
+            <span className="text-xs text-muted-foreground">Canal de origen:</span>
+            <p className="text-xs font-medium text-muted-foreground">
+              {formatSource(selected.source).label} ({selected.source})
+            </p>
+          </div>
+          <div>
+            <span className="text-xs text-muted-foreground">Matrícula</span>
+            {selected.enrollment && !selected.enrollment.deletedAt ? (
+              <Link href={`/dashboard/rrhh/enrollments?enrollment=${encodeURIComponent(selected.enrollment.id)}`} className="block text-sm font-semibold text-primary underline-offset-4 hover:underline">
+                {enrollmentLabels[selected.enrollment.status] ?? "Ver matrícula"}
+              </Link>
+            ) : <p className="text-sm text-muted-foreground">Sin matrícula vinculada</p>}
+          </div>
+        </div>
+      </div>
+
+      {selected.enrollment && !selected.enrollment.deletedAt && <ProspectJourney key={selected.id} prospectId={selected.id} welcomeHref={welcomeHref} />}
+
+      {/* Message */}
+      {selected.message && (
+        <div className="space-y-1.5">
+          <p className="text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">
+            Mensaje o consulta inicial
+          </p>
+          <p className="rounded-xl border border-border/60 bg-muted/10 p-3.5 text-sm leading-relaxed text-foreground whitespace-pre-wrap">
+            {selected.message}
+          </p>
+        </div>
+      )}
+
+      {/* Responsable & Próximo Seguimiento */}
+      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 rounded-xl border border-border/60 bg-card p-4">
+        <div className="space-y-1.5">
+          <label htmlFor="prospect-advisor" className="text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">
+            Asesor Responsable
+          </label>
+          <select
+            id="prospect-advisor"
+            value={selected.assignedTo?.id || ""}
+            disabled={saving}
+            onChange={(e) => void update({ assignedToId: e.target.value })}
+            className="h-10 w-full rounded-lg border border-input bg-background px-3 text-sm focus:outline-none focus:ring-2 focus:ring-primary/30"
+          >
+            <option value="">Sin asignar</option>
+            {[...advisors.values()].map((u) => (
+              <option key={u.id} value={u.id}>
+                {u.firstName} {u.lastName}
+              </option>
+            ))}
+          </select>
+        </div>
+
+        <div className="space-y-1.5">
+          <label htmlFor="prospect-follow-up" className="text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">
+            Próximo Seguimiento
+          </label>
+          <Input
+            id="prospect-follow-up"
+            key={`${selected.id}-${selected.nextFollowUpAt ?? ""}`}
+            type="datetime-local"
+            disabled={saving}
+            defaultValue={
+              selected.nextFollowUpAt
+                ? new Date(
+                    new Date(selected.nextFollowUpAt).getTime() -
+                      new Date(selected.nextFollowUpAt).getTimezoneOffset() * 60000,
+                  )
+                    .toISOString()
+                    .slice(0, 16)
+                : ""
+            }
+            onBlur={(event) => {
+              if (event.currentTarget.value === event.currentTarget.defaultValue) return;
+              void update({ nextFollowUpAt: event.currentTarget.value ? new Date(event.currentTarget.value).toISOString() : null });
+            }}
+            className="text-sm"
+          />
+          {selected.lastContactAt && <p className="text-xs text-muted-foreground">Último contacto {new Date(selected.lastContactAt).toLocaleString("es-PE", { dateStyle: "medium", timeStyle: "short", timeZone: "America/Lima" })}</p>}
+        </div>
+      </div>
+
+      {/* Follow-up Notes Timeline */}
+      <div className="space-y-3 pt-2">
+        <h3 className="text-sm font-semibold text-foreground">
+          Bitácora de seguimiento ({selected.notes.length})
+        </h3>
+
+        <div className="flex gap-2">
+          <Input
+            value={note}
+            onChange={(e) => setNote(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === "Enter") void addNote();
+            }}
+            placeholder="Escribe una nota de la llamada o acuerdo..."
+            className="text-sm"
+          />
+          <Button onClick={addNote} disabled={saving || !note.trim()} className="gap-1.5">
+            <MessageSquarePlus className="h-4 w-4" />
+            Añadir
+          </Button>
+        </div>
+
+        <div className="max-h-56 space-y-2.5 overflow-y-auto pr-1">
+          {selected.notes.map((n) => (
+            <div
+              key={n.id}
+              className="rounded-xl border border-border/60 bg-muted/20 p-3 space-y-1"
+            >
+              <p className="text-sm text-foreground whitespace-pre-wrap">{n.content}</p>
+              <p className="text-[11px] text-muted-foreground">
+                {n.author ? `Por ${n.author.firstName} ${n.author.lastName}` : "Formulario de informes"} ·{" "}
+                {new Date(n.createdAt).toLocaleString("es-PE")}
+              </p>
+            </div>
+          ))}
+          {!selected.notes.length && (
+            <p className="py-4 text-center text-xs text-muted-foreground">
+              Aún no hay notas registradas para este candidato.
+            </p>
+          )}
+        </div>
+      </div>
+    </>
+  );
 
   return (
     <div className="space-y-6">
       <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
+        <QueryState onChange={params => {
+          const id = params.get("prospect");
+          const nextSearch = params.get("search");
+          setRequestedProspectId(id);
+          if (!id && nextSearch === null) return;
+          setSearch(nextSearch ?? "");
+          setFilter("");
+          setCohortFilter("");
+          setAssignedFilter("");
+          setOnlyDue(false);
+          setView("list");
+          setPage(1);
+          setSelectedId(id);
+          setMobileDetailOpen(Boolean(id) && isCompact);
+        }} />
         <PageHeader
           eyebrow="Admisiones y Ventas"
           title="Gestión de Prospectos"
           description="Monitorea las oportunidades de matrícula, canal de contacto y próximos seguimientos."
         />
         <div className="flex flex-wrap items-center gap-2 self-start sm:self-auto">
+          <Button asChild variant="outline"><Link href="/dashboard/admissions">Bandeja de Admisión</Link></Button>
           <Button
             type="button"
             variant="outline"
-            onClick={handleExportCsv}
+            onClick={handleExportExcel}
             className="gap-2 rounded-xl shadow-sm cursor-pointer"
           >
             <Download className="h-4 w-4" />
-            Exportar CSV
+            Exportar Excel
           </Button>
           <Button
             onClick={() => setShowCreateModal(true)}
@@ -340,11 +666,18 @@ export default function ProspectsPage() {
       </div>
 
       {/* KPI Cards */}
-      <div className="grid gap-3 sm:grid-cols-4">
+      <div className="grid grid-cols-1 gap-3 sm:grid-cols-4">
         {statCards.map((stat) => (
           <MetricCard key={stat.label} {...stat} />
         ))}
       </div>
+
+      {stats.overdue > 0 && !onlyDue && (
+        <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-[var(--warning-foreground)]/20 bg-[var(--warning)] px-4 py-3 text-[var(--warning-foreground)]">
+          <p className="flex items-center gap-2 text-sm font-semibold"><CalendarClock className="size-4" aria-hidden="true" />{stats.overdue} {stats.overdue === 1 ? "prospecto necesita seguimiento" : "prospectos necesitan seguimiento"}</p>
+          <Button type="button" size="sm" variant="outline" className="bg-card text-foreground" onClick={() => { setFilter(""); setCohortFilter(""); setAssignedFilter(""); setSearch(""); filterOverdue(true); }}>Ver seguimientos vencidos</Button>
+        </div>
+      )}
 
       {/* Funnel Section */}
       <section
@@ -354,29 +687,25 @@ export default function ProspectsPage() {
         <div className="flex flex-col gap-1 sm:flex-row sm:items-end sm:justify-between">
           <div>
             <h2 id="prospect-funnel-title" className="font-semibold text-foreground">
-              Embudo comercial de admisiones
+              Prospectos por etapa
             </h2>
             <p className="text-sm text-muted-foreground">
               Haz clic en cada etapa para filtrar rápidamente a los candidatos.
             </p>
           </div>
-          <span className="text-xs font-semibold uppercase tracking-[0.14em] text-muted-foreground">
-            Pipeline de conversión
-          </span>
         </div>
 
         <div className="mt-5 grid gap-2 sm:grid-cols-4">
-          {funnelSteps.map((step, index) => {
+          {funnelSteps.map((step) => {
             const count = stats.byStatus[step] || 0;
-            const previous =
-              index === 0 ? funnelTotal : stats.byStatus[funnelSteps[index - 1]] || 0;
-            const conversion = previous > 0 ? Math.round((count / previous) * 100) : 0;
+            const share = funnelTotal > 0 ? Math.round((count / funnelTotal) * 100) : 0;
             const isSelected = filter === step;
 
             return (
               <button
                 key={step}
                 type="button"
+                aria-pressed={isSelected}
                 onClick={() => {
                   setFilter(isSelected ? "" : step);
                   setPage(1);
@@ -387,31 +716,18 @@ export default function ProspectsPage() {
                     : "border-border/70 bg-background hover:-translate-y-px hover:border-primary/40 hover:shadow-sm"
                 }`}
               >
-                <div className="flex items-center justify-between gap-2">
-                  <span
-                    className={`h-2.5 w-2.5 rounded-full ${
-                      step === "NEW"
-                        ? "bg-blue-500"
-                        : step === "CONTACTED"
-                        ? "bg-amber-500"
-                        : step === "INTERESTED"
-                        ? "bg-purple-500"
-                        : "bg-emerald-500"
-                    }`}
-                  />
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <StatusBadge tone={crmToneMap[step].tone} icon={crmToneMap[step].icon}>{labels[step]}</StatusBadge>
                   <span className="text-xs text-muted-foreground">
-                    {index === 0 ? "Total base" : `${conversion}% desde anterior`}
+                    {share}% del total
                   </span>
                 </div>
-                <p className="mt-3 text-xs font-semibold uppercase tracking-wider text-muted-foreground">
-                  {labels[step]}
-                </p>
-                <p className="mt-1 text-2xl font-bold text-foreground">{count}</p>
+                <p className="mt-3 text-2xl font-bold text-foreground">{count}</p>
                 <div className="mt-3 h-1.5 overflow-hidden rounded-full bg-muted">
                   <div
                     className="h-full rounded-full bg-primary transition-all"
                     style={{
-                      width: `${Math.min(100, Math.max(4, (count / funnelTotal) * 100))}%`,
+                      width: `${share}%`,
                     }}
                   />
                 </div>
@@ -421,8 +737,21 @@ export default function ProspectsPage() {
         </div>
       </section>
 
+      {channels.length > 0 && <details className="rounded-2xl border bg-card p-4 sm:p-5">
+        <summary className="cursor-pointer font-semibold">Matrículas por canal de origen</summary>
+        <p className="mt-2 text-sm text-muted-foreground">Histórico de prospectos y sus matrículas confirmadas vinculadas.</p>
+        <dl className="mt-3 divide-y">
+          {channels.map(([channel, counts]) => (
+            <div key={channel} className="grid gap-1 py-2 text-sm sm:grid-cols-[minmax(0,1fr)_auto]">
+              <dt className="font-medium">{channel}</dt>
+              <dd className="tabular-nums text-muted-foreground">{counts.prospects} {counts.prospects === 1 ? "prospecto" : "prospectos"} · {counts.confirmed} {counts.confirmed === 1 ? "matrícula" : "matrículas"}</dd>
+            </div>
+          ))}
+        </dl>
+      </details>}
+
       {/* Unified Filter Bar */}
-      <div className="grid gap-3 rounded-xl border border-border/70 bg-card p-3 shadow-sm sm:grid-cols-12 sm:items-center">
+      <div className="grid grid-cols-1 gap-3 rounded-xl border border-border/70 bg-card p-3 shadow-sm sm:grid-cols-12 sm:items-center">
         <div className="relative sm:col-span-4">
           <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
           <Input
@@ -463,7 +792,7 @@ export default function ProspectsPage() {
             }}
             className="h-10 w-full rounded-lg border border-input bg-background px-3 text-sm focus:outline-none focus:ring-2 focus:ring-primary/30"
           >
-            <option value="">Todas las cohortes / cursos</option>
+            <option value="">Todas las ediciones / cursos</option>
             {cohorts.map((c) => (
               <option key={c.id} value={c.id}>
                 {c.course?.name || c.name}
@@ -492,8 +821,8 @@ export default function ProspectsPage() {
       </div>
 
       {/* Main Split Layout: List & Detail */}
-      <div className="flex flex-wrap items-center justify-between gap-3"><div className="inline-flex rounded-xl border border-border bg-card p-1" role="group" aria-label="Presentación de prospectos"><Button size="sm" variant={view === "list" ? "default" : "ghost"} aria-pressed={view === "list"} onClick={() => setView("list")}>Lista y ficha</Button><Button size="sm" variant={view === "board" ? "default" : "ghost"} aria-pressed={view === "board"} onClick={() => setView("board")}>Tablero por etapas</Button></div><label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={onlyDue} onChange={event => setOnlyDue(event.target.checked)} />Seguimientos vencidos en esta página</label></div>
-      {view === "board" && !loading && <section aria-label="Tablero comercial" className="space-y-3"><p className="text-xs text-muted-foreground">Mostrando {visibleItems.length} de los {total} resultados. Los filtros y la paginación también se aplican al tablero.</p><div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-5">{(Object.keys(labels) as Status[]).map(status => <div key={status} className="min-w-0 rounded-xl border border-border bg-muted/40 p-3"><h2 className="mb-3 flex items-center justify-between !text-sm">{labels[status]}<span className="text-xs text-muted-foreground">{visibleItems.filter(item => item.status === status).length}</span></h2><div className="space-y-2">{visibleItems.filter(item => item.status === status).map(item => <button type="button" key={item.id} onClick={() => setSelectedId(item.id)} aria-pressed={selectedId === item.id} className={`w-full rounded-xl border bg-card p-3 text-left shadow-sm ${selectedId === item.id ? "border-primary ring-1 ring-primary/20" : "border-border hover:border-primary/40"}`}><p className="text-sm font-semibold">{item.name}</p><p className="mt-1 truncate text-xs text-muted-foreground">{item.cohort?.course.name || "Consulta general"}</p><p className={`mt-3 text-xs ${isDue(item) ? "font-semibold text-rose-600 dark:text-rose-400" : "text-muted-foreground"}`}>{item.nextFollowUpAt ? `${isDue(item) ? "Vencido · " : "Contacto · "}${new Date(item.nextFollowUpAt).toLocaleDateString("es-PE")}` : "Sin seguimiento programado"}</p></button>)}{!visibleItems.some(item => item.status === status) && <p className="py-5 text-center text-xs text-muted-foreground">Sin registros en esta página</p>}</div></div>)}</div></section>}
+      <div className="flex flex-wrap items-center justify-between gap-3"><div className="inline-flex max-w-full flex-wrap rounded-xl border border-border bg-card p-1" role="group" aria-label="Presentación de prospectos"><Button size="sm" variant={view === "list" ? "default" : "ghost"} aria-pressed={view === "list"} onClick={() => setView("list")}>Lista y ficha</Button><Button size="sm" variant={view === "board" ? "default" : "ghost"} aria-pressed={view === "board"} onClick={() => setView("board")}>Tablero por etapas</Button></div><label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={onlyDue} onChange={event => filterOverdue(event.target.checked)} />Solo seguimientos vencidos</label></div>
+      {view === "board" && !loading && <section aria-label="Tablero comercial" className="space-y-3"><p className="text-xs text-muted-foreground tabular-nums">Mostrando {visibleItems.length} de los {total} resultados. Los filtros y la paginación también se aplican al tablero.</p><div className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-5">{(Object.keys(labels) as Status[]).map(status => <div key={status} className="min-w-0 rounded-xl border border-border bg-muted/40 p-3"><h2 className="mb-3 flex items-center justify-between !text-sm">{labels[status]}<span className="text-xs tabular-nums text-muted-foreground">{visibleItems.filter(item => item.status === status).length}</span></h2><div className="space-y-2">{visibleItems.filter(item => item.status === status).map(item => <button type="button" key={item.id} onClick={() => openProspect(item.id)} aria-haspopup={isCompact ? "dialog" : undefined} aria-pressed={selectedId === item.id} className={`w-full rounded-xl border bg-card p-3 text-left shadow-sm ${selectedId === item.id ? "border-primary ring-1 ring-primary/20" : "border-border hover:border-primary/40"}`}><p className="text-sm font-semibold">{item.name}</p><p className="mt-1 truncate text-xs text-muted-foreground">{item.cohort?.course.name || "Consulta general"}</p><p className={`mt-3 text-xs tabular-nums ${isDue(item) ? "font-semibold text-[var(--error-text)]" : "text-muted-foreground"}`}>{item.nextFollowUpAt ? `${isDue(item) ? "Vencido · " : "Contacto · "}${new Date(item.nextFollowUpAt).toLocaleDateString("es-PE")}` : "Sin seguimiento programado"}</p></button>)}{!visibleItems.some(item => item.status === status) && <p className="py-5 text-center text-xs text-muted-foreground">Sin registros en esta página</p>}</div></div>)}</div></section>}
       {loading ? (
         <div className="flex h-64 items-center justify-center">
           <Loader2 className="h-7 w-7 animate-spin text-primary" />
@@ -501,7 +830,7 @@ export default function ProspectsPage() {
       ) : (
         <div className={`grid min-h-[400px] overflow-hidden rounded-2xl border border-border/70 bg-card shadow-sm ${view === "list" ? "lg:grid-cols-[0.85fr_1.15fr]" : ""}`}>
           {/* Left Column: Prospect List */}
-          <div hidden={view === "board"} className="max-h-[720px] divide-y divide-border/60 overflow-y-auto border-b lg:border-b-0 lg:border-r border-border/70">
+          <div hidden={view === "board"} className="max-h-[720px] divide-y divide-border/60 overflow-y-auto overscroll-contain border-b lg:border-b-0 lg:border-r border-border/70">
             {visibleItems.map((p) => {
               const sourceInfo = formatSource(p.source);
               const isOverdue =
@@ -513,7 +842,9 @@ export default function ProspectsPage() {
               return (
                 <button
                   key={p.id}
-                  onClick={() => setSelectedId(p.id)}
+                  type="button"
+                  onClick={() => openProspect(p.id)}
+                  aria-haspopup={isCompact ? "dialog" : undefined}
                   className={`w-full p-4 text-left transition hover:bg-muted/50 ${
                     selectedId === p.id ? "bg-primary/5 ring-1 ring-primary/20" : ""
                   }`}
@@ -525,7 +856,7 @@ export default function ProspectsPage() {
                         {isOverdue && (
                           <span
                             title="Seguimiento vencido"
-                            className="flex h-2 w-2 rounded-full bg-rose-500 animate-pulse"
+                            className="flex h-2 w-2 rounded-full bg-[var(--error-text)]"
                           />
                         )}
                       </div>
@@ -533,13 +864,9 @@ export default function ProspectsPage() {
                         {p.cohort?.course.name || "Consulta general"}
                       </p>
                     </div>
-                    <span
-                      className={`shrink-0 rounded-full border px-2 py-0.5 text-[10px] font-semibold ${
-                        colors[p.status]
-                      }`}
-                    >
+                    <StatusBadge tone={crmToneMap[p.status].tone} icon={crmToneMap[p.status].icon} className="shrink-0 text-[10px]">
                       {labels[p.status]}
-                    </span>
+                    </StatusBadge>
                   </div>
 
                   <div className="mt-3 flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
@@ -576,222 +903,11 @@ export default function ProspectsPage() {
 
           {/* Right Column: Selected Prospect Detail */}
           {selected ? (
-            <div className="p-6 lg:p-7 space-y-6 overflow-y-auto max-h-[720px]">
-              {/* Header Profile & Status Selector */}
-              <div className="flex flex-col justify-between gap-4 sm:flex-row sm:items-start border-b pb-5">
-                <div>
-                  <div className="flex items-center gap-3">
-                    <h2 className="text-2xl font-bold text-foreground">{selected.name}</h2>
-                    <span
-                      className={`rounded-full border px-2.5 py-1 text-xs font-semibold ${
-                        colors[selected.status]
-                      }`}
-                    >
-                      {labels[selected.status]}
-                    </span>
-                  </div>
-                  <p className="mt-1 text-xs text-muted-foreground">
-                    Registrado el {new Date(selected.createdAt).toLocaleString("es-PE")}
-                  </p>
-                </div>
-
-                <div className="flex items-center gap-2">
-                  <label className="text-xs font-medium text-muted-foreground">Estado:</label>
-                  <select
-                    value={selected.status}
-                    disabled={saving}
-                    onChange={(e) =>
-                      void update({
-                        status: e.target.value,
-                        markContacted: e.target.value === "CONTACTED",
-                      })
-                    }
-                    className="h-9 rounded-lg border border-input bg-background px-3 text-xs font-semibold focus:outline-none focus:ring-2 focus:ring-primary/30"
-                  >
-                    {(Object.keys(labels) as Status[]).map((s) => (
-                      <option key={s} value={s}>
-                        {labels[s]}
-                      </option>
-                    ))}
-                  </select>
-                </div>
-              </div>
-
-              {/* Direct Actions: WhatsApp & Email */}
-              <div className="flex flex-wrap items-center gap-2.5">
-                {selected.phone && (
-                  <a
-                    href={`https://wa.me/${cleanPhoneForWhatsApp(selected.phone)}?text=${encodeURIComponent(
-                      `¡Hola ${selected.name.split(" ")[0]}! Te saluda el equipo de Admisiones de la academia. Vimos tu interés en ${
-                        selected.cohort?.course?.name || "nuestros programas"
-                      }. ¿En qué podemos ayudarte para tu inscripción?`,
-                    )}`}
-                    target="_blank"
-                    rel="noreferrer"
-                    className="inline-flex items-center gap-2 rounded-xl bg-emerald-600 px-4 py-2 text-xs font-semibold text-white shadow-sm hover:bg-emerald-700 transition"
-                  >
-                    <MessageCircle className="h-4 w-4" />
-                    Abrir WhatsApp directo
-                  </a>
-                )}
-                {selected.email && (
-                  <a
-                    href={`mailto:${selected.email}?subject=${encodeURIComponent(
-                      `Información sobre ${selected.cohort?.course?.name || "nuestra oferta académica"}`,
-                    )}`}
-                    className="inline-flex items-center gap-2 rounded-xl border border-border bg-background px-4 py-2 text-xs font-semibold hover:bg-muted transition"
-                  >
-                    <Mail className="h-4 w-4" />
-                    Enviar correo
-                  </a>
-                )}
-              </div>
-
-              {/* Contact and Academic Interest Cards */}
-              <div className="grid gap-4 sm:grid-cols-2">
-                <div className="rounded-xl border border-border/60 bg-muted/20 p-4 space-y-2">
-                  <p className="text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">
-                    Datos de Contacto
-                  </p>
-                  <div>
-                    <span className="text-xs text-muted-foreground">Correo:</span>
-                    <p className="text-sm font-medium text-foreground">
-                      {selected.email || "No registrado"}
-                    </p>
-                  </div>
-                  <div>
-                    <span className="text-xs text-muted-foreground">Teléfono:</span>
-                    <p className="text-sm font-medium text-foreground">
-                      {selected.phone || "No registrado"}
-                    </p>
-                  </div>
-                </div>
-
-                <div className="rounded-xl border border-border/60 bg-muted/20 p-4 space-y-2">
-                  <p className="text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">
-                    Interés Académico y Origen
-                  </p>
-                  <div>
-                    <span className="text-xs text-muted-foreground">Programa:</span>
-                    <p className="text-sm font-medium text-foreground">
-                      {selected.cohort?.course.name || selected.cohort?.name || "Consulta general"}
-                    </p>
-                  </div>
-                  <div>
-                    <span className="text-xs text-muted-foreground">Canal de origen:</span>
-                    <p className="text-xs font-medium text-muted-foreground">
-                      {formatSource(selected.source).label} ({selected.source})
-                    </p>
-                  </div>
-                </div>
-              </div>
-
-              {/* Message */}
-              {selected.message && (
-                <div className="space-y-1.5">
-                  <p className="text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">
-                    Mensaje o consulta inicial
-                  </p>
-                  <p className="rounded-xl border border-border/60 bg-muted/10 p-3.5 text-sm leading-relaxed text-foreground whitespace-pre-wrap">
-                    {selected.message}
-                  </p>
-                </div>
-              )}
-
-              {/* Responsable & Próximo Seguimiento */}
-              <div className="grid gap-4 sm:grid-cols-2 rounded-xl border border-border/60 bg-card p-4">
-                <div className="space-y-1.5">
-                  <label className="text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">
-                    Asesor Responsable
-                  </label>
-                  <select
-                    value={selected.assignedTo?.id || ""}
-                    disabled={saving}
-                    onChange={(e) => void update({ assignedToId: e.target.value })}
-                    className="h-10 w-full rounded-lg border border-input bg-background px-3 text-sm focus:outline-none focus:ring-2 focus:ring-primary/30"
-                  >
-                    <option value="">Sin asignar</option>
-                    {users.map((u) => (
-                      <option key={u.id} value={u.id}>
-                        {u.firstName} {u.lastName}
-                      </option>
-                    ))}
-                  </select>
-                </div>
-
-                <div className="space-y-1.5">
-                  <label className="text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">
-                    Próximo Seguimiento
-                  </label>
-                  <Input
-                    type="datetime-local"
-                    value={
-                      selected.nextFollowUpAt
-                        ? new Date(
-                            new Date(selected.nextFollowUpAt).getTime() -
-                              new Date(selected.nextFollowUpAt).getTimezoneOffset() * 60000,
-                          )
-                            .toISOString()
-                            .slice(0, 16)
-                        : ""
-                    }
-                    onChange={(e) =>
-                      void update({
-                        nextFollowUpAt: e.target.value
-                          ? new Date(e.target.value).toISOString()
-                          : null,
-                      })
-                    }
-                    className="text-sm"
-                  />
-                </div>
-              </div>
-
-              {/* Follow-up Notes Timeline */}
-              <div className="space-y-3 pt-2">
-                <h3 className="text-sm font-semibold text-foreground">
-                  Bitácora de seguimiento ({selected.notes.length})
-                </h3>
-
-                <div className="flex gap-2">
-                  <Input
-                    value={note}
-                    onChange={(e) => setNote(e.target.value)}
-                    onKeyDown={(e) => {
-                      if (e.key === "Enter") void addNote();
-                    }}
-                    placeholder="Escribe una nota de la llamada o acuerdo..."
-                    className="text-sm"
-                  />
-                  <Button onClick={addNote} disabled={saving || !note.trim()} className="gap-1.5">
-                    <MessageSquarePlus className="h-4 w-4" />
-                    Añadir
-                  </Button>
-                </div>
-
-                <div className="max-h-56 space-y-2.5 overflow-y-auto pr-1">
-                  {selected.notes.map((n) => (
-                    <div
-                      key={n.id}
-                      className="rounded-xl border border-border/60 bg-muted/20 p-3 space-y-1"
-                    >
-                      <p className="text-sm text-foreground whitespace-pre-wrap">{n.content}</p>
-                      <p className="text-[11px] text-muted-foreground">
-                        Por {n.author.firstName} {n.author.lastName} ·{" "}
-                        {new Date(n.createdAt).toLocaleString("es-PE")}
-                      </p>
-                    </div>
-                  ))}
-                  {!selected.notes.length && (
-                    <p className="py-4 text-center text-xs text-muted-foreground">
-                      Aún no hay notas registradas para este candidato.
-                    </p>
-                  )}
-                </div>
-              </div>
+            <div className="hidden max-h-[720px] space-y-6 overflow-y-auto overscroll-contain p-7 lg:block">
+              {!isCompact && prospectDetails}
             </div>
           ) : (
-            <div className="flex h-full min-h-[400px] flex-col items-center justify-center p-8 text-center text-muted-foreground">
+            <div className="hidden h-full min-h-[400px] flex-col items-center justify-center p-8 text-center text-muted-foreground lg:flex">
               <Users className="h-12 w-12 stroke-[1.5] text-muted-foreground/40" />
               <p className="mt-3 text-base font-medium">Selecciona un prospecto</p>
               <p className="mt-1 text-xs">
@@ -809,6 +925,17 @@ export default function ProspectsPage() {
         total={total}
         onPageChange={setPage}
       />
+
+      {isCompact && mobileDetailOpen && selected && (
+        <Modal title={selected.name} onClose={() => setMobileDetailOpen(false)} dismissOnOutside>
+          <div className="w-full max-w-xl self-start space-y-5 rounded-xl border border-border bg-card p-4">
+            <Button type="button" variant="ghost" onClick={() => setMobileDetailOpen(false)}>
+              <ArrowLeft className="size-4" aria-hidden="true" /> Volver a la lista
+            </Button>
+            {prospectDetails}
+          </div>
+        </Modal>
+      )}
 
       {/* Modal: Nuevo Prospecto Manual */}
       {showCreateModal && (
@@ -844,7 +971,7 @@ export default function ProspectsPage() {
                 />
               </div>
 
-              <div className="grid gap-3 sm:grid-cols-2">
+              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                 <div>
                   <label className="text-xs font-semibold uppercase text-muted-foreground">
                     Teléfono / WhatsApp
@@ -870,7 +997,7 @@ export default function ProspectsPage() {
                 </div>
               </div>
 
-              <div className="grid gap-3 sm:grid-cols-2">
+              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                 <div>
                   <label className="text-xs font-semibold uppercase text-muted-foreground">
                     Programa de interés
@@ -909,7 +1036,7 @@ export default function ProspectsPage() {
                 </div>
               </div>
 
-              <div className="grid gap-3 sm:grid-cols-2">
+              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                 <div>
                   <label className="text-xs font-semibold uppercase text-muted-foreground">
                     Canal de origen
@@ -922,7 +1049,9 @@ export default function ProspectsPage() {
                     <option value="MANUAL">Ingreso Manual (Venta directa)</option>
                     <option value="WHATSAPP">WhatsApp directo</option>
                     <option value="LLAMADA">Llamada telefónica</option>
-                    <option value="FACEBOOK">Facebook / Instagram</option>
+                    <option value="FACEBOOK">Facebook</option>
+                    <option value="INSTAGRAM">Instagram</option>
+                    <option value="TIKTOK">TikTok</option>
                     <option value="REFERIDO">Referido por alumno</option>
                   </select>
                 </div>

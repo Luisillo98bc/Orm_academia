@@ -1,10 +1,14 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import { useRouter } from "next/navigation";
 import Image from "next/image";
-import { Award, Building2, Globe2, KeyRound, Loader2, Megaphone, Save, ShieldCheck } from "lucide-react";
+import { Award, Building2, Globe2, KeyRound, Loader2, Megaphone, Save, ShieldCheck, Wallet } from "lucide-react";
 import { toast } from "sonner";
-import { fetchApi } from "@/lib/api";
+import { fetchApi, getErrorMessage } from "@/lib/api";
+import { invalidateCatalogCache } from "@/lib/catalog-cache";
+import { BRANDING_CHANGED } from "@/components/brand-logo";
+import { LogoField } from "@/components/dashboard/logo-field";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -12,18 +16,24 @@ import type { CertificateTemplateSettings, PlatformSettings } from "@/types/doma
 import { WorkspaceTabs } from "@/components/dashboard/workspace-tabs";
 import { PageHeader } from "@/components/dashboard/page-header";
 import { WhatsAppLogo } from "@/components/whatsapp-logo";
+import { ACADEMY_NAME, VALECODE_ASSETS } from "@/lib/brand";
 import { useUnsavedChanges } from "@/lib/use-unsaved-changes";
 
 const emptySettings = {
-  academyName: "Academia Virtual",
+  academyName: ACADEMY_NAME,
   legalName: "",
   taxId: "",
   tagline: "",
   description: "",
-  logoUrl: "",
-  faviconUrl: "",
-  primaryColor: "#2563eb",
+  logoUrl: String(VALECODE_ASSETS.light),
+  darkLogoUrl: String(VALECODE_ASSETS.dark),
+  faviconUrl: String(VALECODE_ASSETS.icon192),
+  primaryColor: "#064883",
   whatsappNumber: "",
+  yapeNumber: "",
+  yapeHolder: "",
+  plinNumber: "",
+  plinHolder: "",
   supportEmail: "",
   salesEmail: "",
   address: "",
@@ -42,15 +52,20 @@ const emptySettings = {
 
 const defaultCertificateTemplate: CertificateTemplateSettings = {
   version: "v1",
-  primaryColor: "#0ea5e9",
-  academyLabel: "ACADEMIA VIRTUAL",
+  primaryColor: "#064883",
+  academyLabel: ACADEMY_NAME,
   completionTitle: "CERTIFICADO DE FINALIZACIÓN",
   gradesTitle: "CERTIFICADO DE NOTAS",
   signatureLabel: "Dirección Académica",
 };
 
+const logoKeys = ["logoUrl", "darkLogoUrl"] as const;
+type LogoKey = (typeof logoKeys)[number];
+
 export default function SettingsPage() {
+  const router = useRouter();
   const [settings, setSettings] = useState(emptySettings);
+  const [logoFiles, setLogoFiles] = useState<Partial<Record<LogoKey, File>>>({});
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [twoFactorEnabled, setTwoFactorEnabled] = useState(false);
@@ -60,7 +75,7 @@ export default function SettingsPage() {
   const [certificateTemplate, setCertificateTemplate] = useState<CertificateTemplateSettings>(defaultCertificateTemplate);
   const [saved, setSaved] = useState("");
   const current = JSON.stringify({ settings, certificateTemplate });
-  const dirty = !!saved && current !== saved;
+  const dirty = !!saved && (current !== saved || logoKeys.some((key) => logoFiles[key]));
   useUnsavedChanges(dirty, { title: "¿Salir sin guardar la configuración?", description: "Los cambios de esta pantalla se perderán. Guarda la configuración antes de salir para aplicarlos." });
 
   useEffect(() => {
@@ -82,16 +97,42 @@ export default function SettingsPage() {
   }, []);
 
   const update = (key: keyof typeof settings, value: string) => setSettings((current) => ({ ...current, [key]: value }));
+  const setLogoUrl = (key: LogoKey, value: string) => {
+    update(key, value);
+    setLogoFiles((previous) => ({ ...previous, [key]: undefined }));
+  };
+  const setLogoFile = (key: LogoKey, file: File) => {
+    update(key, "");
+    setLogoFiles((previous) => ({ ...previous, [key]: file }));
+  };
   const updateCertificateTemplate = (key: keyof CertificateTemplateSettings, value: string) => setCertificateTemplate((current) => ({ ...current, [key]: value }));
 
   const save = async () => {
     setSaving(true);
     try {
-      await fetchApi("/settings", { method: "PATCH", body: JSON.stringify({ ...settings, certificateTemplate }) });
-      setSaved(current);
+      const payload = { ...settings, certificateTemplate };
+      if (logoKeys.some((key) => logoFiles[key])) {
+        const form = new FormData();
+        form.set("settings", JSON.stringify(payload));
+        for (const key of logoKeys) {
+          const file = logoFiles[key];
+          if (file) form.set(key, file);
+        }
+        const updated = (await fetchApi("/settings/with-logos", { method: "PATCH", body: form })) as PlatformSettings;
+        const logos = { logoUrl: updated.logoUrl ?? "", darkLogoUrl: updated.darkLogoUrl ?? "" };
+        setSettings((previous) => ({ ...previous, ...logos }));
+        setLogoFiles({});
+        setSaved(JSON.stringify({ settings: { ...settings, ...logos }, certificateTemplate }));
+      } else {
+        await fetchApi("/settings", { method: "PATCH", body: JSON.stringify(payload) });
+        setSaved(current);
+      }
+      invalidateCatalogCache("settings");
+      window.dispatchEvent(new Event(BRANDING_CHANGED));
+      router.refresh();
       toast.success("Configuración institucional actualizada");
-    } catch {
-      toast.error("No se pudo guardar la configuración");
+    } catch (error: unknown) {
+      toast.error(getErrorMessage(error, "No se pudo guardar la configuración"));
     } finally {
       setSaving(false);
     }
@@ -159,14 +200,16 @@ export default function SettingsPage() {
       <WorkspaceTabs label="Secciones de configuración" tabs={[
         { id: "institution", label: "Institución", content: <section className="dashboard-panel p-6"><div className="mb-6 flex items-center gap-3"><Building2 className="h-5 w-5 text-primary" /><div><h2 className="font-semibold">Identidad institucional</h2><p className="text-sm text-muted-foreground">Información corporativa y recursos de marca.</p></div></div>
         <div className="grid gap-5 md:grid-cols-2">
-          {field("academyName", "Nombre comercial", "Academia Virtual")}
+          {field("academyName", "Nombre comercial", ACADEMY_NAME)}
           {field("legalName", "Razón social", "Empresa Educativa S.A.C.")}
           {field("taxId", "RUC / Identificación fiscal", "20123456789")}
-          {field("tagline", "Eslogan", "Formación que transforma")}
-          {field("logoUrl", "URL del logotipo", "https://...")}
+          {field("tagline", "Eslogan", "Clases virtuales en vivo")}
+          <LogoField id="logoUrl" label="Logo para modo claro" value={settings.logoUrl} file={logoFiles.logoUrl} disabled={saving}
+            onUrlChange={(value) => setLogoUrl("logoUrl", value)} onFileChange={(file) => setLogoFile("logoUrl", file)} />
+          <LogoField id="darkLogoUrl" label="Logo para modo oscuro" dark value={settings.darkLogoUrl} file={logoFiles.darkLogoUrl} disabled={saving}
+            onUrlChange={(value) => setLogoUrl("darkLogoUrl", value)} onFileChange={(file) => setLogoFile("darkLogoUrl", file)} />
           {field("faviconUrl", "URL del favicon", "https://...")}
-          <div className="space-y-2"><Label htmlFor="primaryColor">Color principal</Label><div className="flex gap-3"><Input id="primaryColor" type="color" value={settings.primaryColor || "#2563eb"} onChange={(event) => update("primaryColor", event.target.value)} className="w-16 p-1" /><Input value={settings.primaryColor} onChange={(event) => update("primaryColor", event.target.value)} /></div></div>
-          {settings.logoUrl && <div className="flex min-h-20 items-center justify-center rounded-lg border bg-muted/30 p-3"><Image unoptimized width={180} height={60} src={settings.logoUrl} alt="Vista previa del logo" className="max-h-14 w-auto object-contain" /></div>}
+          <div className="space-y-2"><Label htmlFor="primaryColor">Color principal</Label><div className="flex gap-3"><Input id="primaryColor" type="color" value={settings.primaryColor || "#145d51"} onChange={(event) => update("primaryColor", event.target.value)} className="w-16 p-1" /><Input value={settings.primaryColor} onChange={(event) => update("primaryColor", event.target.value)} /></div></div>
           <div className="space-y-2 md:col-span-2"><Label htmlFor="description">Descripción institucional</Label><textarea id="description" value={settings.description} onChange={(event) => update("description", event.target.value)} rows={4} className="w-full rounded-md border bg-background px-3 py-2 text-sm" placeholder="Describe brevemente la academia y su propósito." /></div>
           <aside aria-label="Vista previa de identidad" className="rounded-xl border bg-background p-5 md:col-span-2" style={{ borderTop: `4px solid ${settings.primaryColor}` }}><p className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">Vista previa de identidad</p><h3 className="mt-3">{settings.academyName}</h3><p className="mt-1 text-sm text-muted-foreground">{settings.tagline || "Tu propuesta de formación"}</p><p className="mt-3 max-w-2xl text-sm leading-6 text-muted-foreground">{settings.description || "La descripción institucional aparecerá aquí."}</p></aside>
         </div>
@@ -181,7 +224,7 @@ export default function SettingsPage() {
             <div className="space-y-2 md:col-span-2"><Label htmlFor="certificateSignatureLabel">Texto de firma</Label><Input id="certificateSignatureLabel" value={certificateTemplate.signatureLabel} onChange={(event) => updateCertificateTemplate("signatureLabel", event.target.value)} /></div>
           </div>
           <div className="rounded-xl border-4 p-5 text-center shadow-inner" style={{ borderColor: `${certificateTemplate.primaryColor}55` }}>
-            <p className="text-xs font-bold tracking-[0.28em]" style={{ color: certificateTemplate.primaryColor }}>{certificateTemplate.academyLabel || "ACADEMIA VIRTUAL"}</p>
+            <p className="text-xs font-bold tracking-[0.28em]" style={{ color: certificateTemplate.primaryColor }}>{certificateTemplate.academyLabel || ACADEMY_NAME}</p>
             <div className="mx-auto my-4 h-px w-24" style={{ backgroundColor: `${certificateTemplate.primaryColor}66` }} />
             <p className="text-xl font-bold text-foreground">{certificateTemplate.completionTitle || "CERTIFICADO DE FINALIZACIÓN"}</p>
             <p className="mt-5 text-xs text-muted-foreground">Se otorga el presente documento a:</p>
@@ -193,7 +236,7 @@ export default function SettingsPage() {
       </section> },
         { id: "security", label: "Seguridad", content: <section className="dashboard-panel p-6"><div className="mb-6 flex items-center gap-3"><ShieldCheck className="h-5 w-5 text-primary" /><div><h2 className="font-semibold">Seguridad de administrador</h2><p className="text-sm text-muted-foreground">Protege tu acceso con un código temporal de Google Authenticator, Authy u otra aplicación TOTP.</p></div></div>
         <div className="flex flex-col gap-5 rounded-xl border border-border bg-muted/20 p-5 md:flex-row md:items-start md:justify-between">
-          <div className="flex items-start gap-3"><KeyRound className={`mt-0.5 h-5 w-5 ${twoFactorEnabled ? "text-emerald-600" : "text-amber-600"}`} /><div><p className="font-semibold">{twoFactorEnabled ? "Verificación 2FA activa" : "Verificación 2FA no configurada"}</p><p className="mt-1 text-sm text-muted-foreground">{twoFactorEnabled ? "Se solicitará un código después de validar tu cuenta de Google." : "Recomendado para proteger pagos, usuarios, contratos y certificados."}</p></div></div>
+          <div className="flex items-start gap-3"><KeyRound className={`mt-0.5 h-5 w-5 ${twoFactorEnabled ? "text-emerald-600" : "text-amber-600"}`} /><div><p className="font-semibold">{twoFactorEnabled ? "Verificación 2FA activa" : "Verificación 2FA no configurada"}</p><p className="mt-1 text-sm text-muted-foreground">{twoFactorEnabled ? "Al iniciar sesión se solicitará un código de tu aplicación autenticadora." : "Recomendado para proteger pagos, usuarios, contratos y certificados."}</p></div></div>
           {!twoFactorEnabled && !twoFactorSetup && <Button onClick={() => void setupTwoFactor()} disabled={twoFactorBusy} className="shrink-0">Configurar 2FA</Button>}
           {twoFactorEnabled && <div className="flex flex-col gap-2 sm:flex-row"><Input inputMode="numeric" maxLength={6} value={twoFactorCode} onChange={(event) => setTwoFactorCode(event.target.value.replace(/\D/g, "").slice(0, 6))} placeholder="Código actual" aria-label="Código actual de 2FA" /><Button variant="outline" onClick={() => void disableTwoFactor()} disabled={twoFactorBusy || twoFactorCode.length !== 6}>Desactivar</Button></div>}
         </div>
@@ -223,6 +266,21 @@ export default function SettingsPage() {
           {field("privacyUrl", "URL de privacidad", "https://...")}
         </div>
       </section> },
+        { id: "payments", label: "Pagos", content: <section className="dashboard-panel p-6">
+          <div className="mb-6 flex items-start gap-3">
+            <Wallet className="mt-0.5 size-5 shrink-0 text-primary" aria-hidden="true" />
+            <div>
+              <h2 className="font-semibold">Datos para transferencias</h2>
+              <p className="text-sm text-muted-foreground">Registra el número sin espacios y el nombre del titular tal como aparece en cada billetera. Los alumnos los verán al elegir una transferencia con comprobante.</p>
+            </div>
+          </div>
+          <div className="grid gap-5 md:grid-cols-2">
+            {field("yapeNumber", "Número de Yape", "", "tel")}
+            {field("yapeHolder", "Titular de Yape")}
+            {field("plinNumber", "Número de Plin", "", "tel")}
+            {field("plinHolder", "Titular de Plin")}
+          </div>
+        </section> },
       ]} />
     </div>
   );

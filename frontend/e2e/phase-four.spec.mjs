@@ -2,15 +2,24 @@ import path from 'node:path';
 import { test, expect } from '@playwright/test';
 
 test.describe('Experiencia offline y operación comercial', () => {
-  test('publica una pantalla de recuperación offline y el service worker la precarga', async ({ page }) => {
-    const offline = await page.request.get('/offline');
-    expect(offline.ok()).toBeTruthy();
-    const workerResponse = await page.request.get('/sw.js');
-    expect(workerResponse.ok()).toBeTruthy();
-    const worker = await workerResponse.text();
-    expect(worker).toContain('/offline');
-    await page.goto('/offline');
-    await expect(page.getByRole('heading', { name: /No hay conexión disponible/i })).toBeVisible();
+  test.describe('recuperación de red', () => {
+    test.use({ serviceWorkers: 'allow' });
+
+    test('muestra el fallback del service worker y reintenta la ruta al reconectar', async ({ page, context }) => {
+      await page.goto('/offline');
+      await page.evaluate(async () => {
+        await navigator.serviceWorker.ready;
+        if (!navigator.serviceWorker.controller) {
+          await new Promise(resolve => navigator.serviceWorker.addEventListener('controllerchange', resolve, { once: true }));
+        }
+      });
+      await context.setOffline(true);
+      await page.goto('/privacy');
+      await expect(page.getByRole('heading', { name: 'No hay conexión disponible' })).toBeVisible();
+      await context.setOffline(false);
+      await page.getByRole('link', { name: 'Reintentar' }).click();
+      await expect(page.getByRole('heading', { name: 'Política de privacidad' })).toBeVisible();
+    });
   });
 
   test.describe('administrador', () => {

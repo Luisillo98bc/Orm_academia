@@ -10,7 +10,7 @@ export function getMediaUrl(path?: string | null) {
     return `${API_URL}/storage/public?ref=${encodeURIComponent(path)}`;
   }
   // Assets empaquetados por el frontend (por ejemplo, portadas demo).
-  if (path.startsWith("/course-images/")) return path;
+  if (path.startsWith("/course-images/") || path.startsWith("/branding/")) return path;
   // Los recursos legacy del backend viven bajo el prefijo global de la API.
   if (path.startsWith("/uploads/")) return `${API_URL}${path}`;
   return `${API_ORIGIN}${path}`;

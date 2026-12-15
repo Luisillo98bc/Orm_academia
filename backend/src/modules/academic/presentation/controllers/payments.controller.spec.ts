@@ -206,10 +206,16 @@ describe('PaymentsController', () => {
   it('delegates student, admin and webhook endpoints', async () => {
     await controller.getMyPayments(user, { page: 2, limit: 10 });
     await controller.getAllPendingPayments({ page: 1, limit: 20 });
+    await controller.getDuePayments({ page: 2, limit: 20, method: 'PLIN', search: 'Ana' });
     await controller.culqiWebhook({ event: 'charge.succeeded' });
 
     expect(payments.getMyPayments).toHaveBeenCalledWith('student-1', 2, 10);
     expect(payments.getAllPendingPayments).toHaveBeenCalledWith(1, 20);
+    expect(payments.getAllPendingPayments).toHaveBeenCalledWith(2, 20, false, {
+      search: 'Ana',
+      method: 'PLIN',
+      due: true,
+    });
     expect(payments.handleCulqiWebhook).toHaveBeenCalledWith({
       event: 'charge.succeeded',
     });

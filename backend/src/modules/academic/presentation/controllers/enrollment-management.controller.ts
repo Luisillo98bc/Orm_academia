@@ -6,6 +6,7 @@ import {
   Param,
   ParseUUIDPipe,
   Patch,
+  Post,
   Query,
   Req,
   UseGuards,
@@ -19,9 +20,11 @@ import type { AuthenticatedUser } from '../../../auth/infrastructure/strategies/
 import { AuditService } from '../../../audit/audit.service';
 import { EnrollmentManagementService } from '../../application/services/enrollment-management.service';
 import {
+  AssistedEnrollmentDto,
   EnrollmentCandidatesQueryDto,
   EnrollmentManagementQueryDto,
   UpdateEnrollmentStatusDto,
+  VerifyEnrollmentGuardianDto,
 } from '../../application/dtos/enrollment-management.dto';
 
 @Controller('academic/enrollment-management')
@@ -50,6 +53,11 @@ export class EnrollmentManagementController {
     return this.management.export(query);
   }
 
+  @Post('assisted-reservation')
+  reserveWithGuardian(@Body() body: AssistedEnrollmentDto) {
+    return this.management.reserveWithGuardian(body);
+  }
+
   @Patch(':id/status')
   async updateStatus(
     @Param('id', ParseUUIDPipe) id: string,
@@ -71,5 +79,28 @@ export class EnrollmentManagementController {
       { status: body.status, reason: body.reason?.trim() || null },
     );
     return result.enrollment;
+  }
+
+  @Patch(':id/guardian-authorization')
+  async verifyGuardian(
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body() body: VerifyEnrollmentGuardianDto,
+    @CurrentUser() user: AuthenticatedUser,
+    @Req() request: Request,
+  ) {
+    const result = await this.management.verifyGuardian(id, body, user.id);
+    await this.audit.log(
+      {
+        userId: user.id,
+        ipAddress: request.ip,
+        userAgent: request.headers['user-agent'],
+      },
+      'VERIFY_ENROLLMENT_GUARDIAN',
+      'Enrollment',
+      id,
+      null,
+      { verifiedAt: result.verifiedAt.toISOString() },
+    );
+    return result;
   }
 }

@@ -1,3 +1,4 @@
+import { ACADEMY_NAME } from "@/lib/brand";
 import type { Metadata } from "next";
 import {
   absoluteMediaUrl,
@@ -17,7 +18,7 @@ export async function generateMetadata({
     getPublicCourse(id),
     getPublicSettings(),
   ]);
-  const academyName = settings?.academyName || "NTS KIDS";
+  const academyName = settings?.academyName || ACADEMY_NAME;
   const title = course
     ? `Curso de ${course.name} en Vivo con Certificado QR | ${academyName}`
     : `Programa Académico en Vivo | ${academyName}`;

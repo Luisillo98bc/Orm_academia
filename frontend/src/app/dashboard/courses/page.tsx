@@ -1,5 +1,7 @@
 "use client";
 
+import { QueryState } from "@/components/dashboard/query-state";
+
 import type { Cohort, Course } from "@/types/domain";
 
 import { useState, useEffect, useMemo } from "react";
@@ -9,6 +11,7 @@ import {
   fetchApi,
   getErrorMessage,
 } from "@/lib/api";
+import { subscribeLiveSync } from "@/lib/live-sync";
 import { getMediaUrl } from "@/lib/media";
 import { useAuth } from "@/components/auth-provider";
 import { Button } from "@/components/ui/button";
@@ -42,16 +45,16 @@ import { toast } from "sonner";
 
 const LEVEL_LABELS: Record<string, { label: string; class: string }> = {
   BEGINNER: {
-    label: "Principiante",
+    label: "Desde cero",
     class: "border-emerald-500/20 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300",
   },
   INTERMEDIATE: {
     label: "Intermedio",
-    class: "border-blue-500/20 bg-blue-500/10 text-blue-700 dark:text-blue-300",
+    class: "border-primary/20 bg-primary/10 text-primary",
   },
   ADVANCED: {
     label: "Avanzado",
-    class: "border-purple-500/20 bg-purple-500/10 text-purple-700 dark:text-purple-300",
+    class: "border-primary/20 bg-primary/10 text-primary",
   },
 };
 
@@ -117,26 +120,34 @@ export default function CoursesPage() {
 
   useEffect(() => {
     let active = true;
-    Promise.all([
-      fetchApi("/academic/courses"),
-      fetchApi("/academic/cohorts").catch(() => []),
-    ])
-      .then(([coursesData, cohortsData]) => {
-        if (!active) return;
-        setCourses(coursesData || []);
-        setCohorts(cohortsData || []);
-        setError("");
-      })
-      .catch((err: unknown) => {
-        if (!active) return;
-        setError(getErrorMessage(err, "Error al cargar los cursos"));
-      })
-      .finally(() => {
-        if (!active) return;
-        setLoading(false);
-      });
+    const fetchAll = (silent = false) => {
+      Promise.all([
+        fetchApi("/academic/courses"),
+        fetchApi("/academic/cohorts").catch(() => []),
+      ])
+        .then(([coursesData, cohortsData]) => {
+          if (!active) return;
+          setCourses(coursesData || []);
+          setCohorts(cohortsData || []);
+          setError("");
+        })
+        .catch((err: unknown) => {
+          if (!active || silent) return;
+          setError(getErrorMessage(err, "Error al cargar los cursos"));
+        })
+        .finally(() => {
+          if (!active) return;
+          setLoading(false);
+        });
+    };
+
+    fetchAll(false);
+    const unsubscribe = subscribeLiveSync(() => fetchAll(true), {
+      scopes: ["courses", "cohorts"],
+    });
     return () => {
       active = false;
+      unsubscribe();
     };
   }, []);
 
@@ -260,11 +271,14 @@ export default function CoursesPage() {
 
     setUploadingImage(true);
     try {
-      await fetchApi(`/academic/courses/${courseId}/image`, {
+      const updated = await fetchApi(`/academic/courses/${courseId}/image`, {
         method: "POST",
         body: formData,
       });
       toast.success("Portada actualizada correctamente");
+      if (updated?.imageUrl) {
+        setEditing((prev) => (prev && prev.id === courseId ? { ...prev, imageUrl: updated.imageUrl } : prev));
+      }
       void loadData(true);
     } catch (err: unknown) {
       toast.error(getErrorMessage(err, "Error al subir imagen"));
@@ -274,9 +288,9 @@ export default function CoursesPage() {
   };
 
   const handleDelete = async (course: Course) => {
-    const hasCohorts = (cohortsByCourseId.get(course.id) || []).length > 0;
-    const description = hasCohorts
-      ? `Atención: este curso tiene ${cohortsByCourseId.get(course.id)!.length} cohorte(s) asociada(s). Si lo eliminas, se ocultará del catálogo general.`
+    const editionCount = cohortsByCourseId.get(course.id)?.length ?? 0;
+    const description = editionCount > 0
+      ? `Este curso tiene ${editionCount} ${editionCount === 1 ? "edición asociada" : "ediciones asociadas"}. Si lo eliminas, se ocultará del catálogo general.`
       : "El curso se retirará del catálogo. Puedes restaurarlo más tarde desde la papelera si es necesario.";
 
     if (
@@ -327,6 +341,11 @@ export default function CoursesPage() {
   return (
     <div className="space-y-6">
       {/* Encabezado Principal */}
+      <QueryState onChange={params => {
+        const id = params.get("course");
+        const match = courses.find(course => course.id === id);
+        if (match) setPreview(match);
+      }} />
       <PageHeader
         eyebrow="Catálogo Académico"
         title="Gestión de Cursos"
@@ -387,9 +406,9 @@ export default function CoursesPage() {
         <div className="rounded-2xl border border-border/60 bg-card p-4 transition-colors hover:border-primary/30">
           <div className="flex items-center justify-between text-muted-foreground">
             <span className="text-xs font-medium">Con Ediciones Abiertas</span>
-            <Calendar className="h-4 w-4 text-blue-600 dark:text-blue-400" />
+            <Calendar className="h-4 w-4 text-primary" />
           </div>
-          <p className="mt-2 text-2xl font-bold tabular-nums text-blue-600 dark:text-blue-400">
+          <p className="mt-2 text-2xl font-bold tabular-nums text-primary">
             {metrics.withActiveCohorts}
           </p>
           <p className="mt-0.5 text-xs text-muted-foreground">Listos para matrícula</p>
@@ -397,8 +416,8 @@ export default function CoursesPage() {
 
         <div className="rounded-2xl border border-border/60 bg-card p-4 transition-colors hover:border-primary/30">
           <div className="flex items-center justify-between text-muted-foreground">
-            <span className="text-xs font-medium">Total de Cohortes</span>
-            <GraduationCap className="h-4 w-4 text-purple-600 dark:text-purple-400" />
+            <span className="text-xs font-medium">Total de Ediciones</span>
+            <GraduationCap className="h-4 w-4 text-primary" />
           </div>
           <p className="mt-2 text-2xl font-bold tabular-nums text-foreground">{metrics.totalCohorts}</p>
           <p className="mt-0.5 text-xs text-muted-foreground">Grupos históricos y activos</p>
@@ -409,7 +428,7 @@ export default function CoursesPage() {
       <div className="flex flex-col gap-3 rounded-2xl border border-border/60 bg-card p-3.5 sm:flex-row sm:items-center sm:justify-between">
         <div className="flex flex-1 flex-wrap items-center gap-2">
           {/* Buscador */}
-          <div className="relative min-w-[240px] flex-1 sm:max-w-xs">
+          <div className="relative w-full min-w-0 sm:min-w-[240px] sm:flex-1 sm:max-w-xs">
             <Search className="absolute left-3 top-2.5 h-4 w-4 text-muted-foreground" />
             <Input
               value={search}
@@ -435,7 +454,7 @@ export default function CoursesPage() {
             aria-label="Filtrar por nivel"
           >
             <option value="ALL">Todos los niveles</option>
-            <option value="BEGINNER">Principiante</option>
+            <option value="BEGINNER">Desde cero</option>
             <option value="INTERMEDIATE">Intermedio</option>
             <option value="ADVANCED">Avanzado</option>
           </select>
@@ -450,7 +469,7 @@ export default function CoursesPage() {
             <option value="ALL">Todos los estados</option>
             <option value="PUBLISHED">Solo publicados</option>
             <option value="DRAFT">Solo borradores</option>
-            <option value="WITH_COHORTS">Con cohortes abiertas</option>
+            <option value="WITH_COHORTS">Con ediciones abiertas</option>
             <option value="INCOMPLETE">Información por completar</option>
           </select>
 
@@ -546,10 +565,10 @@ export default function CoursesPage() {
       {filteredCourses.length > 0 && viewMode === "table" && (
         <div className="overflow-hidden rounded-2xl border border-border/60 bg-card shadow-sm">
           <div className="overflow-x-auto">
-            <table className="w-full min-w-[760px] text-left text-sm">
+            <table data-mobile-records className="course-register w-full table-fixed text-left text-sm">
               <thead className="border-b border-border/50 bg-muted/30 text-xs font-semibold uppercase tracking-wider text-muted-foreground">
                 <tr>
-                  <th scope="col" className="px-5 py-3.5">
+                  <th scope="col" className="w-[30%] px-5 py-3.5">
                     Curso
                   </th>
                   <th scope="col" className="px-4 py-3.5">
@@ -564,7 +583,7 @@ export default function CoursesPage() {
                   <th scope="col" className="px-4 py-3.5">
                     Visibilidad
                   </th>
-                  <th scope="col" className="px-5 py-3.5 text-right">
+                  <th scope="col" className="w-[22%] px-5 py-3.5 text-right">
                     Acciones
                   </th>
                 </tr>
@@ -586,7 +605,7 @@ export default function CoursesPage() {
                       className="group transition-colors hover:bg-muted/20"
                     >
                       {/* Portada, Nombre y Código */}
-                      <td className="px-5 py-3.5">
+                      <td data-label="Curso" className="px-5 py-3.5">
                         <div className="flex items-center gap-3.5">
                           <div className="relative h-11 w-11 shrink-0 overflow-hidden rounded-xl border border-border/60 bg-muted shadow-sm">
                             {course.imageUrl ? (
@@ -627,7 +646,7 @@ export default function CoursesPage() {
                       </td>
 
                       {/* Nivel */}
-                      <td className="whitespace-nowrap px-4 py-3.5">
+                      <td data-label="Nivel" className="px-3 py-3.5">
                         <span
                           className={`inline-flex items-center rounded-full border px-2.5 py-0.5 text-[11px] font-semibold ${levelBadge.class}`}
                         >
@@ -636,7 +655,7 @@ export default function CoursesPage() {
                       </td>
 
                       {/* Duración */}
-                      <td className="whitespace-nowrap px-4 py-3.5 text-xs text-muted-foreground">
+                      <td data-label="Duración" className="px-3 py-3.5 text-xs text-muted-foreground">
                         <div className="flex items-center gap-1.5 font-medium text-foreground">
                           <Clock3 className="h-3.5 w-3.5 text-muted-foreground" />
                           <span>{course.durationHours > 0 ? `${course.durationHours} h` : "Flexible"}</span>
@@ -644,17 +663,17 @@ export default function CoursesPage() {
                       </td>
 
                       {/* Cohortes */}
-                      <td className="whitespace-nowrap px-4 py-3.5">
+                      <td data-label="Ediciones" className="px-3 py-3.5">
                         {activeCohortsCount > 0 ? (
                           <Link
                             href="/dashboard/cohorts"
                             className="inline-flex items-center gap-1.5 rounded-lg border border-border/60 bg-background px-2 py-1 text-xs font-medium text-foreground transition-colors hover:border-primary/40 hover:text-primary"
-                            title="Ver cohortes en su panel"
+                            title="Ver ediciones en su panel"
                           >
                             <Calendar className="h-3.5 w-3.5 text-primary" />
                             <span>
                               {activeCohortsCount}{" "}
-                              {activeCohortsCount === 1 ? "cohorte abierta" : "cohortes abiertas"}
+                              {activeCohortsCount === 1 ? "edición abierta" : "ediciones abiertas"}
                             </span>
                           </Link>
                         ) : (
@@ -662,7 +681,7 @@ export default function CoursesPage() {
                             type="button"
                             onClick={() => handleOpenCohortModal(course)}
                             className="inline-flex items-center gap-1 text-xs text-muted-foreground transition-colors hover:text-primary"
-                            title="Crear primera cohorte"
+                            title="Crear primera edición"
                           >
                             <PlusCircle className="h-3.5 w-3.5" />
                             <span>Abrir edición</span>
@@ -671,7 +690,7 @@ export default function CoursesPage() {
                       </td>
 
                       {/* Visibilidad Web */}
-                      <td className="whitespace-nowrap px-4 py-3.5">
+                      <td data-label="Visibilidad" className="px-3 py-3.5">
                         <button
                           type="button"
                           disabled={togglingPublishId === course.id}
@@ -697,8 +716,8 @@ export default function CoursesPage() {
                       </td>
 
                       {/* Acciones */}
-                      <td className="whitespace-nowrap px-5 py-3.5 text-right">
-                        <div className="flex items-center justify-end gap-1">
+                      <td data-label="Acciones" className="whitespace-nowrap px-5 py-3.5 text-right">
+                        <div className="flex flex-wrap items-center justify-end gap-1">
                           <Button size="sm" variant="ghost" onClick={() => setPreview(course)}>Vista previa</Button>
                           {/* Abrir cohorte rápida */}
                           <Button
@@ -706,10 +725,10 @@ export default function CoursesPage() {
                             variant="ghost"
                             onClick={() => handleOpenCohortModal(course)}
                             className="h-8 px-2 text-xs font-medium text-muted-foreground hover:text-primary"
-                            title="Abrir nueva cohorte de este curso"
+                            title="Abrir nueva edición de este curso"
                           >
                             <PlusCircle className="h-3.5 w-3.5 mr-1" />
-                            Cohorte
+                            Edición
                           </Button>
 
                           {/* Ver en landing pública */}
@@ -841,8 +860,8 @@ export default function CoursesPage() {
                     <span className="flex items-center gap-1">
                       <Calendar className="h-3.5 w-3.5" />
                       {activeCohortsCount > 0
-                        ? `${activeCohortsCount} ${activeCohortsCount === 1 ? "cohorte" : "cohortes"}`
-                        : "Sin cohortes"}
+                        ? `${activeCohortsCount} ${activeCohortsCount === 1 ? "edición" : "ediciones"}`
+                        : "Sin ediciones"}
                     </span>
                   </div>
 
@@ -855,7 +874,7 @@ export default function CoursesPage() {
                       className="h-8 flex-1 text-xs"
                     >
                       <PlusCircle className="mr-1.5 h-3.5 w-3.5" />
-                      Cohorte
+                      Edición
                     </Button>
                     <Button
                       size="icon"
@@ -965,7 +984,7 @@ export default function CoursesPage() {
                         value={editForm.level}
                         onChange={(e) => setEditForm({ ...editForm, level: e.target.value })}
                       >
-                        <option value="BEGINNER">Principiante</option>
+                        <option value="BEGINNER">Desde cero</option>
                         <option value="INTERMEDIATE">Intermedio</option>
                         <option value="ADVANCED">Avanzado</option>
                       </select>
@@ -1154,7 +1173,7 @@ export default function CoursesPage() {
             void loadData(true);
             setIsCreateCohortOpen(false);
             setSelectedCourseForCohort(null);
-            toast.success("Nueva cohorte abierta correctamente");
+            toast.success("Nueva edición abierta correctamente");
           }}
           preselectedCourseId={selectedCourseForCohort?.id}
         />

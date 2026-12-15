@@ -3,24 +3,31 @@ import { ProspectsService } from './prospects.service';
 
 describe('ProspectsService', () => {
   const prisma = {
+    $executeRaw: jest.fn(),
+    $transaction: jest.fn(),
     prospect: {
       findUnique: jest.fn(),
-      findFirst: jest.fn(),
       create: jest.fn(),
       update: jest.fn(),
-      updateMany: jest.fn(),
       count: jest.fn(),
       findMany: jest.fn(),
       groupBy: jest.fn(),
     },
     cohort: { count: jest.fn() },
+    enrollment: { findUnique: jest.fn() },
     user: { findUnique: jest.fn(), count: jest.fn() },
-    prospectNote: { create: jest.fn() },
+    prospectNote: { create: jest.fn(), findFirst: jest.fn() },
   };
   let service: ProspectsService;
 
   beforeEach(() => {
     jest.clearAllMocks();
+    prisma.$transaction.mockImplementation(
+      (callback: (tx: typeof prisma) => unknown) => callback(prisma),
+    );
+    prisma.prospect.findMany.mockResolvedValue([]);
+    prisma.prospect.findUnique.mockResolvedValue(null);
+    prisma.prospectNote.findFirst.mockResolvedValue(null);
     service = new ProspectsService(prisma as never);
   });
 
@@ -60,7 +67,6 @@ describe('ProspectsService', () => {
 
   it('crea prospectos normalizados y valida la cohorte', async () => {
     prisma.cohort.count.mockResolvedValue(1);
-    prisma.prospect.findFirst.mockResolvedValue(null);
     prisma.prospect.create.mockResolvedValue({ id: 'prospect-1' });
 
     await expect(
@@ -95,11 +101,14 @@ describe('ProspectsService', () => {
     ).rejects.toBeInstanceOf(BadRequestException);
   });
 
-  it('actualiza un duplicado reciente en lugar de crear otro', async () => {
-    prisma.prospect.findFirst.mockResolvedValue({
-      id: 'prospect-existing',
-      message: 'Anterior',
-    });
+  it('registra una nueva consulta y una alerta en el prospecto existente', async () => {
+    prisma.prospect.findMany.mockResolvedValue([
+      {
+        id: 'prospect-existing',
+        name: 'Ana',
+        email: 'ana@test.com',
+      },
+    ]);
     await expect(
       service.create({
         name: 'Ana',
@@ -110,9 +119,23 @@ describe('ProspectsService', () => {
     ).resolves.toEqual({ received: true, duplicate: true });
     expect(prisma.prospect.update).toHaveBeenCalledWith({
       where: { id: 'prospect-existing' },
-      data: { message: 'Nuevo mensaje' },
+      data: {
+        privacyConsentAt: expect.any(Date) as Date,
+        privacyConsentVersion: '2026-09-05',
+        notes: {
+          create: {
+            content:
+              'Volvió a solicitar información (LANDING).\n\nNuevo mensaje',
+          },
+        },
+        admissionsAlerts: { create: { isFollowUp: true } },
+      },
     });
     expect(prisma.prospect.create).not.toHaveBeenCalled();
+    expect(prisma.$executeRaw).toHaveBeenCalledWith(
+      expect.any(Array) as TemplateStringsArray,
+      'prospects::email:ana@test.com',
+    );
   });
 
   it('lista prospectos, calcula estadísticas y obtiene uno por id', async () => {
@@ -125,13 +148,33 @@ describe('ProspectsService', () => {
       pagination: { page: 2, limit: 5, total: 7, totalPages: 2 },
     });
 
-    prisma.prospect.groupBy.mockResolvedValue([
-      { status: 'NEW', _count: { _all: 4 } },
-      { status: 'CONTACTED', _count: { _all: 3 } },
-    ]);
+    prisma.prospect.groupBy
+      .mockResolvedValueOnce([
+        { status: 'NEW', _count: { _all: 4 } },
+        { status: 'CONTACTED', _count: { _all: 3 } },
+      ])
+      .mockResolvedValueOnce([
+        { source: 'FACEBOOK', _count: { _all: 4 } },
+        { source: 'TIKTOK', _count: { _all: 3 } },
+      ])
+      .mockResolvedValueOnce([{ source: 'FACEBOOK', _count: { _all: 1 } }]);
     await expect(service.stats()).resolves.toEqual({
       byStatus: { NEW: 4, CONTACTED: 3 },
       overdue: 2,
+      bySource: [
+        { source: 'FACEBOOK', prospects: 4, confirmed: 1 },
+        { source: 'TIKTOK', prospects: 3, confirmed: 0 },
+      ],
+    });
+    expect(prisma.prospect.groupBy).toHaveBeenLastCalledWith({
+      by: ['source'],
+      where: {
+        enrollment: {
+          deletedAt: null,
+          status: { in: ['ACTIVE', 'COMPLETED'] },
+        },
+      },
+      _count: { _all: true },
     });
 
     prisma.prospect.findUnique.mockResolvedValue({ id: 'prospect-1' });
@@ -172,6 +215,11 @@ describe('ProspectsService', () => {
     await expect(service.update('missing', {})).rejects.toBeInstanceOf(
       NotFoundException,
     );
+
+    prisma.prospect.count.mockResolvedValueOnce(1);
+    await expect(
+      service.update('prospect-1', { nextFollowUpAt: 'not-a-date' }),
+    ).rejects.toBeInstanceOf(BadRequestException);
   });
 
   it('añade notas y protege contenido vacío o prospectos inexistentes', async () => {
@@ -225,16 +273,70 @@ describe('ProspectsService', () => {
     );
   });
 
-  it('sincroniza intenciones de checkout y conversiones a matriculado', async () => {
-    // Checkout intent para usuario
+  it('normaliza celulares peruanos y mantiene separadas las consultas de hermanos', async () => {
+    prisma.cohort.count.mockResolvedValue(1);
+    prisma.prospect.findMany.mockResolvedValue([
+      { id: 'prospect-1', name: 'María Paz', phone: '999888777' },
+    ]);
+
+    const inquiry = {
+      phone: '+51 999 888 777',
+      cohortId: 'cohort-1',
+      privacyConsent: true,
+    };
+    await expect(
+      service.create({ ...inquiry, name: 'Maria Paz' }),
+    ).resolves.toEqual({ received: true, duplicate: true });
+    expect(prisma.prospect.findMany).toHaveBeenCalledWith({
+      where: expect.objectContaining({
+        OR: [
+          {
+            phone: {
+              in: ['+51999888777', '999888777', '51999888777', '0051999888777'],
+            },
+          },
+        ],
+      }) as jest.AsymmetricMatcher,
+      select: { id: true, name: true, email: true, phone: true },
+    });
+    await expect(
+      service.create({ ...inquiry, name: 'Luis Paz' }),
+    ).resolves.toEqual({ received: true, duplicate: false });
+    expect(prisma.prospect.create).toHaveBeenCalledWith({
+      data: expect.objectContaining({
+        name: 'Luis Paz',
+        phone: '+51999888777',
+      }) as jest.AsymmetricMatcher,
+    });
+  });
+
+  it('conserva la fuente de campaña al vincular una matrícula y omite consultas de hermanos', async () => {
     prisma.user.findUnique.mockResolvedValue({
       firstName: 'Maria',
       lastName: 'Paz',
       email: 'maria@test.com',
       phone: '999888777',
     });
-    prisma.prospect.findFirst.mockResolvedValue(null);
-    prisma.prospect.create.mockResolvedValue({ id: 'p-checkout' });
+    prisma.enrollment.findUnique.mockResolvedValue({
+      id: 'enrollment-1',
+      status: 'PENDING_PAYMENT',
+    });
+    prisma.prospect.findMany.mockResolvedValue([
+      {
+        id: 'prospect-1',
+        name: 'María Paz',
+        source: 'INSTAGRAM',
+        status: 'NEW',
+      },
+      { id: 'prospect-2', name: 'Luis Paz', source: 'FACEBOOK', status: 'NEW' },
+      {
+        id: 'prospect-3',
+        name: 'María Paz',
+        email: 'otra.maria@test.com',
+        source: 'TIKTOK',
+        status: 'NEW',
+      },
+    ]);
 
     await service.recordCheckoutIntent({
       userId: 'user-1',
@@ -242,29 +344,73 @@ describe('ProspectsService', () => {
       method: 'EFECTIVO',
     });
 
-    expect(prisma.prospect.create).toHaveBeenCalledWith(
-      expect.objectContaining({
-        data: expect.objectContaining({
-          name: 'Maria Paz',
-          email: 'maria@test.com',
-          source: 'CHECKOUT_EFECTIVO',
-          status: 'INTERESTED',
-        }) as jest.AsymmetricMatcher,
-      }),
-    );
+    expect(prisma.prospect.update).toHaveBeenCalledWith({
+      where: { id: 'prospect-1' },
+      data: {
+        status: 'INTERESTED',
+        enrollmentId: 'enrollment-1',
+        notes: {
+          create: {
+            content:
+              'Reserva de vacante iniciada en checkout con método EFECTIVO',
+          },
+        },
+      },
+    });
+    expect(prisma.prospect.create).not.toHaveBeenCalled();
 
-    // Auto-conversión a matriculado
-    prisma.prospect.findMany.mockResolvedValue([{ id: 'p-checkout' }]);
-    prisma.prospect.updateMany.mockResolvedValue({ count: 1 });
+    prisma.enrollment.findUnique.mockResolvedValue({
+      id: 'enrollment-1',
+      status: 'ACTIVE',
+    });
+    prisma.prospect.findUnique.mockResolvedValue({
+      id: 'prospect-1',
+      status: 'INTERESTED',
+    });
 
     await service.recordEnrollmentCompleted({
-      email: 'maria@test.com',
+      userId: 'user-1',
       cohortId: 'cohort-1',
     });
 
-    expect(prisma.prospect.updateMany).toHaveBeenCalledWith({
-      where: { id: { in: ['p-checkout'] } },
-      data: { status: 'ENROLLED' },
+    expect(prisma.prospect.findMany).toHaveBeenCalledTimes(1);
+    expect(prisma.prospect.update).toHaveBeenLastCalledWith({
+      where: { id: 'prospect-1' },
+      data: { status: 'ENROLLED', enrollmentId: 'enrollment-1' },
+    });
+  });
+
+  it('crea un prospecto de checkout aparte si no puede identificar una consulta inequívoca', async () => {
+    prisma.user.findUnique.mockResolvedValue({
+      firstName: 'Ana',
+      lastName: 'Paz',
+      phone: '999888777',
+    });
+    prisma.enrollment.findUnique.mockResolvedValue({
+      id: 'enrollment-1',
+      status: 'ACTIVE',
+    });
+    prisma.prospect.findMany.mockResolvedValue([
+      { id: 'prospect-1', name: 'Ana Paz' },
+      { id: 'prospect-2', name: 'Ana Paz' },
+    ]);
+
+    await service.recordEnrollmentCompleted({
+      userId: 'user-1',
+      cohortId: 'cohort-1',
+    });
+    expect(prisma.prospect.update).not.toHaveBeenCalled();
+    await service.recordCheckoutIntent({
+      userId: 'user-1',
+      cohortId: 'cohort-1',
+      method: 'YAPE',
+    });
+    expect(prisma.prospect.create).toHaveBeenCalledWith({
+      data: expect.objectContaining({
+        enrollmentId: 'enrollment-1',
+        source: 'CHECKOUT_YAPE',
+        status: 'ENROLLED',
+      }) as jest.AsymmetricMatcher,
     });
   });
 });

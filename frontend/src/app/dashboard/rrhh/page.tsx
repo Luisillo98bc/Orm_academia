@@ -7,14 +7,15 @@ import {
   Briefcase,
   DollarSign,
   AlertCircle,
+  CheckCircle2,
   FileText,
   Clock,
   Loader2,
   PieChart,
 } from "lucide-react";
+import { subscribeLiveSync } from "@/lib/live-sync";
 import { Button } from "@/components/ui/button";
 import { useRouter } from "next/navigation";
-import type { SVGProps } from "react";
 import type { Money } from "@/lib/money";
 import { moneyToNumber } from "@/lib/money";
 
@@ -63,9 +64,13 @@ export default function RrhhDashboardPage() {
 
   useEffect(() => {
     const timeoutId = window.setTimeout(() => {
-      loadStats();
+      void loadStats();
     }, 0);
-    return () => window.clearTimeout(timeoutId);
+    const unsubscribe = subscribeLiveSync(() => void loadStats());
+    return () => {
+      window.clearTimeout(timeoutId);
+      unsubscribe();
+    };
   }, []);
 
   if (loading) {
@@ -153,7 +158,7 @@ export default function RrhhDashboardPage() {
             <h3 className="tracking-tight text-sm font-medium text-muted-foreground">
               Contratos Activos
             </h3>
-            <FileText className="h-4 w-4 text-blue-500" />
+            <FileText className="h-4 w-4 text-primary" />
           </div>
           <div className="text-2xl font-bold">
               {stats?.activeContracts || 0}
@@ -238,7 +243,7 @@ export default function RrhhDashboardPage() {
               <div className="w-full space-y-4">
                 {stats.departments.map((dept: DepartmentSummary, idx: number) => {
                   const percentage = Math.round((dept.count / stats.totalWorkers) * 100);
-                  const colors = ["bg-blue-500", "bg-emerald-500", "bg-purple-500", "bg-amber-500", "bg-rose-500", "bg-cyan-500"];
+                  const colors = ["bg-primary", "bg-[var(--brand-blue)]", "bg-[var(--hero-accent)]", "bg-[var(--enrollment)]", "bg-foreground/70", "bg-muted-foreground"];
                   const color = colors[idx % colors.length];
                   
                   return (
@@ -264,26 +269,5 @@ export default function RrhhDashboardPage() {
         </div>
       </div>
     </div>
-  );
-}
-
-// Reusable CheckCircle2 for the empty state
-function CheckCircle2(props: SVGProps<SVGSVGElement>) {
-  return (
-    <svg
-      {...props}
-      xmlns="http://www.w3.org/2000/svg"
-      width="24"
-      height="24"
-      viewBox="0 0 24 24"
-      fill="none"
-      stroke="currentColor"
-      strokeWidth="2"
-      strokeLinecap="round"
-      strokeLinejoin="round"
-    >
-      <path d="M12 22c5.523 0 10-4.477 10-10S17.523 2 12 2 2 6.477 2 12s4.477 10 10 10z" />
-      <path d="m9 12 2 2 4-4" />
-    </svg>
   );
 }

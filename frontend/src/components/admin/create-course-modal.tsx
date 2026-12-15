@@ -135,7 +135,7 @@ export function CreateCourseModal({ isOpen, onClose, onSuccess }: { isOpen: bool
                 onChange={(e) => setFormData({...formData, level: e.target.value})}
                 className="flex h-10 w-full rounded-md border border-input bg-background px-3 py-2 text-sm ring-offset-background focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
               >
-                <option value="BEGINNER">Principiante</option>
+                <option value="BEGINNER">Desde cero</option>
                 <option value="INTERMEDIATE">Intermedio</option>
                 <option value="ADVANCED">Avanzado</option>
               </select>

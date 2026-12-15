@@ -61,7 +61,7 @@ describe('CertificateController', () => {
       controller.issueForStudent('cohort-1', 'student-1', 'COMPLETION', user),
     ).resolves.toMatchObject({ statusCode: 201 });
     await expect(
-      controller.issueAutoCertificate('enrollment-1'),
+      controller.issueAutoCertificate('enrollment-1', user),
     ).resolves.toMatchObject({ statusCode: 201 });
     expect(service.generateManualCertificate).toHaveBeenCalledWith(
       'enrollment-1',
@@ -78,6 +78,7 @@ describe('CertificateController', () => {
     );
     expect(service.generateAutoCertificate).toHaveBeenCalledWith(
       'enrollment-1',
+      'user-1',
     );
   });
 
@@ -101,10 +102,11 @@ describe('CertificateController', () => {
 
   it('writes PDF responses and verifies public certificates', async () => {
     const response = { set: jest.fn(), end: jest.fn() };
-    await controller.downloadPdf('CERT-1', response as never);
+    await controller.downloadPdf('CERT-1', user, response as never);
     await expect(controller.verifyCertificate('CERT-1')).resolves.toMatchObject(
       { statusCode: 200, data: { valid: true } },
     );
+    expect(service.generateCertificatePdf).toHaveBeenCalledWith('CERT-1', user);
     expect(response.set).toHaveBeenCalledWith(
       expect.objectContaining({
         'Content-Type': 'application/pdf',

@@ -37,6 +37,7 @@ export class RegisterUseCase {
           passwordHash,
           firstName: dto.firstName,
           lastName: dto.lastName,
+          notifyAdmissions: true,
         },
         'ESTUDIANTE', // Rol por defecto
       );

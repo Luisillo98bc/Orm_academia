@@ -35,6 +35,8 @@ export interface Course {
   whatYouWillLearn?: string | null;
   requirements?: string | null;
   targetAudience?: string | null;
+  publicOutlineUrl?: string | null;
+  requiresGuardian?: boolean;
   level: string;
   durationHours: number;
   imageUrl?: string | null;
@@ -84,6 +86,7 @@ export interface Enrollment {
   enrolledAt?: string;
   completedAt?: string | null;
   reservationExpiresAt?: string | null;
+  firstClassroomAccessAt?: string | null;
   user?: User;
   cohort?: Cohort;
   payment?: Payment | null;
@@ -165,6 +168,8 @@ export interface Evaluation {
 export interface Certificate {
   id: string;
   code: string;
+  type?: string;
+  revokedAt?: string | null;
   enrollmentId: string;
   issueDate: string;
   createdAt?: string;
@@ -174,7 +179,13 @@ export interface Certificate {
 
 export interface Payment {
   id: string;
+  approvalVersion?: string;
   chargeAttemptKey?: string | null;
+  culqiChargeId?: string | null;
+  culqiOrderId?: string | null;
+  culqiReviewRequiredAt?: string | null;
+  culqiReviewResolvedAt?: string | null;
+  culqiReviewResolution?: string | null;
   chargeStartedAt?: string | null;
   operationNumber?: string;
   enrollmentId: string;
@@ -345,6 +356,16 @@ export interface ForumMessage {
   replies?: ForumMessage[];
 }
 
+export interface TransferAccount {
+  number: string;
+  holder: string;
+}
+
+export interface PaymentInstructions {
+  yape: TransferAccount | null;
+  plin: TransferAccount | null;
+}
+
 export interface PlatformSettings {
   academyName?: string;
   legalName?: string | null;
@@ -352,9 +373,14 @@ export interface PlatformSettings {
   tagline?: string | null;
   description?: string | null;
   logoUrl?: string | null;
+  darkLogoUrl?: string | null;
   faviconUrl?: string | null;
   primaryColor?: string | null;
   whatsappNumber?: string | null;
+  yapeNumber?: string | null;
+  yapeHolder?: string | null;
+  plinNumber?: string | null;
+  plinHolder?: string | null;
   supportEmail?: string | null;
   salesEmail?: string | null;
   address?: string | null;

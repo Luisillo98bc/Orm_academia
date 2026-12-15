@@ -1,4 +1,4 @@
-# Academia Virtual — ERP + LMS educativo
+# VALECODE — ERP y LMS educativo
 
 Plataforma web para comercializar cursos, gestionar cohortes y matrículas,
 impartir clases, evaluar estudiantes y administrar pagos y recursos humanos.
@@ -96,6 +96,32 @@ npm run build
 cd ../frontend
 npm run build
 ```
+
+## Campañas en redes sociales
+
+En el panel de administración, abre **Cohortes → Publicaciones** en una edición
+activa. La tarjeta de Facebook usa la imagen de la edición y abre su detalle.
+El borrador incluye enlaces directos al formulario y a la portada de la academia.
+El formulario registra el origen Facebook en Prospectos. Para publicar manualmente,
+abre la tarjeta en Facebook y pega el texto del borrador.
+También puedes preparar y descargar un video con varias fotos para subirlo como
+una publicación aparte.
+
+Instagram y TikTok tienen textos editables y enlaces etiquetados por red. El panel
+parte de la imagen de la edición, admite hasta cuatro fotos adicionales y permite
+elegir cuántos segundos se muestra cada foto. Descarga una imagen JPG o, si el
+navegador admite grabación MP4, un video vertical para subir a la red elegida.
+
+Para publicar desde el panel, configura `FACEBOOK_PAGE_ID` y
+`FACEBOOK_PAGE_ACCESS_TOKEN` en el entorno privado del backend y usa un
+`FRONTEND_URL` público con HTTPS. Usa un token de la página con los
+[permisos de publicación de Meta](https://developers.facebook.com/docs/graph-api/reference/page/feed/)
+y aplica las migraciones antes de iniciar el backend. El token debe quedar
+en el servidor. Facebook toma la imagen de vista previa de la edición o del
+curso mediante las etiquetas Open Graph.
+
+El panel registra una publicación directa por edición. Si Facebook no confirma
+un envío, revisa la página antes de repetirlo manualmente para evitar duplicados.
 
 ## Seguridad de producción
 

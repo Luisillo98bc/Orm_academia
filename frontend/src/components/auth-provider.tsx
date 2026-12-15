@@ -1,7 +1,10 @@
 "use client";
 
-import React, { createContext, useContext, useState, useEffect } from "react";
+import React, { createContext, useContext, useState, useEffect, useCallback } from "react";
 import { ensureTabSessionIsolated, fetchApi, logoutSession } from "@/lib/api";
+import { disableDevicePush } from "@/lib/device-push";
+import { USER_CHANGED_EVENT } from "@/lib/live-sync";
+import { useSessionIdle } from "@/lib/use-session-idle";
 
 interface User {
   id: string;
@@ -32,8 +35,10 @@ const AuthContext = createContext<AuthContextType | undefined>(undefined);
 export function AuthProvider({ children }: { children: React.ReactNode }) {
   const [user, setUser] = useState<User | null>(null);
   const [isLoading, setIsLoading] = useState(true);
+  const endIdleSession = useCallback(() => setUser(null), []);
+  useSessionIdle(user?.id, endIdleSession);
 
-  const refreshUser = async (): Promise<User | null> => {
+  const refreshUser = useCallback(async (): Promise<User | null> => {
     try {
       const userData = await fetchApi("/users/me");
       setUser(userData);
@@ -41,11 +46,13 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     } catch {
       return null;
     }
-  };
+  }, []);
 
   useEffect(() => {
     const handleExpiredSession = () => setUser(null);
+    const handleUserChanged = () => { void refreshUser(); };
     window.addEventListener("auth:expired", handleExpiredSession);
+    window.addEventListener(USER_CHANGED_EVENT, handleUserChanged);
 
     const timeoutId = window.setTimeout(async () => {
       try {
@@ -67,12 +74,17 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     return () => {
       window.clearTimeout(timeoutId);
       window.removeEventListener("auth:expired", handleExpiredSession);
+      window.removeEventListener(USER_CHANGED_EVENT, handleUserChanged);
     };
-  }, []);
+  }, [refreshUser]);
 
-  const login = (newUser: User) => setUser(newUser);
+  const login = (newUser: User) => {
+    setUser(newUser);
+    void refreshUser();
+  };
 
   const logout = async () => {
+    await disableDevicePush().catch(() => undefined);
     await logoutSession();
     setUser(null);
   };

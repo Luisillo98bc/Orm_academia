@@ -128,9 +128,14 @@ export class CertificateController {
   @UseGuards(JwtAuthGuard, RolesGuard)
   @Roles('ESTUDIANTE')
   @HttpCode(HttpStatus.CREATED)
-  async issueAutoCertificate(@Body('enrollmentId') enrollmentId: string) {
-    const result =
-      await this.certificateService.generateAutoCertificate(enrollmentId);
+  async issueAutoCertificate(
+    @Body('enrollmentId') enrollmentId: string,
+    @CurrentUser() user: AuthenticatedUser,
+  ) {
+    const result = await this.certificateService.generateAutoCertificate(
+      enrollmentId,
+      user.id,
+    );
     return {
       statusCode: HttpStatus.CREATED,
       message: 'Certificado emitido exitosamente',
@@ -158,9 +163,15 @@ export class CertificateController {
    */
   @Get(':code/pdf')
   @UseGuards(JwtAuthGuard)
-  async downloadPdf(@Param('code') code: string, @Res() res: Response) {
-    const pdfBuffer =
-      await this.certificateService.generateCertificatePdf(code);
+  async downloadPdf(
+    @Param('code') code: string,
+    @CurrentUser() user: AuthenticatedUser,
+    @Res() res: Response,
+  ) {
+    const pdfBuffer = await this.certificateService.generateCertificatePdf(
+      code,
+      user,
+    );
 
     res.set({
       'Content-Type': 'application/pdf',
@@ -192,5 +203,20 @@ export class CertificateController {
       'Cache-Control': 'public, max-age=300',
     });
     res.end(qr);
+  }
+
+  @Get('verify/:code/pdf')
+  async verifyCertificatePdf(
+    @Param('code') code: string,
+    @Res() res: Response,
+  ) {
+    const pdfBuffer =
+      await this.certificateService.generateCertificatePdf(code);
+    res.set({
+      'Content-Type': 'application/pdf',
+      'Content-Disposition': `attachment; filename="certificado-${code}.pdf"`,
+      'Content-Length': pdfBuffer.length,
+    });
+    res.end(pdfBuffer);
   }
 }

@@ -1,12 +1,19 @@
 import { Injectable, Logger, OnModuleDestroy } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import * as nodemailer from 'nodemailer';
+import { existsSync } from 'node:fs';
+import { ACADEMY_MARK_PATH, ACADEMY_NAME } from '../../brand';
 import { moneyToString, type MonetaryValue } from '../../utils/money';
+
+type MailDelivery = {
+  status: 'SENT' | 'SKIPPED' | 'FAILED';
+  errorMessage: string | null;
+};
 
 @Injectable()
 export class MailService implements OnModuleDestroy {
   private transporter: nodemailer.Transporter | null = null;
-  private readonly pendingSends = new Set<Promise<boolean>>();
+  private readonly pendingSends = new Set<Promise<MailDelivery>>();
   private readonly logger = new Logger(MailService.name);
   private readonly maxAttempts: number;
   private readonly retryDelayMs: number;
@@ -61,11 +68,15 @@ export class MailService implements OnModuleDestroy {
     this.transporter = null;
   }
 
-  private sendMail(
+  private async sendMail(
     to: string,
     subject: string,
     html: string,
   ): Promise<boolean> {
+    return (await this.sendMailWithStatus(to, subject, html)).status === 'SENT';
+  }
+
+  private sendMailWithStatus(to: string, subject: string, html: string) {
     const pending = this.sendMailInternal(to, subject, html);
     this.pendingSends.add(pending);
     void pending.then(
@@ -79,17 +90,28 @@ export class MailService implements OnModuleDestroy {
     to: string,
     subject: string,
     html: string,
-  ): Promise<boolean> {
+  ): Promise<MailDelivery> {
     if (!this.transporter) {
       this.logger.warn(
         `Correo omitido para ${to}: transporte SMTP no configurado`,
       );
-      return false;
+      return {
+        status: 'SKIPPED',
+        errorMessage: 'Transporte SMTP no configurado',
+      };
     }
 
-    const from =
-      this.configService.get<string>('MAIL_FROM') ||
-      '"Academia Virtual" <noreply@academia.com>';
+    const configuredSender =
+      this.configService.get<string>('MAIL_FROM') || 'noreply@academia.com';
+    const from = {
+      name: ACADEMY_NAME,
+      address: /<([^<>]+)>\s*$/.exec(configuredSender)?.[1] ?? configuredSender,
+    };
+    const hasMark = existsSync(ACADEMY_MARK_PATH);
+    const logo = hasMark
+      ? '<img src="cid:valecode-brand-mark" alt="" width="36" height="36" style="vertical-align:middle;margin-right:10px;border-radius:6px">'
+      : '';
+    const brandedHtml = `<div style="font-family:Arial,sans-serif;max-width:620px;margin:0 auto"><div style="padding:12px 16px;color:#081f3c">${logo}<strong>${ACADEMY_NAME}</strong></div>${html}</div>`;
 
     for (let attempt = 1; attempt <= this.maxAttempts; attempt += 1) {
       try {
@@ -97,7 +119,18 @@ export class MailService implements OnModuleDestroy {
           from,
           to,
           subject,
-          html,
+          html: brandedHtml,
+          ...(hasMark
+            ? {
+                attachments: [
+                  {
+                    filename: 'valecode.png',
+                    path: ACADEMY_MARK_PATH,
+                    cid: 'valecode-brand-mark',
+                  },
+                ],
+              }
+            : {}),
         })) as unknown;
         const messageId =
           typeof info === 'object' &&
@@ -109,7 +142,7 @@ export class MailService implements OnModuleDestroy {
         this.logger.log(
           `Email enviado a ${to}: ${messageId} (intento ${attempt})`,
         );
-        return true;
+        return { status: 'SENT', errorMessage: null };
       } catch (error) {
         const errorMessage =
           error instanceof Error ? error.message : String(error);
@@ -126,7 +159,10 @@ export class MailService implements OnModuleDestroy {
       }
     }
 
-    return false;
+    return {
+      status: 'FAILED',
+      errorMessage: 'SMTP agotó los reintentos de envío',
+    };
   }
 
   /** Verifica credenciales y conectividad SMTP sin enviar un correo. */
@@ -155,7 +191,7 @@ export class MailService implements OnModuleDestroy {
     subject: string,
     message: string,
     actionUrl?: string,
-  ): Promise<boolean> {
+  ): Promise<MailDelivery> {
     const frontendUrl =
       this.configService.get<string>('FRONTEND_URL') || 'http://localhost:3000';
     const safeMessage = message
@@ -163,19 +199,27 @@ export class MailService implements OnModuleDestroy {
       .replaceAll('<', '&lt;')
       .replaceAll('>', '&gt;')
       .replace(/\n/g, '<br />');
-    const safeUrl =
-      actionUrl && /^https?:\/\//i.test(actionUrl)
-        ? actionUrl
-        : `${frontendUrl}/dashboard`;
+    const campus = new URL(frontendUrl);
+    let target = new URL('/dashboard', campus);
+    if (actionUrl) {
+      try {
+        const candidate = new URL(actionUrl, campus);
+        if (candidate.origin === campus.origin) target = candidate;
+      } catch {
+        // Invalid notification links fall back to the campus.
+      }
+    }
+    const safeUrl = target.href
+      .replaceAll('&', '&amp;')
+      .replaceAll('"', '&quot;');
     const html = `
       <div style="font-family:Arial,sans-serif;max-width:620px;margin:0 auto;padding:24px;color:#172033">
-        <div style="border-bottom:3px solid #f5b700;padding-bottom:12px;margin-bottom:20px"><strong>Academia Virtual</strong></div>
         <h2 style="margin:0 0 12px">${subject.replace(/[<>]/g, '')}</h2>
         <p style="line-height:1.6">${safeMessage}</p>
-        <p style="margin:24px 0"><a href="${safeUrl}" style="background:#173f72;color:#fff;padding:12px 18px;border-radius:8px;text-decoration:none;font-weight:700">Abrir campus</a></p>
+        <p style="margin:24px 0"><a href="${safeUrl}" style="background:#145d51;color:#fff;padding:12px 18px;border-radius:8px;text-decoration:none;font-weight:700">Abrir campus</a></p>
         <p style="font-size:12px;color:#64748b">Puedes cambiar tus preferencias de comunicación desde tu perfil.</p>
       </div>`;
-    return this.sendMail(to, subject, html);
+    return this.sendMailWithStatus(to, subject, html);
   }
 
   private wait(milliseconds: number): Promise<void> {
@@ -186,14 +230,14 @@ export class MailService implements OnModuleDestroy {
   }
 
   async sendWelcomeEmail(to: string, name: string) {
-    const subject = '¡Bienvenido a la Academia Virtual!';
+    const subject = `Tu acceso a ${ACADEMY_NAME}`;
     const html = `
       <div style="font-family: Arial, sans-serif; max-width: 600px; margin: 0 auto; padding: 20px; border: 1px solid #eaeaea; border-radius: 10px;">
-        <h2 style="color: #0ea5e9;">¡Hola, ${name}! 👋</h2>
-        <p>Bienvenido a la <strong>Academia Virtual</strong>. Estamos muy emocionados de tenerte con nosotros.</p>
-        <p>Tu cuenta ha sido creada exitosamente. Ya puedes iniciar sesión y explorar todos nuestros cursos.</p>
+        <h2 style="color: #145d51;">Hola, ${name}</h2>
+        <p>Tu cuenta de <strong>${ACADEMY_NAME}</strong> está lista.</p>
+        <p>Inicia sesión para consultar tus cursos y horarios de clase.</p>
         <div style="text-align: center; margin: 30px 0;">
-          <a href="${this.configService.get<string>('FRONTEND_URL') || 'http://localhost:3000'}/login" style="background-color: #0ea5e9; color: white; padding: 12px 24px; text-decoration: none; border-radius: 6px; font-weight: bold;">Ir al Dashboard</a>
+          <a href="${this.configService.get<string>('FRONTEND_URL') || 'http://localhost:3000'}/login" style="background-color: #145d51; color: white; padding: 12px 24px; text-decoration: none; border-radius: 6px; font-weight: bold;">Entrar al campus</a>
         </div>
         <p style="color: #666; font-size: 12px;">Si tienes alguna duda, responde a este correo.</p>
       </div>
@@ -207,27 +251,27 @@ export class MailService implements OnModuleDestroy {
     courseName: string,
     cohortName: string,
   ) {
-    const subject = `Matrícula Confirmada: ${courseName}`;
+    const subject = `Matrícula confirmada: ${courseName}`;
     const html = `
       <div style="font-family: Arial, sans-serif; max-width: 600px; margin: 0 auto; padding: 20px; border: 1px solid #eaeaea; border-radius: 10px;">
-        <h2 style="color: #10b981;">¡Matrícula Exitosa! 🎉</h2>
+        <h2 style="color: #145d51;">Matrícula confirmada</h2>
         <p>Hola ${name},</p>
-        <p>Te has matriculado exitosamente en el curso:</p>
+        <p>Tu matrícula está registrada en el siguiente grupo:</p>
         <div style="background-color: #f8fafc; padding: 15px; border-radius: 8px; margin: 20px 0;">
           <h3 style="margin: 0; color: #334155;">${courseName}</h3>
           <p style="margin: 5px 0 0 0; color: #64748b;">Cohorte: ${cohortName}</p>
         </div>
-        <p>¡Prepárate para empezar a aprender!</p>
+        <p>Consulta tus horarios en el calendario del campus.</p>
       </div>
     `;
     return this.sendMail(to, subject, html);
   }
 
   async sendPaymentApproved(to: string, name: string, amount: MonetaryValue) {
-    const subject = 'Tu pago ha sido aprobado ✅';
+    const subject = 'Tu pago ha sido aprobado';
     const html = `
       <div style="font-family: Arial, sans-serif; max-width: 600px; margin: 0 auto; padding: 20px; border: 1px solid #eaeaea; border-radius: 10px;">
-        <h2 style="color: #10b981;">Pago Confirmado</h2>
+        <h2 style="color: #145d51;">Pago confirmado</h2>
         <p>Hola ${name},</p>
         <p>Hemos validado y aprobado tu pago por <strong>S/ ${moneyToString(amount)}</strong>.</p>
         <p>Tu matrícula ya está activa en el sistema.</p>
@@ -242,16 +286,16 @@ export class MailService implements OnModuleDestroy {
     evaluationTitle: string,
     score: number,
   ) {
-    const subject = `Nueva Calificación en: ${evaluationTitle}`;
+    const subject = `Calificación disponible: ${evaluationTitle}`;
     const html = `
       <div style="font-family: Arial, sans-serif; max-width: 600px; margin: 0 auto; padding: 20px; border: 1px solid #eaeaea; border-radius: 10px;">
-        <h2 style="color: #8b5cf6;">Calificación Publicada 📝</h2>
+        <h2 style="color: #145d51;">Calificación publicada</h2>
         <p>Hola ${studentName},</p>
         <p>Tu profesor ha publicado una nota para la evaluación <strong>${evaluationTitle}</strong>.</p>
         <div style="background-color: #f8fafc; padding: 15px; border-radius: 8px; margin: 20px 0; text-align: center;">
           <h1 style="margin: 0; color: #334155; font-size: 36px;">${score}</h1>
         </div>
-        <p>Revisa el dashboard para más detalles y feedback.</p>
+        <p>Consulta los comentarios de tu docente en el aula.</p>
       </div>
     `;
     return this.sendMail(to, subject, html);
@@ -263,10 +307,10 @@ export class MailService implements OnModuleDestroy {
     studentName: string,
     evaluationTitle: string,
   ) {
-    const subject = `Nueva Entrega: ${evaluationTitle}`;
+    const subject = `Nueva entrega: ${evaluationTitle}`;
     const html = `
       <div style="font-family: Arial, sans-serif; max-width: 600px; margin: 0 auto; padding: 20px; border: 1px solid #eaeaea; border-radius: 10px;">
-        <h2 style="color: #f59e0b;">Nueva Entrega Recibida 📁</h2>
+        <h2 style="color: #145d51;">Entrega recibida</h2>
         <p>Hola ${teacherName},</p>
         <p>El estudiante <strong>${studentName}</strong> ha enviado una nueva entrega para la evaluación:</p>
         <div style="background-color: #f8fafc; padding: 15px; border-radius: 8px; margin: 20px 0;">
@@ -282,14 +326,14 @@ export class MailService implements OnModuleDestroy {
     const frontendUrl =
       this.configService.get<string>('FRONTEND_URL') || 'http://localhost:3000';
     const resetLink = `${frontendUrl}/reset-password?token=${token}`;
-    const subject = 'Recuperación de Contraseña — Academia Virtual';
+    const subject = `Restablecer tu contraseña de ${ACADEMY_NAME}`;
     const html = `
       <div style="font-family: Arial, sans-serif; max-width: 600px; margin: 0 auto; padding: 20px; border: 1px solid #eaeaea; border-radius: 10px;">
-        <h2 style="color: #f59e0b;">Recuperar Contraseña 🔑</h2>
+        <h2 style="color: #145d51;">Restablecer contraseña</h2>
         <p>Hola ${name},</p>
         <p>Recibimos una solicitud para restablecer tu contraseña. Haz clic en el siguiente botón para crear una nueva:</p>
         <div style="text-align: center; margin: 30px 0;">
-          <a href="${resetLink}" style="background-color: #f59e0b; color: white; padding: 12px 24px; text-decoration: none; border-radius: 6px; font-weight: bold;">Restablecer Contraseña</a>
+          <a href="${resetLink}" style="background-color: #145d51; color: white; padding: 12px 24px; text-decoration: none; border-radius: 6px; font-weight: bold;">Restablecer Contraseña</a>
         </div>
         <p style="color: #666; font-size: 12px;">Este enlace expira en 1 hora. Si no solicitaste este cambio, ignora este correo.</p>
       </div>
@@ -306,17 +350,17 @@ export class MailService implements OnModuleDestroy {
     const frontendUrl =
       this.configService.get<string>('FRONTEND_URL') || 'http://localhost:3000';
     const verifyLink = `${frontendUrl}/verify/${certificateCode}`;
-    const subject = `¡Felicidades! Tu certificado de ${courseName} está listo 🎓`;
+    const subject = `Certificado disponible: ${courseName}`;
     const html = `
       <div style="font-family: Arial, sans-serif; max-width: 600px; margin: 0 auto; padding: 20px; border: 1px solid #eaeaea; border-radius: 10px;">
-        <h2 style="color: #0ea5e9;">¡Felicidades, ${name}! 🎉</h2>
-        <p>Has completado exitosamente el curso:</p>
+        <h2 style="color: #145d51;">Hola, ${name}</h2>
+        <p>Has completado el curso:</p>
         <div style="background-color: #f8fafc; padding: 15px; border-radius: 8px; margin: 20px 0; text-align: center;">
           <h3 style="margin: 0; color: #334155;">${courseName}</h3>
         </div>
         <p>Tu certificado ya está disponible. Puedes descargarlo desde tu panel de estudiante o verificarlo públicamente con el código: <strong>${certificateCode}</strong></p>
         <div style="text-align: center; margin: 30px 0;">
-          <a href="${verifyLink}" style="background-color: #0ea5e9; color: white; padding: 12px 24px; text-decoration: none; border-radius: 6px; font-weight: bold;">Verificar Certificado</a>
+          <a href="${verifyLink}" style="background-color: #145d51; color: white; padding: 12px 24px; text-decoration: none; border-radius: 6px; font-weight: bold;">Verificar Certificado</a>
         </div>
       </div>
     `;
@@ -339,7 +383,7 @@ export class MailService implements OnModuleDestroy {
         <p>Hola ${name},</p>
         <p>Tu contrato <strong>${contractType}</strong> tiene como fecha de término el <strong>${formattedDate}</strong>.</p>
         <p>Comunícate con Recursos Humanos para revisar su renovación o cierre.</p>
-        <div style="text-align: center; margin: 30px 0;"><a href="${frontendUrl}/dashboard/my-contracts" style="background-color: #f59e0b; color: white; padding: 12px 24px; text-decoration: none; border-radius: 6px; font-weight: bold;">Ver mi contrato</a></div>
+        <div style="text-align: center; margin: 30px 0;"><a href="${frontendUrl}/dashboard/my-contracts" style="background-color: #145d51; color: white; padding: 12px 24px; text-decoration: none; border-radius: 6px; font-weight: bold;">Ver mi contrato</a></div>
       </div>
     `;
     return this.sendMail(to, subject, html);

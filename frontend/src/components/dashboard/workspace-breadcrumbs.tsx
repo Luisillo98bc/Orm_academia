@@ -5,10 +5,11 @@ import { usePathname } from "next/navigation";
 import { ChevronRight, LayoutDashboard } from "lucide-react";
 
 const names: Record<string, string> = {
-  users: "Usuarios", courses: "Cursos", cohorts: "Cohortes", calendar: "Calendario",
+  users: "Usuarios", courses: "Cursos", cohorts: "Ediciones", calendar: "Calendario",
   rrhh: "Recursos humanos", workers: "Personal", enrollments: "Matrículas", attendance: "Asistencia",
   payroll: "Nómina", contracts: "Contratos", "my-contracts": "Mis contratos", payments: "Pagos",
   certificates: "Certificados", prospects: "Prospectos", reports: "Reportes", messages: "Mensajes",
+  admissions: "Bandeja de Admisión",
   announcements: "Anuncios", forums: "Foros", notifications: "Notificaciones", support: "Soporte",
   audit: "Auditoría", system: "Estado del sistema", automations: "Automatizaciones", trash: "Papelera",
   settings: "Configuración", profile: "Mi perfil", aula: "Aula virtual",

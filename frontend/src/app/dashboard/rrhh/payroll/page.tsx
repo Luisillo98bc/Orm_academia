@@ -1,12 +1,14 @@
 "use client";
 
+import { StatusBadge } from "@/components/ui/status-badge";
+
 import type { Payroll } from "@/types/domain";
 
 import { useState, useEffect, useCallback } from "react";
-import { downloadApiFile, fetchApi, getErrorMessage } from "@/lib/api";
+import { fetchApi, getErrorMessage } from "@/lib/api";
 import { Button } from "@/components/ui/button";
 import { Loader2, Calculator, CheckCircle, FileText, Download, FileSpreadsheet } from "lucide-react";
-import { exportToExcel } from "@/lib/export-utils";
+import { exportToExcel, downloadReport } from "@/lib/export-utils";
 import { formatMoney, moneyToNumber } from "@/lib/money";
 import { PageHeader } from "@/components/dashboard/page-header";
 import { TablePagination } from "@/components/dashboard/table-pagination";
@@ -87,7 +89,7 @@ export default function RrhhPayrollPage() {
   };
 
   const handleExport = () => {
-    void downloadApiFile('/rrhh/export/payroll', 'nominas.csv');
+    void downloadReport("/rrhh/export/payroll", "nominas", "Nóminas").catch(err => setError(getErrorMessage(err, "No se pudo exportar la nómina.")));
   };
 
   // Filtrar nóminas por el periodo seleccionado
@@ -101,7 +103,7 @@ export default function RrhhPayrollPage() {
     if (!filteredPayrolls.length) return;
     const exportData = filteredPayrolls.map((p) => ({
       Trabajador: `${p.worker?.user?.firstName} ${p.worker?.user?.lastName}`,
-      Documento: p.worker?.documentNumber || 'N/A',
+      Documento: p.worker?.dni || p.worker?.documentNumber || 'N/A',
       Periodo: p.period,
       'Sueldo Base (S/)': p.baseSalary,
       'Bonificaciones (S/)': p.bonuses,
@@ -109,19 +111,19 @@ export default function RrhhPayrollPage() {
       'Total Neto (S/)': p.totalAmount,
       Estado: p.status === 'PAID' ? 'PAGADO' : 'PENDIENTE',
     }));
-    exportToExcel(exportData, `Nomina_${period}`, 'Planilla');
+    void exportToExcel(exportData, `Nomina_${period}`, "Planilla").catch(err => setError(getErrorMessage(err, "No se pudo exportar la página.")));
   };
 
   return (
     <div className="space-y-6">
       <PageHeader eyebrow="Recursos humanos" title="Nómina mensual" description="Genera y administra los pagos del personal de la academia." actions={<div className="flex flex-wrap gap-2">
-          <Button variant="outline" onClick={handleExportExcel} className="flex items-center gap-2">
-            <FileSpreadsheet className="h-4 w-4 text-emerald-600" />
+          <Button variant="outline" disabled={!filteredPayrolls.length || loading} onClick={handleExportExcel} className="flex items-center gap-2">
+            <FileSpreadsheet className="h-4 w-4 text-success-foreground" />
             Exportar página a Excel
           </Button>
           <Button variant="outline" onClick={handleExport} className="flex items-center gap-2">
             <Download className="h-4 w-4" />
-            Exportar CSV
+            Exportar toda la nómina
           </Button>
 
           <input 
@@ -140,12 +142,12 @@ export default function RrhhPayrollPage() {
       <label className="workspace-toolbar text-sm">Estado en esta página<select value={statusFilter} onChange={event => setStatusFilter(event.target.value)} className="rounded-lg border border-border bg-background px-3 py-2"><option value="">Todos</option><option value="PENDING">Pendiente</option><option value="PAID">Pagado</option><option value="ON_HOLD">En espera</option></select></label>
 
       {error && (
-        <div role="alert" className="rounded-lg border border-red-500/30 bg-red-500/10 px-4 py-3 text-sm text-red-700 dark:text-red-300">
+        <div role="alert" className="rounded-lg border border-[var(--error-text)]/25 bg-[var(--error-surface)] px-4 py-3 text-sm text-[var(--error-text)] ">
           {error}
         </div>
       )}
       {notice && (
-        <div role="status" className="rounded-lg border border-emerald-500/30 bg-emerald-500/10 px-4 py-3 text-sm text-emerald-700 dark:text-emerald-300">
+        <div role="status" className="rounded-lg border border-success-foreground/25 bg-success px-4 py-3 text-sm text-success-foreground ">
           {notice}
         </div>
       )}
@@ -167,20 +169,20 @@ export default function RrhhPayrollPage() {
         </div>
       ) : (
         <div className="space-y-4">
-          <div className="bg-primary/5 border border-primary/20 rounded-xl p-6 flex justify-between items-center">
-            <div>
+          <div className="bg-primary/5 border border-primary/20 rounded-xl p-6 flex flex-col gap-3 sm:flex-row sm:justify-between sm:items-center">
+            <div className="min-w-0">
               <h3 className="text-lg font-bold text-primary">Resumen del Periodo: {period}</h3>
-              <p className="text-sm text-muted-foreground">{total} trabajadores procesados</p>
+              <p className="text-sm text-muted-foreground tabular-nums">{total} trabajadores procesados</p>
             </div>
-            <div className="text-right">
+            <div className="sm:text-right shrink-0">
               <p className="text-sm text-muted-foreground font-semibold">Total a Pagar</p>
-              <h2 className="text-3xl font-bold font-mono">S/ {moneyToNumber(periodTotal || totalAmount).toFixed(2)}</h2>
+              <h2 className="text-3xl font-bold font-mono tabular-nums">S/ {moneyToNumber(periodTotal || totalAmount).toFixed(2)}</h2>
             </div>
           </div>
 
           <div className="bg-card rounded-xl border border-border/50 overflow-hidden glass">
             <div className="overflow-x-auto">
-              <table className="w-full text-sm text-left">
+              <table data-mobile-records className="w-full text-sm text-left">
                 <thead className="bg-muted/50 text-muted-foreground">
                   <tr>
                     <th className="px-6 py-3 font-medium">Trabajador</th>
@@ -195,19 +197,19 @@ export default function RrhhPayrollPage() {
                 <tbody className="divide-y divide-border/50">
                   {filteredPayrolls.map((payroll) => (
                     <tr key={payroll.id} className="hover:bg-muted/20 transition-colors">
-                      <td className="px-6 py-4 font-medium">
+                      <td data-label="Trabajador" className="px-6 py-4 font-medium [overflow-wrap:anywhere]">
                         {payroll.worker?.user?.firstName} {payroll.worker?.user?.lastName}
                       </td>
-                      <td className="px-6 py-4">S/ {formatMoney(payroll.baseSalary)}</td>
-                      <td className="px-6 py-4 text-green-500">+ {formatMoney(payroll.bonuses)}</td>
-                      <td className="px-6 py-4 text-red-500">- {formatMoney(payroll.deductions)}</td>
-                      <td className="px-6 py-4 font-bold font-mono">S/ {formatMoney(payroll.totalAmount)}</td>
-                      <td className="px-6 py-4">
-                        <span className={`px-2 py-1 rounded-full text-xs font-semibold ${payroll.status === 'PAID' ? 'bg-green-500/10 text-green-500' : 'bg-amber-500/10 text-amber-500'}`}>
-                          {payroll.status === 'PAID' ? 'PAGADO' : payroll.status === 'ON_HOLD' ? 'EN ESPERA' : 'PENDIENTE'}
-                        </span>
+                      <td data-label="Sueldo Base" className="px-6 py-4 whitespace-nowrap tabular-nums">S/ {formatMoney(payroll.baseSalary)}</td>
+                      <td data-label="Bonos" className="px-6 py-4 whitespace-nowrap tabular-nums text-[var(--success-foreground)]">+ {formatMoney(payroll.bonuses)}</td>
+                      <td data-label="Dsctos" className="px-6 py-4 whitespace-nowrap tabular-nums text-[var(--error-text)]">- {formatMoney(payroll.deductions)}</td>
+                      <td data-label="Total Neto" className="px-6 py-4 whitespace-nowrap font-bold font-mono tabular-nums">S/ {formatMoney(payroll.totalAmount)}</td>
+                      <td data-label="Estado" className="px-6 py-4">
+                        <StatusBadge tone={payroll.status === "PAID" ? "success" : "warning"}>
+                          {payroll.status === "PAID" ? "PAGADO" : payroll.status === "ON_HOLD" ? "EN ESPERA" : "PENDIENTE"}
+                        </StatusBadge>
                       </td>
-                      <td className="px-6 py-4 text-right">
+                      <td data-label="Acción" className="px-6 py-4 text-right">
                         <Button 
                           size="sm" 
                           variant={payroll.status === 'PAID' ? 'outline' : 'default'} 

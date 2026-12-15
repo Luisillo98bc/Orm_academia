@@ -2,6 +2,7 @@
 
 import { useEffect } from "react";
 
+import { getErrorReference } from "@/lib/api";
 import { RecoveryScreen } from "@/components/system/recovery-screen";
 import styles from "@/components/system/recovery-screen.module.css";
 import "./globals.css";
@@ -22,13 +23,13 @@ export default function GlobalError({
   return (
     <html lang="es" className={styles.document}>
       <head>
-        <title>Pausa técnica | Academia Virtual</title>
+        <title>Pausa técnica | VALECODE</title>
       </head>
       <body className={styles.documentBody}>
         <RecoveryScreen
           kind="error"
           onRetry={retry ?? reset}
-          reference={error.digest}
+          reference={getErrorReference(error)}
           standalone
         />
       </body>

@@ -32,6 +32,7 @@ describe('scheduled worker bootstrap', () => {
     const academic = { runOnce: jest.fn().mockResolvedValue(undefined) };
     const payments = { runOnce: jest.fn().mockResolvedValue(undefined) };
     const automations = { runOnce: jest.fn().mockResolvedValue(undefined) };
+    const quizzes = { runOnce: jest.fn().mockResolvedValue(undefined) };
     const app = {
       get: jest
         .fn()
@@ -40,7 +41,8 @@ describe('scheduled worker bootstrap', () => {
         .mockReturnValueOnce(certificates)
         .mockReturnValueOnce(academic)
         .mockReturnValueOnce(payments)
-        .mockReturnValueOnce(automations),
+        .mockReturnValueOnce(automations)
+        .mockReturnValueOnce(quizzes),
       close: jest.fn().mockResolvedValue(undefined),
     };
     (NestFactory.createApplicationContext as jest.Mock).mockResolvedValue(app);
@@ -56,9 +58,11 @@ describe('scheduled worker bootstrap', () => {
     expect(academic.runOnce).toHaveBeenCalled();
     expect(payments.runOnce).toHaveBeenCalled();
     expect(automations.runOnce).toHaveBeenCalled();
+    expect(quizzes.runOnce).toHaveBeenCalledTimes(1);
 
     await jest.advanceTimersByTimeAsync(60_000);
     expect(rrhh.runOnce).toHaveBeenCalledTimes(2);
+    expect(quizzes.runOnce).toHaveBeenCalledTimes(2);
     expect(certificates.runOnce).toHaveBeenCalledTimes(1);
     process.listeners('SIGTERM').at(-1)?.(undefined as never);
     process.listeners('SIGTERM').at(-1)?.(undefined as never);
@@ -85,6 +89,9 @@ describe('scheduled worker bootstrap', () => {
         })
         .mockReturnValueOnce({
           runOnce: jest.fn().mockRejectedValue(new Error('job failed')),
+        })
+        .mockReturnValueOnce({
+          runOnce: jest.fn().mockResolvedValue(undefined),
         })
         .mockReturnValueOnce({
           runOnce: jest.fn().mockResolvedValue(undefined),

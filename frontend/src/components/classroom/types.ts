@@ -9,7 +9,7 @@ export interface Submission {
 export interface Activity {
   id: string; title: string; description?: string; moduleId?: string | null; kind: 'ASSIGNMENT' | 'QUIZ'; weight: number; maxScore: number;
   dueDate?: string | null; isPublished: boolean; allowLate: boolean; allowResubmit: boolean; maxAttempts: number; timeLimitMinutes: number;
-  rubric: Criterion[]; questions?: Question[]; questionCount: number; deliverables: Submission[];
+  rubric: Criterion[] | null; questions?: Question[]; questionCount: number; deliverables: Submission[];
   quizAttempts: { id: string; studentId: string; number: number; score: number | null; expiresAt: string; submittedAt: string | null }[];
 }
 export interface ClassroomPost { id: string; title: string; content: string; pinned: boolean; publishedAt: string; author: { firstName: string; lastName: string } }

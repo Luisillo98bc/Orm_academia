@@ -1,7 +1,10 @@
 "use client";
 
+import { downloadReport } from "@/lib/export-utils";
+
 import { useEffect, useState } from "react";
-import { downloadApiFile, fetchApi } from "@/lib/api";
+import { fetchApi } from "@/lib/api";
+import { subscribeLiveSync } from "@/lib/live-sync";
 import {
   Users, DollarSign, AlertTriangle, Building2,
   TrendingUp, Clock, UserCheck, Palmtree, Download, RefreshCw
@@ -11,6 +14,10 @@ import { moneyToNumber } from "@/lib/money";
 import { Button } from "@/components/ui/button";
 import { PageHeader } from "@/components/dashboard/page-header";
 import { MetricCard } from "@/components/dashboard/metric-card";
+import Link from "next/link";
+import { useRemoteData } from "@/lib/use-remote-data";
+import type { EnrollmentPage } from "@/components/enrollments/model";
+import type { Payment } from "@/types/domain";
 
 interface RrhhStats {
   totalWorkers: number;
@@ -29,6 +36,8 @@ export function RrhhView() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [renderedAt, setRenderedAt] = useState(() => Date.now());
+  const enrollments = useRemoteData<EnrollmentPage>("/academic/enrollment-management?status=PENDING_PAYMENT&limit=1");
+  const payments = useRemoteData<{ data: Payment[]; pagination: { total: number } }>("/payments/pending?page=1&limit=1");
 
   const loadStats = async () => {
     setLoading(true);
@@ -45,45 +54,63 @@ export function RrhhView() {
 
   useEffect(() => {
     const timeoutId = window.setTimeout(() => void loadStats(), 0);
-    return () => window.clearTimeout(timeoutId);
+    const unsubscribe = subscribeLiveSync(() => void loadStats());
+    return () => {
+      window.clearTimeout(timeoutId);
+      unsubscribe();
+    };
   }, []);
 
-  if (loading) {
-    return (
-      <div className="flex justify-center items-center p-12">
-        <div className="h-8 w-8 border-4 border-primary border-t-transparent rounded-full animate-spin" />
-      </div>
-    );
-  }
+  const payment = payments.data?.data?.[0];
+  const enrollment = enrollments.data?.data?.[0];
 
-  if (!stats) {
-    return <div className="mx-auto max-w-lg rounded-2xl border border-red-500/20 bg-red-500/5 p-8 text-center"><AlertTriangle className="mx-auto h-8 w-8 text-red-500" /><p className="mt-3 font-semibold">{error || "Error cargando datos de RRHH"}</p><Button onClick={() => void loadStats()} className="mt-5 gap-2"><RefreshCw className="h-4 w-4" /> Reintentar</Button></div>;
-  }
-
-  const kpis = [
+  const kpis = stats ? [
     { label: "Trabajadores", value: stats.totalWorkers, icon: Users, tone: "info" as const, detail: "Total registrado" },
     { label: "Activos", value: stats.activeWorkers, icon: UserCheck, tone: "success" as const, detail: "Personal operativo" },
     { label: "Vacaciones", value: stats.onVacation, icon: Palmtree, tone: "warning" as const, detail: "Ausencias actuales" },
     { label: "Nóminas pendientes", value: stats.pendingPayrolls, icon: Clock, tone: "warning" as const, detail: "Requieren revisión" },
     { label: "Nóminas pagadas", value: stats.paidPayrolls, icon: DollarSign, tone: "success" as const, detail: "Procesadas" },
     { label: "Total pagado", value: `S/ ${moneyToNumber(stats.totalPayrollPaid).toLocaleString()}`, icon: TrendingUp, tone: "primary" as const, detail: "Acumulado" },
-  ];
+  ] : [];
 
-  const deptColors = ["bg-blue-500", "bg-emerald-500", "bg-amber-500", "bg-rose-500", "bg-purple-500", "bg-cyan-500"];
-  const totalDept = stats.departments.reduce((sum, d) => sum + d.count, 0);
+  const deptColors = ["bg-primary", "bg-[var(--hero-accent)]", "bg-primary/70", "bg-stone-500", "bg-primary/45", "bg-stone-400"];
+  const totalDept = stats?.departments.reduce((sum, d) => sum + d.count, 0) ?? 0;
 
   return (
     <div className="space-y-6">
       <PageHeader eyebrow="Gestión de personas" title="Panel de recursos humanos" description="Supervisa el personal, las ausencias y el estado de las nóminas." actions={<Button
-          onClick={() => void downloadApiFile("/rrhh/export/payroll", "nominas.csv")}
+          onClick={() => void downloadReport("/rrhh/export/payroll", "nominas", "Nóminas").catch(() => setError("No se pudo exportar la nómina."))}
           className="gap-2"
         >
           <Download className="h-4 w-4" />
-          Exportar Nóminas CSV
+          Descargar nóminas en Excel
         </Button>} />
 
-      {error && <div className="flex items-center justify-between gap-3 rounded-xl border border-red-500/20 bg-red-500/5 p-4 text-sm text-red-600"><span>{error}</span><Button variant="outline" size="sm" onClick={() => void loadStats()} className="gap-2"><RefreshCw className="h-3.5 w-3.5" /> Reintentar</Button></div>}
+      {error && <div className="flex items-center justify-between gap-3 rounded-xl border border-[var(--error-text)]/25 bg-[var(--error-surface)] p-4 text-sm text-[var(--error-text)]"><span>{error}</span><Button variant="outline" size="sm" onClick={() => void loadStats()} className="gap-2"><RefreshCw className="h-3.5 w-3.5" /> Reintentar</Button></div>}
 
+      <section aria-labelledby="hr-today" className="space-y-3">
+        <h2 id="hr-today" className="text-xl font-semibold">Requiere atención</h2>
+        <div className="grid gap-3 sm:grid-cols-3">
+          <div className="space-y-2 rounded-xl border bg-card p-4">
+            <h3 className="font-semibold">Matrículas pendientes de pago</h3>
+            <p className="text-sm text-muted-foreground">{enrollments.loading ? "Consultando…" : enrollments.data?.pagination ? `${enrollments.data.pagination.total} pendientes` : "No se pudieron consultar"}</p>
+            <Link className="text-sm font-semibold text-primary hover:underline" href={enrollment ? `/dashboard/rrhh/enrollments?${new URLSearchParams({ status: "PENDING_PAYMENT", enrollment: enrollment.id, search: enrollment.user.email })}` : "/dashboard/rrhh/enrollments?status=PENDING_PAYMENT"}>{enrollment ? "Revisar primera matrícula" : "Ver matrículas"}</Link>
+          </div>
+          <div className="space-y-2 rounded-xl border bg-card p-4">
+            <h3 className="font-semibold">Pagos por validar</h3>
+            <p className="text-sm text-muted-foreground">{payments.loading ? "Consultando…" : payments.data?.pagination ? `${payments.data.pagination.total} pendientes` : "No se pudieron consultar"}</p>
+            <Link className="text-sm font-semibold text-primary hover:underline" href={payment ? `/dashboard/payments?search=${payment.id}` : "/dashboard/payments"}>{payment ? "Revisar primer pago" : "Ver pagos"}</Link>
+          </div>
+          <div className="space-y-2 rounded-xl border bg-card p-4">
+            <h3 className="font-semibold">Nóminas pendientes</h3>
+            <p className="text-sm text-muted-foreground">{stats ? `${stats.pendingPayrolls} pendientes` : loading ? "Consultando…" : "No se pudieron consultar"}</p>
+            <Link className="text-sm font-semibold text-primary hover:underline" href="/dashboard/rrhh/payroll">Ver nóminas</Link>
+          </div>
+        </div>
+      </section>
+
+      {loading && <p role="status" className="text-sm text-muted-foreground">Cargando indicadores de personal…</p>}
+      {stats && <>
       {/* KPI Cards */}
       <div className="grid gap-4 sm:grid-cols-2 md:grid-cols-3 xl:grid-cols-6">
         {kpis.map((kpi) => <MetricCard key={kpi.label} {...kpi} />)}
@@ -123,9 +150,9 @@ export function RrhhView() {
         {/* Contratos por Vencer */}
         <div className="dashboard-panel p-6">
           <div className="flex items-center gap-2 mb-4">
-            <AlertTriangle className="h-5 w-5 text-amber-500" />
+            <AlertTriangle className="h-5 w-5 text-warning-foreground" />
             <h3 className="font-semibold">Contratos Próximos a Vencer</h3>
-            <span className="text-xs bg-amber-500/10 text-amber-600 px-2 py-0.5 rounded-full font-medium">
+            <span className="text-xs bg-warning text-warning-foreground px-2 py-0.5 rounded-full font-medium">
               {stats.expiringContracts.length}
             </span>
           </div>
@@ -145,10 +172,10 @@ export function RrhhView() {
                   </div>
                   <span className={`text-xs font-semibold px-2 py-1 rounded-full ${
                     daysLeft <= 7
-                      ? "bg-red-500/10 text-red-600"
+                      ? "bg-[var(--error-surface)] text-[var(--error-text)]"
                       : daysLeft <= 14
-                      ? "bg-amber-500/10 text-amber-600"
-                      : "bg-blue-500/10 text-blue-600"
+                      ? "bg-warning text-warning-foreground"
+                      : "bg-primary/10 text-primary"
                   }`}>
                     {daysLeft} días
                   </span>
@@ -157,12 +184,13 @@ export function RrhhView() {
             })}
             {stats.expiringContracts.length === 0 && (
               <p className="text-sm text-muted-foreground text-center py-4">
-                ✅ No hay contratos próximos a vencer
+                No hay contratos próximos a vencer
               </p>
             )}
           </div>
         </div>
       </div>
+      </>}
     </div>
   );
 }

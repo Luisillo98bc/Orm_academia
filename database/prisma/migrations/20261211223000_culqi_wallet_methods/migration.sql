@@ -1,0 +1,2 @@
+ALTER TYPE "PaymentMethod" ADD VALUE 'YAPE_ONLINE';
+ALTER TYPE "PaymentMethod" ADD VALUE 'PLIN_QR';

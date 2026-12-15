@@ -335,6 +335,17 @@ export class CommunicationService {
     if (!cleanContent) {
       throw new BadRequestException('El mensaje no puede estar vacío');
     }
+    if (parentId) {
+      const parent = await this.prisma.forumMessage.findFirst({
+        where: { id: parentId, forumId },
+        select: { id: true },
+      });
+      if (!parent) {
+        throw new BadRequestException(
+          'El mensaje padre no pertenece a este foro',
+        );
+      }
+    }
     return this.prisma.forumMessage.create({
       data: {
         forumId,
@@ -363,8 +374,20 @@ export class CommunicationService {
     const msg = await this.prisma.forumMessage.findUnique({
       where: { id: messageId },
     });
+    if (!msg) {
+      throw new NotFoundException('Mensaje no encontrado');
+    }
     const isAdmin = Boolean(user.roles?.includes('ADMIN'));
-    if (!msg || (msg.authorId !== user.id && !isAdmin)) {
+    let isAssignedTeacher = false;
+    if (!isAdmin && user.roles?.includes('DOCENTE')) {
+      try {
+        await this.getForumForAuthorizedUser(msg.forumId, user, true);
+        isAssignedTeacher = true;
+      } catch {
+        isAssignedTeacher = false;
+      }
+    }
+    if (msg.authorId !== user.id && !isAdmin && !isAssignedTeacher) {
       throw new ForbiddenException('No autorizado para eliminar este mensaje');
     }
     await this.getForumForAuthorizedUser(msg.forumId, user);

@@ -6,6 +6,10 @@ import { AcademicReminderSchedulerService } from './modules/academic/academic-re
 import { ConfigService } from '@nestjs/config';
 import { PaymentReconciliationSchedulerService } from './modules/academic/payment-reconciliation-scheduler.service';
 import { AutomationService } from './modules/automation/automation.service';
+import {
+  QUIZ_EXPIRATION_INTERVAL_MS,
+  QuizExpirationSchedulerService,
+} from './modules/evaluation/quiz-expiration-scheduler.service';
 
 /** Proceso persistente para tareas programadas. Ejecutar como servicio separado. */
 async function bootstrap(): Promise<void> {
@@ -20,6 +24,7 @@ async function bootstrap(): Promise<void> {
     PaymentReconciliationSchedulerService,
   );
   const automations = app.get(AutomationService);
+  const quizExpirationScheduler = app.get(QuizExpirationSchedulerService);
 
   const interval = (name: string, fallback: number) => {
     const configured = Number(configService.get(name, fallback));
@@ -71,6 +76,11 @@ async function bootstrap(): Promise<void> {
       name: 'automatizaciones',
       interval: interval('AUTOMATION_INTERVAL_MS', 3_600_000),
       run: () => automations.runOnce(),
+    },
+    {
+      name: 'cuestionarios',
+      interval: QUIZ_EXPIRATION_INTERVAL_MS,
+      run: () => quizExpirationScheduler.runOnce(),
     },
   ];
   const running = new Map<string, Promise<void>>();

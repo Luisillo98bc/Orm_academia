@@ -17,7 +17,7 @@ export interface ICohortRepository {
     startDate: Date;
     endDate: Date;
     discountPercentage?: number;
-    discountEndsAt?: Date;
+    discountEndsAt?: Date | null;
     imageUrl?: string;
   }): Promise<CohortEntity>;
 
@@ -35,7 +35,7 @@ export interface ICohortRepository {
       endDate?: Date;
       isActive?: boolean;
       discountPercentage?: number;
-      discountEndsAt?: Date;
+      discountEndsAt?: Date | null;
       imageUrl?: string;
     },
   ): Promise<CohortEntity>;

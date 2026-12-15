@@ -11,6 +11,7 @@ import { PrismaService } from '../../shared/infrastructure/prisma/prisma.service
 import * as bcrypt from 'bcrypt';
 import { moneyToString, toMoney } from '../../shared/utils/money';
 import { CreateWorkerDto } from './dtos/create-worker.dto';
+import { UpdateWorkerDto } from './dtos/update-worker.dto';
 import { CreateContractDto } from './dtos/create-contract.dto';
 import { WorkersQueryDto } from './dtos/workers-query.dto';
 import { NotificationsService } from '../communication/notifications.service';
@@ -18,6 +19,7 @@ import { AuditService } from '../audit/audit.service';
 import PDFDocument from 'pdfkit';
 import * as crypto from 'crypto';
 import { MailService } from '../../shared/infrastructure/mail/mail.service';
+import { ACADEMY_NAME } from '../../shared/brand';
 import {
   AttendanceStatus,
   ContractStatus,
@@ -115,6 +117,53 @@ export class RrhhService {
       throw new NotFoundException('Trabajador no encontrado');
     }
     return worker;
+  }
+
+  async updateWorker(id: string, updateData: UpdateWorkerDto) {
+    const existing = await this.prisma.worker.findFirst({
+      where: { id, deletedAt: null },
+      select: { id: true },
+    });
+    if (!existing) {
+      throw new NotFoundException('Trabajador no encontrado');
+    }
+    if (
+      updateData.status !== undefined &&
+      !this.workerStatuses.includes(updateData.status as WorkerStatus)
+    ) {
+      throw new BadRequestException('Estado de trabajador no válido');
+    }
+    const data: Prisma.WorkerUpdateInput = {
+      ...(updateData.position !== undefined
+        ? { position: this.requiredText(updateData.position, 'Cargo') }
+        : {}),
+      ...(updateData.department !== undefined
+        ? {
+            department: this.requiredText(
+              updateData.department,
+              'Departamento',
+            ),
+          }
+        : {}),
+      ...(updateData.baseSalary !== undefined
+        ? {
+            baseSalary: this.parseMoney(updateData.baseSalary, 'baseSalary'),
+          }
+        : {}),
+      ...(updateData.status !== undefined
+        ? { status: updateData.status as WorkerStatus }
+        : {}),
+      ...(updateData.personalPhone !== undefined
+        ? {
+            personalPhone: updateData.personalPhone?.trim() || null,
+          }
+        : {}),
+    };
+    await this.prisma.worker.update({
+      where: { id },
+      data,
+    });
+    return this.findWorkerById(id);
   }
 
   async getAvailableUsers() {
@@ -723,7 +772,7 @@ export class RrhhService {
       doc
         .fillColor('#102a43')
         .fontSize(22)
-        .text('ACADEMIA VIRTUAL', { align: 'center' });
+        .text(ACADEMY_NAME, { align: 'center' });
       doc
         .moveDown(0.5)
         .fillColor('#334e68')

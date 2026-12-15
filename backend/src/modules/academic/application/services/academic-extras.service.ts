@@ -7,6 +7,10 @@ import {
 import { PrismaService } from '../../../../shared/infrastructure/prisma/prisma.service';
 import { DeliverableStatus, GradeStatus, Prisma } from '@prisma/client';
 import { NotificationsService } from '../../../communication/notifications.service';
+import {
+  certificateEligibility,
+  hasCohortEnded,
+} from '../../domain/certificate-eligibility';
 
 type AttendanceUser = {
   id: string;
@@ -27,6 +31,10 @@ type StudentClassSummary = {
   title: string;
   date: Date;
   meetLink: string | null;
+  recordingUrl: string | null;
+  durationMinutes: number;
+  timeZone: string;
+  moduleId: string;
   cohortId: string;
   courseName: string;
 };
@@ -46,8 +54,14 @@ type CalendarEvent = {
   date: Date | null;
   courseName: string;
   cohortName: string;
+  cohortId: string;
+  moduleId?: string;
   meetLink?: string | null;
+  recordingUrl?: string | null;
+  durationMinutes?: number;
+  timeZone?: string;
   weight?: number;
+  isPublished?: boolean;
 };
 
 type StudentGradeSummary = {
@@ -408,13 +422,19 @@ export class AcademicExtrasService {
       await this.assertCohortManagerAccess(cohortId, user);
     }
 
-    const enrollments = await this.prisma.enrollment.findMany({
+    const enrollments = await this.getCohortStudentEnrollments(cohortId);
+    return enrollments.map((enrollment) => enrollment.user);
+  }
+
+  private getCohortStudentEnrollments(cohortId: string) {
+    return this.prisma.enrollment.findMany({
       where: {
         cohortId,
         status: { in: ['ACTIVE', 'COMPLETED'] },
         deletedAt: null,
       },
-      include: {
+      select: {
+        status: true,
         user: {
           select: {
             id: true,
@@ -427,7 +447,6 @@ export class AcademicExtrasService {
       },
       orderBy: { user: { lastName: 'asc' } },
     });
-    return enrollments.map((enrollment) => enrollment.user);
   }
 
   async markAttendanceBulk(
@@ -552,12 +571,11 @@ export class AcademicExtrasService {
   async getCohortGradesSummary(cohortId: string, user: AttendanceUser) {
     await this.assertCohortViewAccess(cohortId, user);
 
-    // Ejecutar las 4 consultas independientes en paralelo
-    const [students, evaluations, deliverables, attendances] =
+    const [enrollments, evaluations, deliverables, attendances, cohort] =
       await Promise.all([
-        this.getCohortStudents(cohortId, user),
+        this.getCohortStudentEnrollments(cohortId),
         this.prisma.evaluation.findMany({
-          where: { cohortId, deletedAt: null },
+          where: { cohortId, deletedAt: null, isPublished: true },
           orderBy: { createdAt: 'asc' },
         }),
         this.prisma.deliverable.findMany({
@@ -567,12 +585,19 @@ export class AcademicExtrasService {
         this.prisma.classAttendance.findMany({
           where: { cohortId },
         }),
+        this.prisma.cohort.findFirst({
+          where: { id: cohortId, deletedAt: null },
+          select: { endDate: true },
+        }),
       ]);
+    if (!cohort) throw new NotFoundException('Cohorte no encontrada');
+    const cohortEnded = hasCohortEnded(cohort.endDate);
 
     const totalWeight = evaluations.reduce((acc, ev) => acc + ev.weight, 0);
 
-    const studentsSummary = students.map((student) => {
+    const studentsSummary = enrollments.map(({ user: student, status }) => {
       let weightedScore = 0;
+      let missingGrades = 0;
       const gradesMap: Record<
         string,
         { score: number | null; feedback?: string | null; status: string }
@@ -583,7 +608,13 @@ export class AcademicExtrasService {
           (d) => d.evaluationId === ev.id && d.studentId === student.id,
         );
         const grade = deliverable?.grade;
-        if (grade && grade.score !== undefined && grade.score !== null) {
+        const publishedGrade =
+          grade &&
+          !grade.deletedAt &&
+          grade.status === 'PUBLISHED' &&
+          grade.score !== undefined &&
+          grade.score !== null;
+        if (publishedGrade) {
           const normScore = (grade.score / ev.maxScore) * ev.weight;
           weightedScore += normScore;
           gradesMap[ev.id] = {
@@ -592,12 +623,15 @@ export class AcademicExtrasService {
             status: grade.status,
           };
         } else if (deliverable) {
+          missingGrades++;
           gradesMap[ev.id] = {
             score: null,
-            feedback: null,
-            status: 'PENDING_GRADE',
+            feedback: grade && !grade.deletedAt ? grade.feedback : null,
+            status:
+              deliverable.status === 'RETURNED' ? 'RETURNED' : 'PENDING_GRADE',
           };
         } else {
+          missingGrades++;
           gradesMap[ev.id] = {
             score: null,
             feedback: null,
@@ -619,13 +653,22 @@ export class AcademicExtrasService {
       const attendanceRate =
         totalClasses > 0
           ? Math.round((presentCount / totalClasses) * 100)
-          : 100;
+          : null;
 
       return {
         student,
         gradesMap,
         finalGrade,
-        isPassed: finalGrade >= 13,
+        isPassed:
+          evaluations.length > 0 && missingGrades === 0 && finalGrade >= 13,
+        missingGrades,
+        ...certificateEligibility({
+          enrollmentStatus: status,
+          cohortEnded,
+          evaluationCount: evaluations.length,
+          missingGrades,
+          finalGrade,
+        }),
         attendanceRate,
         totalClasses,
         presentCount,
@@ -829,6 +872,9 @@ export class AcademicExtrasService {
         !assigned.teachers.some((teacher) => teacher.id === data.teacherId))
     )
       throw new BadRequestException('Docente no asignado a esta cohorte');
+    if (!data.teacherId && assigned.teachers.length > 1) {
+      throw new BadRequestException('Selecciona el docente que deseas evaluar');
+    }
     const targetTeacherId = data.teacherId || assigned.teachers[0]?.id;
 
     if (!targetTeacherId) {
@@ -839,15 +885,16 @@ export class AcademicExtrasService {
 
     return this.prisma.teacherEvaluation.upsert({
       where: {
-        cohortId_studentId: {
+        cohortId_teacherId_studentId: {
           cohortId,
+          teacherId: targetTeacherId,
           studentId,
         },
       },
       update: {
-        teacherId: targetTeacherId,
         score: data.score,
         comment: data.comment,
+        isPublished: false,
       },
       create: {
         cohortId,
@@ -863,8 +910,16 @@ export class AcademicExtrasService {
     const enrollments = await this.prisma.enrollment.findMany({
       where: {
         userId,
-        status: { in: ['ACTIVE', 'COMPLETED', 'PENDING_PAYMENT'] },
+        status: {
+          in: [
+            'ACTIVE',
+            'COMPLETED',
+            'PENDING_PAYMENT',
+            'PENDING_AUTHORIZATION',
+          ],
+        },
         deletedAt: null,
+        cohort: { deletedAt: null },
       },
       include: {
         cohort: {
@@ -924,6 +979,7 @@ export class AcademicExtrasService {
         userId,
         status: { in: ['ACTIVE', 'COMPLETED'] },
         deletedAt: null,
+        cohort: { deletedAt: null },
       },
       include: {
         cohort: {
@@ -978,13 +1034,21 @@ export class AcademicExtrasService {
         if (!continueModuleId && (total === 0 || done < total))
           continueModuleId = module.id;
         module.sessions
-          .filter((s) => s.date >= now)
+          .filter(
+            (s) =>
+              status === 'ACTIVE' &&
+              s.date.getTime() + s.durationMinutes * 60_000 > now.getTime(),
+          )
           .forEach((s) =>
             classes.push({
               id: s.id,
               title: s.title,
               date: s.date,
               meetLink: s.meetLink,
+              recordingUrl: s.recordingUrl,
+              durationMinutes: s.durationMinutes,
+              timeZone: s.timeZone,
+              moduleId: module.id,
               cohortId: cohort.id,
               courseName: cohort.course.name,
             }),
@@ -1037,6 +1101,7 @@ export class AcademicExtrasService {
       return {
         courses,
         nextClass: classes[0] || null,
+        upcomingClasses: classes,
         pendingEvaluations: trimmedPending,
       };
     }
@@ -1047,6 +1112,7 @@ export class AcademicExtrasService {
     return {
       courses,
       nextClass: classes[0] || null,
+      upcomingClasses: classes,
       pendingEvaluations: trimmedPending,
       engagement,
     };
@@ -1171,14 +1237,23 @@ export class AcademicExtrasService {
       cohortIds = cohorts.map((c) => c.id);
     } else if (role === 'DOCENTE') {
       const cohorts = await this.prisma.cohort.findMany({
-        where: { teachers: { some: { id: userId } }, isActive: true },
+        where: {
+          teachers: { some: { id: userId } },
+          isActive: true,
+          deletedAt: null,
+        },
         select: { id: true },
       });
       cohortIds = cohorts.map((c) => c.id);
     } else {
       // ESTUDIANTE
       const enrollments = await this.prisma.enrollment.findMany({
-        where: { userId, status: 'ACTIVE', deletedAt: null },
+        where: {
+          userId,
+          status: 'ACTIVE',
+          deletedAt: null,
+          cohort: { deletedAt: null },
+        },
         select: { cohortId: true },
       });
       cohortIds = enrollments.map((e) => e.cohortId);
@@ -1205,6 +1280,9 @@ export class AcademicExtrasService {
           cohortId: { in: cohortIds },
           dueDate: { not: null },
           deletedAt: null,
+          ...(role === 'ADMIN' || role === 'DOCENTE'
+            ? {}
+            : { isPublished: true }),
         },
         include: {
           cohort: { include: { course: { select: { name: true } } } },
@@ -1222,7 +1300,12 @@ export class AcademicExtrasService {
         date: s.date,
         courseName: s.module.cohort.course.name,
         cohortName: s.module.cohort.name,
+        cohortId: s.module.cohort.id,
+        moduleId: s.moduleId,
         meetLink: s.meetLink,
+        recordingUrl: s.recordingUrl,
+        durationMinutes: s.durationMinutes,
+        timeZone: s.timeZone,
       });
     });
 
@@ -1234,7 +1317,9 @@ export class AcademicExtrasService {
         date: e.dueDate,
         courseName: e.cohort.course.name,
         cohortName: e.cohort.name,
+        cohortId: e.cohortId,
         weight: e.weight,
+        isPublished: e.isPublished,
       });
     });
 
@@ -1246,6 +1331,20 @@ export class AcademicExtrasService {
   }
 
   // ── PROGRESO DEL ESTUDIANTE ──
+
+  async recordClassroomAccess(userId: string, cohortId: string) {
+    await this.prisma.enrollment.updateMany({
+      where: {
+        userId,
+        cohortId,
+        deletedAt: null,
+        firstClassroomAccessAt: null,
+        status: { in: ['ACTIVE', 'COMPLETED'] },
+        cohort: { deletedAt: null },
+      },
+      data: { firstClassroomAccessAt: new Date() },
+    });
+  }
 
   /**
    * Obtener métricas de progreso de un estudiante en una cohorte.
@@ -1266,7 +1365,7 @@ export class AcademicExtrasService {
           order: true,
           materials: { include: { progress: { where: { userId } } } },
           evaluations: {
-            where: { deletedAt: null },
+            where: { deletedAt: null, isPublished: true },
             include: {
               deliverables: { where: { studentId: userId, deletedAt: null } },
             },
@@ -1435,7 +1534,11 @@ export class AcademicExtrasService {
         },
       }),
       this.prisma.evaluation.findMany({
-        where: { cohortId: { in: cohortIds }, deletedAt: null },
+        where: {
+          cohortId: { in: cohortIds },
+          deletedAt: null,
+          isPublished: true,
+        },
         select: {
           id: true,
           title: true,
@@ -1447,7 +1550,7 @@ export class AcademicExtrasService {
               studentId: true,
               submittedAt: true,
               status: true,
-              grade: { select: { score: true } },
+              grade: { select: { score: true, status: true, deletedAt: true } },
             },
           },
         },
@@ -1559,8 +1662,9 @@ export class AcademicExtrasService {
         return evaluation.deliverables
           .filter(
             (deliverable) =>
-              deliverable.grade?.score === null ||
-              deliverable.grade?.score === undefined,
+              !deliverable.grade ||
+              Boolean(deliverable.grade.deletedAt) ||
+              deliverable.grade.status !== 'PUBLISHED',
           )
           .map((deliverable) => ({
             id: deliverable.id,
@@ -1569,6 +1673,7 @@ export class AcademicExtrasService {
             status: deliverable.status,
             score: deliverable.grade?.score ?? null,
             evaluationTitle: evaluation.title,
+            evaluationId: evaluation.id,
             cohortId: evaluation.cohortId,
             cohortName: cohort?.name ?? 'Cohorte',
             courseName: cohort?.course.name ?? '',

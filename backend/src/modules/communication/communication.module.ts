@@ -9,6 +9,9 @@ import { NotificationsService } from './notifications.service';
 import { NotificationsController } from './notifications.controller';
 import { PrismaModule } from '../../shared/infrastructure/prisma/prisma.module';
 import { AuthModule } from '../auth/auth.module';
+import { DevicePushController } from './device-push.controller';
+import { DevicePushService } from './device-push.service';
+import { AdmissionsAlertsService } from './admissions-alerts.service';
 
 @Module({
   imports: [PrismaModule, AuthModule],
@@ -16,6 +19,7 @@ import { AuthModule } from '../auth/auth.module';
     CommunicationController,
     DirectMessagesController,
     NotificationsController,
+    DevicePushController,
   ],
   providers: [
     CommunicationService,
@@ -23,6 +27,8 @@ import { AuthModule } from '../auth/auth.module';
     ChatGateway,
     NotificationsGateway,
     NotificationsService,
+    DevicePushService,
+    AdmissionsAlertsService,
   ],
   exports: [NotificationsService],
 })

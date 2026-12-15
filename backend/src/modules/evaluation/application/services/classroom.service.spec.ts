@@ -78,6 +78,7 @@ describe('Classroom workflows', () => {
       notification: { create: jest.fn().mockResolvedValue({}) },
       quizAttempt: {
         findMany: jest.fn().mockResolvedValue([]),
+        findUnique: jest.fn(),
         create: jest
           .fn()
           .mockImplementation(
@@ -120,7 +121,7 @@ describe('Classroom workflows', () => {
         findFirst: jest.fn().mockResolvedValue({ id: 'enrollment' }),
       },
       deliverable: { findFirst: jest.fn() },
-      quizAttempt: { findUnique: jest.fn() },
+      quizAttempt: { findUnique: jest.fn(), findMany: jest.fn() },
       $transaction: jest
         .fn()
         .mockImplementation((fn: (transaction: typeof tx) => unknown) =>
@@ -326,7 +327,7 @@ describe('Classroom workflows', () => {
         questions: [q],
         answers: [1],
         number: 1,
-        expiresAt: new Date(),
+        expiresAt: new Date(Date.now() + 60_000),
         submittedAt: null,
       },
     ]);
@@ -367,6 +368,65 @@ describe('Classroom workflows', () => {
         }) as jest.AsymmetricMatcher,
       }),
     );
+  });
+  it('closes expired attempts from saved answers and skips one already graded', async () => {
+    const { service, prisma, tx, evaluation } = setup();
+    const attempt = {
+      id: 'attempt',
+      evaluationId: 'evaluation',
+      studentId: 'student',
+      questions: [q],
+      answers: [1],
+      expiresAt: new Date(0),
+      submittedAt: null,
+      maxScore: 20,
+    };
+    prisma.quizAttempt.findMany.mockResolvedValue([attempt]);
+    tx.quizAttempt.findUnique
+      .mockResolvedValueOnce(attempt)
+      .mockResolvedValueOnce({ ...attempt, submittedAt: new Date() });
+    tx.evaluation.findUniqueOrThrow.mockResolvedValue({
+      ...evaluation,
+      kind: 'QUIZ',
+      cohort: { teachers: [{ id: 'teacher' }] },
+    });
+
+    await expect(service.closeExpiredQuizzes()).resolves.toBe(1);
+    await expect(service.closeExpiredQuizzes()).resolves.toBe(0);
+    expect(tx.$executeRaw).toHaveBeenCalledTimes(4);
+    expect(tx.quizAttempt.update).toHaveBeenCalledTimes(1);
+    expect(tx.quizAttempt.update).toHaveBeenCalledWith({
+      where: { id: 'attempt' },
+      data: { answers: [1], score: 20, submittedAt: expect.any(Date) as Date },
+    });
+    expect(tx.grade.upsert).toHaveBeenCalledTimes(1);
+  });
+
+  it('returns the completed attempt when resuming after the scheduler closed it', async () => {
+    const { service, prisma, tx, evaluation } = setup();
+    const quiz = { ...evaluation, kind: 'QUIZ' };
+    prisma.evaluation.findFirst.mockResolvedValue(quiz);
+    tx.evaluation.findUniqueOrThrow.mockResolvedValue(quiz);
+    tx.quizAttempt.findMany.mockResolvedValue([
+      {
+        id: 'closed-attempt',
+        number: 1,
+        questions: [q],
+        answers: [1],
+        submittedAt: new Date(),
+        expiresAt: new Date(0),
+        score: 20,
+      },
+    ]);
+
+    const result = await service.startQuiz(
+      'evaluation',
+      student,
+      'closed-attempt',
+    );
+    expect(result.id).toBe('closed-attempt');
+    expect(result.score).toBe(20);
+    expect(tx.quizAttempt.create).not.toHaveBeenCalled();
   });
   it('does not permit a student to submit another student attempt', async () => {
     const { service, prisma } = setup();

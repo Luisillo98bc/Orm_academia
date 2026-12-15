@@ -14,6 +14,7 @@ import { COHORT_REPOSITORY } from '../../domain/repositories/cohort.repository.i
 import type { ICohortRepository } from '../../domain/repositories/cohort.repository.interface';
 import { MailService } from '../../../../shared/infrastructure/mail/mail.service';
 import axios from 'axios';
+import { createHash, randomUUID } from 'node:crypto';
 import { moneyToMinorUnits, toMoney } from '../../../../shared/utils/money';
 import { ConversionAnalyticsService } from './conversion-analytics.service';
 import { EnrollmentStatus, PaymentMethod, Prisma } from '@prisma/client';
@@ -28,11 +29,37 @@ import { ProspectsService } from '../../../prospects/prospects.service';
 const CULQI_API = 'https://api.culqi.com/v2';
 const RESERVATION_TTL_MS = 48 * 60 * 60 * 1000;
 const CHARGE_ATTEMPT_STALE_MS = 15 * 60 * 1000;
+const CHARGE_RECONCILE_BATCH_SIZE = 50;
+const CULQI_CHARGE_PAGE_LIMIT = 100;
+const CULQI_CHARGE_MAX_PAGES = 5;
+const CULQI_WALLET_METHODS: PaymentMethod[] = ['YAPE_ONLINE', 'PLIN_QR'];
+const usesCulqiWallet = (method?: PaymentMethod) =>
+  method !== undefined && CULQI_WALLET_METHODS.includes(method);
+
+const clearChargeReconciliation = {
+  chargeAttemptKey: null,
+  chargeStartedAt: null,
+  chargeReconcileAfter: null,
+  chargeReconcileCursor: null,
+};
+const clearCulqiReview = {
+  culqiReviewRequiredAt: null,
+  culqiReviewResolvedAt: null,
+  culqiReviewResolution: null,
+};
 
 const activeEnrollmentWhere = (now: Date): Prisma.EnrollmentWhereInput => ({
   deletedAt: null,
   OR: [
-    { status: { in: [EnrollmentStatus.ACTIVE, EnrollmentStatus.COMPLETED] } },
+    {
+      status: {
+        in: [
+          EnrollmentStatus.ACTIVE,
+          EnrollmentStatus.COMPLETED,
+          EnrollmentStatus.PENDING_AUTHORIZATION,
+        ],
+      },
+    },
     {
       status: EnrollmentStatus.PENDING_PAYMENT,
       reservationExpiresAt: { gt: now },
@@ -42,6 +69,28 @@ const activeEnrollmentWhere = (now: Date): Prisma.EnrollmentWhereInput => ({
 
 function operationNumber(id: string, prefix = 'ORD') {
   return `${prefix}-${id.slice(0, 8).toUpperCase()}`;
+}
+
+function paymentApprovalVersion(payment: {
+  id: string;
+  amount: Prisma.Decimal;
+  method: PaymentMethod;
+  installmentNumber: number;
+  voucherUrl: string | null;
+  updatedAt: Date;
+}) {
+  return createHash('sha256')
+    .update(
+      JSON.stringify([
+        payment.id,
+        String(payment.amount),
+        payment.method,
+        payment.installmentNumber,
+        payment.voucherUrl,
+        payment.updatedAt,
+      ]),
+    )
+    .digest('hex');
 }
 
 interface CulqiWebhookBody {
@@ -56,20 +105,24 @@ interface CulqiOrderData {
   amount?: number;
   currency_code?: string;
   currency?: string;
+  order_number?: string;
+  paid_at?: number | null;
   metadata?: {
     paymentId?: string;
     enrollmentId?: string;
     userId?: string;
+    channel?: string;
+    attemptKey?: string;
   };
   duplicated?: boolean;
 }
 
 interface CulqiEvent {
   type?: string;
-  data?: CulqiOrderData;
+  data?: CulqiOrderData | string;
 }
 
-interface CulqiOrderResponse {
+interface CulqiOrderResponse extends CulqiOrderData {
   id: string;
 }
 
@@ -80,11 +133,13 @@ interface CulqiChargeResponse {
   currency?: string;
   outcome?: { type?: string };
   duplicated?: boolean;
-  metadata?: { paymentId?: string; enrollmentId?: string };
+  paid?: boolean;
+  metadata?: { paymentId?: string; enrollmentId?: string; attemptKey?: string };
 }
 
 interface CulqiChargeListResponse {
   data?: Array<CulqiChargeResponse>;
+  paging?: { next?: string | null; cursors?: { after?: string } };
 }
 
 interface CulqiErrorResponse {
@@ -114,6 +169,61 @@ export class PaymentsService {
       process.env.PAYMENTS_MODE?.toLowerCase() === 'online' ? 'online' : 'cash';
   }
 
+  private async stagePaymentConfirmation(
+    tx: Prisma.TransactionClient,
+    payment: {
+      id: string;
+      amount: Prisma.Decimal;
+      enrollment: { userId: string };
+    },
+    cohortName?: string,
+  ) {
+    return this.notificationsService?.stagePaymentConfirmation(tx, {
+      userId: payment.enrollment.userId,
+      title: 'Pago aprobado',
+      message:
+        'Confirmamos tu pago por S/ ' +
+        toMoney(payment.amount).toFixed(2) +
+        (cohortName ? ' para ' + cohortName : '') +
+        '. Consulta el estado de tu matrícula en Mis pagos.',
+      type: 'payment',
+      actionUrl:
+        '/dashboard/my-payments?paymentId=' + encodeURIComponent(payment.id),
+    });
+  }
+
+  private async confirmEnrollmentPayment(
+    tx: Prisma.TransactionClient,
+    payment: {
+      enrollmentId: string;
+      paidInstallments?: number;
+    },
+  ) {
+    if ((payment.paidInstallments ?? 0) > 0) return;
+    await tx.enrollment.updateMany({
+      where: {
+        id: payment.enrollmentId,
+        status: 'PENDING_PAYMENT',
+        deletedAt: null,
+      },
+      data: {
+        status: 'ACTIVE',
+        reservationExpiresAt: null,
+      },
+    });
+  }
+
+  private assertCulqiReviewResolved(payment: {
+    culqiReviewRequiredAt?: Date | null;
+    culqiReviewResolvedAt?: Date | null;
+  }) {
+    if (payment.culqiReviewRequiredAt && !payment.culqiReviewResolvedAt) {
+      throw new ConflictException(
+        'El pago de Culqi requiere revisión antes de iniciar otro intento',
+      );
+    }
+  }
+
   private async notifyStudent(userId: string, title: string, message: string) {
     try {
       await this.notificationsService?.createNotification({
@@ -130,7 +240,12 @@ export class PaymentsService {
     }
   }
 
-  private async notifyAdmissionTeam(title: string, message: string) {
+  private async notifyAdmissionTeam(
+    title: string,
+    message: string,
+    enrollmentId?: string,
+    paymentId?: string,
+  ) {
     try {
       const notifications = this.notificationsService;
       if (!notifications || typeof this.prisma.user?.findMany !== 'function') {
@@ -140,9 +255,35 @@ export class PaymentsService {
         where: {
           isActive: true,
           deletedAt: null,
+          OR: [
+            { notificationPreference: null },
+            { notificationPreference: { paymentAlerts: true } },
+          ],
           roles: {
             some: {
-              role: { name: { in: ['ADMIN', 'RRHH'] } },
+              role: {
+                isActive: true,
+                deletedAt: null,
+                OR: [
+                  { name: 'ADMIN' },
+                  {
+                    name: 'RRHH',
+                    permissions: {
+                      some: {
+                        permission: {
+                          action: 'read',
+                          deletedAt: null,
+                          subject: {
+                            in: enrollmentId
+                              ? ['payments', 'enrollments']
+                              : ['payments'],
+                          },
+                        },
+                      },
+                    },
+                  },
+                ],
+              },
             },
           },
         },
@@ -154,8 +295,12 @@ export class PaymentsService {
             userId: member.id,
             title,
             message,
-            type: 'payment',
-            actionUrl: '/dashboard/payments',
+            type: 'admissions_enrollment',
+            actionUrl: enrollmentId
+              ? `/dashboard/rrhh/enrollments?enrollment=${encodeURIComponent(enrollmentId)}`
+              : paymentId
+                ? `/dashboard/payments?view=pending&search=${encodeURIComponent(paymentId)}`
+                : '/dashboard/payments',
           }),
         ),
       );
@@ -172,6 +317,98 @@ export class PaymentsService {
         'Los pagos en línea están deshabilitados; la academia acepta efectivo',
       );
     }
+  }
+
+  getCheckoutOptions() {
+    const publicKey = (
+      process.env.CULQI_PUBLIC_KEY ||
+      process.env.NEXT_PUBLIC_CULQI_PUBLIC_KEY ||
+      ''
+    ).trim();
+    const environment = /^pk_(test|live)_[A-Za-z0-9]+$/.exec(publicKey)?.[1];
+    const privateEnvironment = /^sk_(test|live)_[A-Za-z0-9]+$/.exec(
+      this.culqiSecretKey,
+    )?.[1];
+    const configured =
+      this.paymentsMode === 'online' &&
+      environment &&
+      environment === privateEnvironment &&
+      !this.culqiSecretKey.includes('xxxxxxxx') &&
+      !publicKey.includes('xxxxxxxx') &&
+      publicKey !== 'pk_test_configure_me' &&
+      (process.env.NODE_ENV !== 'production' || environment === 'live');
+    return { culqiPublicKey: configured ? publicKey : null };
+  }
+
+  private assertWalletAvailable(method: PaymentMethod, amount: Prisma.Decimal) {
+    if (!usesCulqiWallet(method)) return;
+    if (!this.getCheckoutOptions().culqiPublicKey) {
+      throw new ServiceUnavailableException(
+        'Los pagos con Culqi aún no están disponibles',
+      );
+    }
+    if (method === 'PLIN_QR' && (amount.lt(6) || amount.gt(500))) {
+      throw new BadRequestException(
+        'El pago por QR está disponible para importes de S/ 6 a S/ 500',
+      );
+    }
+  }
+
+  private completedPaymentData(
+    payment: {
+      id: string;
+      amount: Prisma.Decimal;
+      method: PaymentMethod;
+      installmentNumber?: number;
+      totalInstallments?: number;
+      paidInstallments?: number;
+      installmentHistory?: Prisma.JsonValue | null;
+      voucherUrl?: string | null;
+    },
+    validatedAt: Date,
+  ): Prisma.PaymentUpdateManyMutationInput {
+    if (
+      payment.installmentNumber === undefined &&
+      payment.totalInstallments === undefined
+    ) {
+      return { status: 'COMPLETED', validatedAt };
+    }
+    const installmentNumber = Math.max(1, payment.installmentNumber ?? 1);
+    const totalInstallments = Math.max(1, payment.totalInstallments ?? 1);
+    const paidInstallments = Math.max(
+      installmentNumber,
+      payment.paidInstallments ?? 0,
+    );
+    const history = Array.isArray(payment.installmentHistory)
+      ? (payment.installmentHistory as Prisma.JsonObject[])
+      : [];
+    return {
+      status: 'COMPLETED',
+      validatedAt,
+      paidInstallments,
+      totalInstallments,
+      nextDueDate:
+        paidInstallments < totalInstallments
+          ? new Date(validatedAt.getTime() + 30 * 24 * 60 * 60 * 1000)
+          : null,
+      installmentHistory: [
+        ...history.filter(
+          (entry) => Number(entry?.installmentNumber) !== installmentNumber,
+        ),
+        {
+          installmentNumber,
+          amount: String(payment.amount),
+          method: payment.method,
+          voucherUrl: payment.voucherUrl ?? null,
+          validatedAt: validatedAt.toISOString(),
+          status: 'COMPLETED',
+          operationNumber:
+            totalInstallments > 1
+              ? `${operationNumber(payment.id)}-M${installmentNumber}`
+              : operationNumber(payment.id),
+        },
+      ] as Prisma.InputJsonValue,
+    };
   }
 
   private async trackPaymentEvent(
@@ -294,7 +531,7 @@ export class PaymentsService {
     const allowedMethods =
       this.paymentsMode === 'cash'
         ? ['EFECTIVO', 'YAPE', 'PLIN']
-        : ['TARJETA', 'YAPE', 'PLIN', 'EFECTIVO'];
+        : ['TARJETA', 'YAPE', 'PLIN', 'EFECTIVO', ...CULQI_WALLET_METHODS];
     if (!allowedMethods.includes(method)) {
       throw new BadRequestException(
         this.paymentsMode === 'cash'
@@ -305,11 +542,6 @@ export class PaymentsService {
     const paymentMethod = method as PaymentMethod;
     const cohort = await this.cohortRepository.findById(cohortId);
     if (!cohort) throw new NotFoundException('Cohorte no encontrada');
-
-    // Validar capacidad
-    if (!cohort.hasCapacity) {
-      throw new BadRequestException('La cohorte ya no tiene cupos disponibles');
-    }
 
     if (!cohort.isOperational || cohort.endDate < new Date()) {
       throw new BadRequestException('Esta cohorte no admite nuevas matrículas');
@@ -324,26 +556,93 @@ export class PaymentsService {
           .mul(1 - cohort.discountPercentage / 100)
           .toDecimalPlaces(2)
       : toMoney(cohort.price);
+    this.assertWalletAvailable(paymentMethod, price);
 
     const existing = await this.prisma.enrollment.findUnique({
       where: { userId_cohortId: { userId, cohortId } },
       include: { payment: true },
     });
-    if (existing?.status === 'ACTIVE' || existing?.status === 'COMPLETED') {
+    const hasReservedSeat =
+      existing &&
+      !existing.deletedAt &&
+      existing.payment?.status === 'PENDING' &&
+      existing.reservationExpiresAt &&
+      existing.reservationExpiresAt > new Date();
+    if (!cohort.hasCapacity && !hasReservedSeat) {
+      throw new BadRequestException('La cohorte ya no tiene cupos disponibles');
+    }
+    if (
+      existing &&
+      !existing.deletedAt &&
+      (existing.status === 'ACTIVE' || existing.status === 'COMPLETED')
+    ) {
       throw new BadRequestException('Ya estás matriculado en esta cohorte');
     }
-    if (existing?.payment?.status === 'PENDING') {
+    if (
+      existing &&
+      !existing.deletedAt &&
+      existing.payment?.status === 'PENDING'
+    ) {
+      if (existing.payment.chargeAttemptKey)
+        throw new ConflictException(
+          'El cobro debe conciliarse antes de modificar el pago',
+        );
       const reservationIsCurrent =
         existing.reservationExpiresAt === undefined ||
         (existing.reservationExpiresAt &&
           existing.reservationExpiresAt > new Date());
+      if (
+        existing.payment.culqiOrderId &&
+        existing.payment.method === 'PLIN_QR'
+      ) {
+        const order = await this.readWalletOrder(existing.payment.culqiOrderId);
+        if (this.isPaidOrder(order)) {
+          await this.confirmWalletOrder(order);
+          throw new ConflictException(
+            'Consulta el resultado de tu pago en Mis Pagos',
+          );
+        }
+        if (
+          !['expired', 'deleted'].includes(order.state ?? order.status ?? '')
+        ) {
+          if (!reservationIsCurrent || paymentMethod !== 'PLIN_QR') {
+            throw new ConflictException(
+              'Tienes una orden QR vigente. Consulta su estado en Mis Pagos',
+            );
+          }
+          return {
+            message: 'Orden QR pendiente recuperada',
+            enrollment: existing,
+            payment: existing.payment,
+            operationNumber: operationNumber(existing.payment.id),
+            resumed: true,
+          };
+        }
+      }
+      if (
+        usesCulqiWallet(paymentMethod) &&
+        existing.payment.voucherUrl &&
+        reservationIsCurrent
+      ) {
+        throw new ConflictException(
+          'Ya enviaste un comprobante para esta reserva. Consulta su estado en Mis Pagos',
+        );
+      }
       if (reservationIsCurrent) {
         const payment = await this.prisma.payment.update({
-          where: { id: existing.payment.id },
+          where: {
+            id: existing.payment.id,
+            status: 'PENDING',
+            chargeAttemptKey: null,
+            AND: [{ culqiOrderId: existing.payment.culqiOrderId }],
+          },
           data: {
             method: paymentMethod,
             amount: price,
             idempotencyKey: normalizedIdempotencyKey,
+            ...(existing.payment.method === 'PLIN_QR'
+              ? { culqiOrderId: null }
+              : {}),
           },
         });
         await this.conversionAnalytics.attachPayment(
@@ -363,17 +662,24 @@ export class PaymentsService {
         };
       }
 
+      this.assertCulqiReviewResolved(existing.payment);
       const resumed = await this.prisma.$transaction(async (tx) => {
         await this.reserveCohortSeat(tx, cohortId);
         const enrollment = await tx.enrollment.update({
           where: { id: existing.id },
           data: {
             status: 'PENDING_PAYMENT',
+            deletedAt: null,
             reservationExpiresAt: this.reservationExpiry(),
           },
         });
         const payment = await tx.payment.update({
-          where: { id: existing.payment!.id },
+          where: {
+            id: existing.payment!.id,
+            status: existing.payment!.status,
+            chargeAttemptKey: null,
+            AND: [{ culqiOrderId: existing.payment!.culqiOrderId }],
+          },
           data: {
             method: paymentMethod,
             amount: price,
@@ -386,8 +692,8 @@ export class PaymentsService {
             culqiOrderId: null,
             culqiChargeId: null,
             culqiEventId: null,
-            chargeAttemptKey: null,
-            chargeStartedAt: null,
+            ...clearChargeReconciliation,
+            ...clearCulqiReview,
           },
         });
         return { enrollment, payment };
@@ -409,12 +715,14 @@ export class PaymentsService {
     }
 
     if (existing?.payment?.status === 'REJECTED') {
+      this.assertCulqiReviewResolved(existing.payment);
       const resumed = await this.prisma.$transaction(async (tx) => {
         await this.reserveCohortSeat(tx, cohortId);
         const enrollment = await tx.enrollment.update({
           where: { id: existing.id },
           data: {
             status: 'PENDING_PAYMENT',
+            deletedAt: null,
             reservationExpiresAt: this.reservationExpiry(),
           },
         });
@@ -432,8 +740,8 @@ export class PaymentsService {
             culqiOrderId: null,
             culqiChargeId: null,
             culqiEventId: null,
-            chargeAttemptKey: null,
-            chargeStartedAt: null,
+            ...clearChargeReconciliation,
+            ...clearCulqiReview,
           },
         });
         return { enrollment, payment };
@@ -462,16 +770,29 @@ export class PaymentsService {
       // matrícula creada dentro de esta misma transacción.
       await this.reserveCohortSeat(tx, cohortId);
 
-      const enrollment = await tx.enrollment.create({
-        data: {
-          userId,
-          cohortId,
-          status,
-          ...(price.greaterThan(0)
-            ? { reservationExpiresAt: this.reservationExpiry() }
-            : {}),
-        },
-      });
+      const enrollment = existing
+        ? await tx.enrollment.update({
+            where: { id: existing.id },
+            data: {
+              status,
+              deletedAt: null,
+              enrolledAt: new Date(),
+              completedAt: null,
+              reservationExpiresAt: price.greaterThan(0)
+                ? this.reservationExpiry()
+                : null,
+            },
+          })
+        : await tx.enrollment.create({
+            data: {
+              userId,
+              cohortId,
+              status,
+              ...(price.greaterThan(0)
+                ? { reservationExpiresAt: this.reservationExpiry() }
+                : {}),
+            },
+          });
 
       // 2. Si cuesta 0, no hay pago que registrar
       if (price.isZero()) {
@@ -487,6 +808,7 @@ export class PaymentsService {
             .catch((e) => console.error(e));
           this.prospectsService
             ?.recordEnrollmentCompleted({
+              userId,
               email: user.email,
               phone: user.phone,
               cohortId,
@@ -541,7 +863,8 @@ export class PaymentsService {
     );
     await this.notifyAdmissionTeam(
       'Nueva solicitud de matrícula',
-      `Se registró una solicitud de matrícula (${paymentMethod}) para ${cohort.name}. Revisa Pagos pendientes para coordinar o validar el ingreso.`,
+      `Se registró una solicitud de matrícula (${paymentMethod}) para ${cohort.name}.`,
+      result.enrollment.id,
     );
     this.prospectsService
       ?.recordCheckoutIntent({ userId, cohortId, method })
@@ -563,7 +886,8 @@ export class PaymentsService {
     userLastName: string,
     userPhone: string,
   ) {
-    const running = this.orderCreationLocks.get(paymentId);
+    const lockKey = `${userId}:${paymentId}`;
+    const running = this.orderCreationLocks.get(lockKey);
     if (running) return running;
     const task = this.createCulqiOrderInternal(
       paymentId,
@@ -573,11 +897,11 @@ export class PaymentsService {
       userLastName,
       userPhone,
     );
-    this.orderCreationLocks.set(paymentId, task);
+    this.orderCreationLocks.set(lockKey, task);
     try {
       return await task;
     } finally {
-      this.orderCreationLocks.delete(paymentId);
+      this.orderCreationLocks.delete(lockKey);
     }
   }
 
@@ -605,11 +929,31 @@ export class PaymentsService {
         'Solo se puede crear una orden para un pago pendiente',
       );
     }
+    if (payment.method && !['PLIN_QR', 'EFECTIVO'].includes(payment.method)) {
+      throw new BadRequestException(
+        'Este método de pago no utiliza una orden QR',
+      );
+    }
+    this.assertWalletAvailable(payment.method, toMoney(payment.amount));
     this.assertReservationIsValid(
       payment.enrollment?.reservationExpiresAt,
       payment.paidInstallments,
     );
-    if (payment.culqiOrderId) {
+    const walletOrder = payment.method === 'PLIN_QR';
+    let reuseOrder = Boolean(payment.culqiOrderId);
+    if (payment.culqiOrderId && walletOrder) {
+      const previousOrder = await this.readWalletOrder(payment.culqiOrderId);
+      if (this.isPaidOrder(previousOrder)) {
+        await this.confirmWalletOrder(previousOrder);
+        throw new ConflictException(
+          'Culqi ya confirmó este pago. Consulta el resultado en Mis Pagos',
+        );
+      }
+      reuseOrder = !['expired', 'deleted'].includes(
+        previousOrder.state ?? previousOrder.status ?? '',
+      );
+    }
+    if (reuseOrder && payment.culqiOrderId) {
       return {
         orderId: payment.culqiOrderId,
         amount: moneyToMinorUnits(payment.amount),
@@ -625,6 +969,47 @@ export class PaymentsService {
 
     // Monto en céntimos (Culqi usa la unidad mínima de la moneda)
     const amountInCents = moneyToMinorUnits(payment.amount);
+    const expirationDate = Math.floor(
+      (
+        payment.enrollment.reservationExpiresAt ?? this.reservationExpiry()
+      ).getTime() / 1000,
+    );
+    if (walletOrder && expirationDate - Math.floor(Date.now() / 1000) < 600) {
+      throw new BadRequestException(
+        'La reserva está por vencer. Consulta el pago en Mis Pagos antes de reintentar',
+      );
+    }
+    const orderNumber = walletOrder
+      ? 'VM-' +
+        createHash('sha256')
+          .update(
+            `${paymentId}:${payment.installmentNumber}:${payment.idempotencyKey ?? expirationDate}:${payment.culqiOrderId ?? ''}`,
+          )
+          .digest('hex')
+          .slice(0, 30)
+      : `ORD-${paymentId.slice(0, 8)}`;
+    const linkWalletOrder = (orderId: string) => {
+      if (!/^ord_(test|live)_[A-Za-z0-9]+$/.test(orderId)) {
+        throw new ServiceUnavailableException(
+          'Culqi no devolvió una orden QR válida',
+        );
+      }
+      return this.prisma.payment.update({
+        where: {
+          id: payment.id,
+          status: 'PENDING',
+          method: 'PLIN_QR',
+          amount: payment.amount,
+          installmentNumber: payment.installmentNumber,
+          AND: [{ idempotencyKey: payment.idempotencyKey }],
+          OR: [
+            { culqiOrderId: payment.culqiOrderId },
+            { culqiOrderId: orderId },
+          ],
+        },
+        data: { culqiOrderId: orderId },
+      });
+    };
 
     try {
       const { data } = await axios.post<CulqiOrderResponse>(
@@ -632,24 +1017,20 @@ export class PaymentsService {
         {
           amount: amountInCents,
           currency_code: 'PEN',
-          description: `Matrícula: ${cohortName} - ${courseName}`,
-          order_number: `ORD-${paymentId.slice(0, 8)}`,
+          description: `Matrícula: ${cohortName} - ${courseName}`.slice(0, 80),
+          order_number: orderNumber,
           client_details: {
             first_name: userFirstName,
             last_name: userLastName,
             email: userEmail,
             phone_number: userPhone || '+51999999999',
           },
-          expiration_date: Math.floor(
-            (
-              payment.enrollment.reservationExpiresAt ??
-              this.reservationExpiry()
-            ).getTime() / 1000,
-          ),
+          expiration_date: expirationDate,
           metadata: {
             paymentId: payment.id,
             enrollmentId: payment.enrollmentId,
             userId: userId,
+            ...(walletOrder ? { channel: 'PLIN_QR' } : {}),
           },
         },
         { headers: this.culqiHeaders(), timeout: 15_000 },
@@ -657,8 +1038,9 @@ export class PaymentsService {
 
       this.logger.log(`Culqi Order creada: ${data.id}`);
 
-      const linkedPayment =
-        typeof this.prisma.payment.update === 'function'
+      const linkedPayment = walletOrder
+        ? await linkWalletOrder(data.id)
+        : typeof this.prisma.payment.update === 'function'
           ? await this.prisma.payment.update({
               where: { id: payment.id },
               data: { culqiOrderId: data.id },
@@ -674,6 +1056,28 @@ export class PaymentsService {
         payment: linkedPayment,
       };
     } catch (err: unknown) {
+      if (
+        walletOrder &&
+        axios.isAxiosError(err) &&
+        [400, 409, 422].includes(err.response?.status ?? 0)
+      ) {
+        const recovered = await this.findWalletOrder(
+          orderNumber,
+          amountInCents,
+          payment.id,
+        );
+        if (recovered) {
+          await linkWalletOrder(recovered.id);
+          return {
+            orderId: recovered.id,
+            amount: amountInCents,
+            currency: 'PEN',
+            paymentId,
+            enrollmentId: payment.enrollmentId,
+            resumed: true,
+          };
+        }
+      }
       const errorMessage = axios.isAxiosError<CulqiErrorResponse>(err)
         ? err.response?.data?.message || err.message
         : err instanceof Error
@@ -696,6 +1100,165 @@ export class PaymentsService {
     }
   }
 
+  private async findWalletOrder(
+    orderNumber: string,
+    amount: number,
+    paymentId: string,
+  ) {
+    try {
+      const { data } = await axios.get<{ data?: CulqiOrderResponse[] }>(
+        `${CULQI_API}/orders`,
+        {
+          headers: this.culqiHeaders(),
+          params: { amount, limit: 100 },
+          timeout: 8_000,
+        },
+      );
+      return data.data?.find(
+        (order) =>
+          order.order_number === orderNumber &&
+          order.amount === amount &&
+          order.currency_code === 'PEN' &&
+          order.metadata?.paymentId === paymentId &&
+          /^ord_(test|live)_[A-Za-z0-9]+$/.test(order.id),
+      );
+    } catch {
+      return undefined;
+    }
+  }
+
+  private async readWalletOrder(orderId: string) {
+    if (!/^ord_(test|live)_[A-Za-z0-9]+$/.test(orderId)) {
+      throw new BadRequestException('Orden de Culqi inválida');
+    }
+    const { data } = await axios
+      .get<CulqiOrderResponse>(
+        `${CULQI_API}/orders/${encodeURIComponent(orderId)}`,
+        {
+          headers: this.culqiHeaders(),
+          timeout: 8_000,
+        },
+      )
+      .catch(() => {
+        throw new ServiceUnavailableException(
+          'No pudimos consultar la orden en Culqi. Intenta nuevamente',
+        );
+      });
+    if (data.id !== orderId)
+      throw new BadRequestException('Culqi devolvió una orden diferente');
+    return data;
+  }
+
+  private isPaidOrder(order: CulqiOrderData) {
+    return ['paid', 'completed'].includes(order.state ?? order.status ?? '');
+  }
+
+  private async confirmWalletOrder(
+    order: CulqiOrderResponse,
+    eventId?: string,
+  ) {
+    const now = new Date();
+    const result = await this.prisma.$transaction(async (tx) => {
+      const payment = await tx.payment.findUnique({
+        where: { culqiOrderId: order.id },
+        include: { enrollment: true },
+      });
+      if (
+        !payment ||
+        payment.method !== 'PLIN_QR' ||
+        payment.status !== 'PENDING'
+      )
+        return null;
+      if (
+        order.metadata?.paymentId !== payment.id ||
+        order.metadata?.enrollmentId !== payment.enrollmentId ||
+        order.amount !== moneyToMinorUnits(payment.amount) ||
+        order.currency_code !== 'PEN'
+      ) {
+        throw new BadRequestException(
+          'La orden verificada no coincide con la matrícula o el importe',
+        );
+      }
+      const expiresAt = payment.enrollment.reservationExpiresAt;
+      const late =
+        payment.paidInstallments === 0 && (!expiresAt || expiresAt <= now);
+      const updated = await tx.payment.updateMany({
+        where: {
+          id: payment.id,
+          method: 'PLIN_QR',
+          status: 'PENDING',
+          culqiOrderId: order.id,
+        },
+        data: {
+          culqiEventId: eventId,
+          ...(late
+            ? {
+                status: 'REJECTED',
+                rejectedAt: now,
+                culqiReviewRequiredAt: now,
+                rejectionReason:
+                  'Culqi confirmó un pago QR después de vencer la reserva. Requiere revisión.',
+              }
+            : this.completedPaymentData(payment, now)),
+        },
+      });
+      if (!updated.count) return null;
+      if (late) return { payment, late, confirmation: undefined };
+      await this.confirmEnrollmentPayment(tx, payment);
+      return {
+        payment,
+        late,
+        confirmation: await this.stagePaymentConfirmation(tx, payment),
+      };
+    });
+    if (!result) return;
+    result.confirmation?.();
+    if (result.late) {
+      await this.notifyAdmissionTeam(
+        'Pago QR para revisar',
+        `Culqi confirmó la operación ${operationNumber(result.payment.id)} después de vencer la reserva.`,
+      );
+      return;
+    }
+    await this.trackPaymentEvent(result.payment.id, 'PAYMENT_COMPLETED');
+    if (this.prospectsService) {
+      const { userId, cohortId } = result.payment.enrollment;
+      const user = await this.prisma.user.findUnique({
+        where: { id: userId },
+        select: { email: true, phone: true },
+      });
+      if (user) {
+        void this.prospectsService
+          .recordEnrollmentCompleted({ ...user, userId, cohortId })
+          .catch((error) => this.logger.warn(String(error)));
+      }
+    }
+  }
+
+  async getOnlinePaymentStatus(paymentId: string, userId: string) {
+    const where = { id: paymentId, enrollment: { userId } };
+    const payment = await this.prisma.payment.findFirst({ where });
+    if (!payment || !usesCulqiWallet(payment.method))
+      throw new NotFoundException('Pago en línea no encontrado');
+    if (
+      payment.status === 'PENDING' &&
+      payment.method === 'PLIN_QR' &&
+      payment.culqiOrderId
+    ) {
+      const order = await this.readWalletOrder(payment.culqiOrderId);
+      if (this.isPaidOrder(order)) await this.confirmWalletOrder(order);
+    }
+    return this.prisma.payment.findFirstOrThrow({
+      where,
+      select: {
+        status: true,
+        chargeAttemptKey: true,
+        culqiReviewRequiredAt: true,
+        enrollment: { select: { status: true, reservationExpiresAt: true } },
+      },
+    });
+  }
+
   // ─── 3. Procesar Cargo con Token (tarjeta o Yape vía Checkout) ──────────
   async processChargeWithToken(
     paymentId: string,
@@ -714,6 +1277,26 @@ export class PaymentsService {
     if (payment.enrollment?.userId !== userId) {
       throw new ForbiddenException('No tienes acceso a este pago');
     }
+    if (
+      payment.method &&
+      !['TARJETA', 'YAPE_ONLINE'].includes(payment.method)
+    ) {
+      throw new BadRequestException(
+        'Este método de pago no acepta un cargo directo',
+      );
+    }
+    const isYapeOnline = payment.method === 'YAPE_ONLINE';
+    this.assertWalletAvailable(payment.method, toMoney(payment.amount));
+    if (
+      isYapeOnline &&
+      !new RegExp(
+        `^ype_${this.culqiSecretKey.split('_')[1]}_[A-Za-z0-9]+$`,
+      ).test(tokenId)
+    ) {
+      throw new BadRequestException(
+        'El código de Yape no pudo validarse. Genera otro desde tu aplicación',
+      );
+    }
     if (payment.status === 'COMPLETED') {
       if (!this.culqiSecretKey) this.culqiHeaders();
       return {
@@ -728,7 +1311,11 @@ export class PaymentsService {
       payment.paidInstallments,
     );
 
-    const attemptKey = `charge:${payment.id}`;
+    const attemptKey = `charge:${
+      isYapeOnline || (payment.installmentNumber ?? 1) > 1
+        ? randomUUID()
+        : payment.id
+    }`;
     if (payment.chargeAttemptKey && payment.chargeStartedAt) {
       if (
         Date.now() - payment.chargeStartedAt.getTime() <
@@ -745,6 +1332,7 @@ export class PaymentsService {
       );
     }
 
+    const chargeStartedAt = new Date();
     const claimed = await this.prisma.$transaction(async (tx) => {
       if (typeof tx.payment.updateMany !== 'function') return true;
       const result = await tx.payment.updateMany({
@@ -752,8 +1340,22 @@ export class PaymentsService {
           id: payment.id,
           status: 'PENDING',
           chargeAttemptKey: null,
+          ...(isYapeOnline
+            ? {
+                method: 'YAPE_ONLINE',
+                installmentNumber: payment.installmentNumber,
+                amount: payment.amount,
+              }
+            : {}),
         },
-        data: { chargeAttemptKey: attemptKey, chargeStartedAt: new Date() },
+        data: {
+          ...clearChargeReconciliation,
+          chargeAttemptKey: attemptKey,
+          chargeStartedAt,
+          chargeReconcileAfter: new Date(
+            chargeStartedAt.getTime() + CHARGE_ATTEMPT_STALE_MS,
+          ),
+        },
       });
       return result.count === 1;
     });
@@ -790,43 +1392,64 @@ export class PaymentsService {
       );
 
       // Si el cargo fue exitoso, activar matrícula
-      await this.prisma.$transaction(async (tx) => {
+      if (
+        isYapeOnline &&
+        (!/^chr_(test|live)_[A-Za-z0-9]+$/.test(data.id) ||
+          data.amount !== amountInCents ||
+          data.currency_code !== 'PEN' ||
+          data.paid === false)
+      ) {
+        throw new ConflictException(
+          'Culqi aún no confirmó el cargo; consulta su estado en Mis Pagos',
+        );
+      }
+      const resolvedAt = new Date();
+      const expiresAt = payment.enrollment.reservationExpiresAt;
+      const late =
+        expiresAt &&
+        expiresAt <= resolvedAt &&
+        (payment.paidInstallments ?? 0) === 0;
+      const confirmation = await this.prisma.$transaction(async (tx) => {
         await tx.payment.update({
-          where: { id: paymentId },
+          where: {
+            id: paymentId,
+            status: 'PENDING',
+            chargeAttemptKey: attemptKey,
+            chargeStartedAt,
+          },
           data: {
-            status: 'COMPLETED',
-            validatedAt: new Date(),
+            ...clearChargeReconciliation,
             culqiChargeId: data.id,
-            chargeAttemptKey: null,
-            chargeStartedAt: null,
+            ...(late
+              ? {
+                  status: 'REJECTED',
+                  rejectedAt: resolvedAt,
+                  culqiReviewRequiredAt: resolvedAt,
+                  rejectionReason:
+                    'Cargo recibido después de expirar la reserva de 48 horas',
+                }
+              : this.completedPaymentData(payment, resolvedAt)),
           },
         });
 
-        await tx.enrollment.update({
-          where: { id: payment.enrollmentId },
-          data: { status: 'ACTIVE', reservationExpiresAt: null },
-        });
+        if (late) return undefined;
+        await this.confirmEnrollmentPayment(tx, payment);
+        return this.stagePaymentConfirmation(tx, payment, cohortName);
       });
+      if (late)
+        throw new ConflictException(
+          'El cargo llegó después de vencer la reserva y requiere revisión manual',
+        );
+      confirmation?.();
       await this.trackPaymentEvent(paymentId, 'PAYMENT_COMPLETED');
 
-      // Enviar emails de confirmación
       const user = await this.prisma.user.findUnique({
         where: { id: payment.enrollment?.userId },
       });
       if (user) {
-        this.mailService
-          .sendPaymentApproved(user.email, user.firstName, payment.amount)
-          .catch((e) => console.error(e));
-        this.mailService
-          .sendEnrollmentConfirmation(
-            user.email,
-            user.firstName,
-            courseName,
-            cohortName,
-          )
-          .catch((e) => console.error(e));
         this.prospectsService
           ?.recordEnrollmentCompleted({
+            userId: payment.enrollment.userId,
             email: user.email,
             phone: user.phone,
             cohortId: payment.enrollment?.cohortId,
@@ -840,6 +1463,23 @@ export class PaymentsService {
         status: 'COMPLETED',
       };
     } catch (err: unknown) {
+      if (err instanceof ConflictException) throw err;
+      if (
+        err instanceof Prisma.PrismaClientKnownRequestError &&
+        err.code === 'P2025'
+      ) {
+        const current = await this.prisma.payment.findUnique({
+          where: { id: paymentId },
+        });
+        if (current?.status === 'COMPLETED') {
+          return {
+            message: 'Este pago ya fue procesado',
+            chargeId: current.culqiChargeId,
+            status: 'COMPLETED',
+            duplicate: true,
+          };
+        }
+      }
       if (
         axios.isAxiosError(err) &&
         err.response &&
@@ -847,8 +1487,13 @@ export class PaymentsService {
       ) {
         await this.prisma.payment
           .update({
-            where: { id: paymentId },
-            data: { chargeAttemptKey: null, chargeStartedAt: null },
+            where: {
+              id: paymentId,
+              status: 'PENDING',
+              chargeAttemptKey: attemptKey,
+              chargeStartedAt,
+            },
+            data: clearChargeReconciliation,
           })
           .catch(() => undefined);
       }
@@ -888,14 +1533,57 @@ export class PaymentsService {
     }
     if (payment.status !== 'PENDING') return null;
 
-    const { data } = await axios.get<CulqiChargeListResponse>(
-      `${CULQI_API}/charges?limit=100&creation_date_from=${Math.floor(payment.createdAt.getTime() / 1000)}`,
-      { headers: this.culqiHeaders(), timeout: 15_000 },
-    );
-    const charge = data.data?.find(
-      (item) => item.metadata?.paymentId === paymentId && !item.duplicated,
-    );
-    if (!charge) return null;
+    const amount = moneyToMinorUnits(payment.amount);
+    const firstChargeDate = payment.chargeStartedAt ?? payment.createdAt;
+    let cursor = payment.chargeReconcileCursor ?? undefined;
+    let charge: CulqiChargeResponse | undefined;
+    for (let page = 0; page < CULQI_CHARGE_MAX_PAGES; page++) {
+      const query = new URLSearchParams({
+        amount: String(amount),
+        limit: String(CULQI_CHARGE_PAGE_LIMIT),
+        creation_date_from: String(
+          Math.floor(firstChargeDate.getTime() / 1000),
+        ),
+        ...(cursor ? { after: cursor } : {}),
+      });
+      const { data } = await axios.get<CulqiChargeListResponse>(
+        CULQI_API + '/charges?' + query.toString(),
+        { headers: this.culqiHeaders(), timeout: 15_000 },
+      );
+      const charges = data.data ?? [];
+      charge = charges.find(
+        (item) =>
+          item.metadata?.paymentId === paymentId &&
+          !item.duplicated &&
+          (!payment.chargeAttemptKey ||
+          (payment.method !== 'YAPE_ONLINE' &&
+            (payment.paidInstallments ?? 0) === 0 &&
+            item.metadata?.attemptKey === undefined)
+            ? true
+            : item.metadata?.attemptKey === payment.chargeAttemptKey),
+      );
+      if (charge) break;
+      const next = data.paging?.next ? data.paging.cursors?.after : undefined;
+      if (!next || next === cursor || !/^[\w-]{1,40}$/.test(next)) {
+        cursor = undefined;
+        break;
+      }
+      cursor = next;
+    }
+    if (!charge) {
+      if (payment.chargeAttemptKey) {
+        await this.prisma.payment.updateMany({
+          where: {
+            id: paymentId,
+            status: 'PENDING',
+            chargeAttemptKey: payment.chargeAttemptKey,
+            chargeStartedAt: payment.chargeStartedAt,
+          },
+          data: { chargeReconcileCursor: cursor ?? null },
+        });
+      }
+      return null;
+    }
     if (
       charge.amount !== moneyToMinorUnits(payment.amount) ||
       (charge.currency_code ?? charge.currency) !== 'PEN'
@@ -910,7 +1598,14 @@ export class PaymentsService {
         where: { id: paymentId },
         include: { enrollment: true },
       });
-      if (!current || current.status !== 'PENDING') return 'changed' as const;
+      if (
+        !current ||
+        current.status !== 'PENDING' ||
+        current.chargeAttemptKey !== payment.chargeAttemptKey ||
+        current.chargeStartedAt?.getTime() !==
+          payment.chargeStartedAt?.getTime()
+      )
+        return null;
       const late =
         !!current.enrollment.reservationExpiresAt &&
         current.enrollment.reservationExpiresAt <= new Date();
@@ -919,9 +1614,12 @@ export class PaymentsService {
           id: paymentId,
           status: 'PENDING',
           chargeAttemptKey: current.chargeAttemptKey,
+          chargeStartedAt: current.chargeStartedAt,
         },
         data: late
           ? {
+              ...clearChargeReconciliation,
+              culqiReviewRequiredAt: new Date(),
               status: 'REJECTED',
               rejectedAt: new Date(),
               rejectionReason:
@@ -929,26 +1627,26 @@ export class PaymentsService {
               culqiChargeId: charge.id,
             }
           : {
-              status: 'COMPLETED',
-              validatedAt: new Date(),
+              ...this.completedPaymentData(current, new Date()),
               culqiChargeId: charge.id,
-              chargeAttemptKey: null,
-              chargeStartedAt: null,
+              ...clearChargeReconciliation,
             },
       });
-      if (!updated.count) return 'changed' as const;
-      if (late) return 'late' as const;
-      await tx.enrollment.update({
-        where: { id: payment.enrollmentId },
-        data: { status: 'ACTIVE', reservationExpiresAt: null },
-      });
-      return 'completed' as const;
+      if (!updated.count) return null;
+      if (late) return { late: true } as const;
+      await this.confirmEnrollmentPayment(tx, current);
+      return {
+        late: false,
+        confirmation: await this.stagePaymentConfirmation(tx, current),
+      } as const;
     });
-    if (result === 'late')
+    if (result?.late)
       throw new ConflictException(
         'El cargo llegó después de vencer la reserva y requiere revisión manual',
       );
-    if (result === 'changed') return null;
+    if (!result) return null;
+    result.confirmation?.();
+    await this.trackPaymentEvent(paymentId, 'PAYMENT_COMPLETED');
     return {
       message: 'Pago conciliado con Culqi',
       chargeId: charge.id,
@@ -970,22 +1668,45 @@ export class PaymentsService {
         status: 'PENDING',
         chargeAttemptKey: { not: null },
         chargeStartedAt: { lt: staleBefore },
+        OR: [
+          { chargeReconcileAfter: null },
+          { chargeReconcileAfter: { lte: new Date() } },
+        ],
       },
-      select: { id: true },
-      take: 50,
-      orderBy: { chargeStartedAt: 'asc' },
+      select: { id: true, chargeAttemptKey: true, chargeStartedAt: true },
+      take: CHARGE_RECONCILE_BATCH_SIZE,
+      orderBy: [
+        { chargeReconcileAfter: { sort: 'asc', nulls: 'first' } },
+        { chargeStartedAt: 'asc' },
+        { id: 'asc' },
+      ],
     });
 
     let reconciled = 0;
     let failed = 0;
     for (const payment of pending) {
       try {
-        if (await this.reconcileCulqiPayment(payment.id)) reconciled += 1;
+        const result = await this.reconcileCulqiPayment(payment.id);
+        if (result?.reconciled) reconciled += 1;
       } catch (error: unknown) {
         failed += 1;
         this.logger.warn(
           `No se pudo conciliar el pago ${payment.id}: ${error instanceof Error ? error.message : String(error)}`,
         );
+      } finally {
+        await this.prisma.payment.updateMany({
+          where: {
+            id: payment.id,
+            status: 'PENDING',
+            chargeAttemptKey: payment.chargeAttemptKey,
+            chargeStartedAt: payment.chargeStartedAt,
+          },
+          data: {
+            chargeReconcileAfter: new Date(
+              Date.now() + CHARGE_ATTEMPT_STALE_MS,
+            ),
+          },
+        });
       }
     }
     return { inspected: pending.length, reconciled, failed };
@@ -1014,6 +1735,18 @@ export class PaymentsService {
     const eventId = typeof body.id === 'string' ? body.id : '';
     const event = await this.verifyCulqiEvent(eventId);
     const eventType = event?.type;
+    let eventData: CulqiOrderData | undefined;
+    if (typeof event?.data === 'string') {
+      try {
+        eventData = JSON.parse(event.data) as CulqiOrderData;
+      } catch {
+        throw new BadRequestException(
+          'El evento de Culqi contiene datos inválidos',
+        );
+      }
+    } else {
+      eventData = event?.data;
+    }
     this.logger.log(`Webhook Culqi recibido: ${eventType}`);
 
     const duplicateEvent =
@@ -1028,12 +1761,29 @@ export class PaymentsService {
 
     // Culqi envía eventos como "order.status.changed"
     if (eventType === 'order.status.changed' || eventType === 'order') {
-      const orderData = event?.data;
+      const orderData = eventData;
       const orderId = orderData?.id;
       const orderState = orderData?.state || orderData?.status;
       const metadata = orderData?.metadata;
 
       this.logger.log(`Orden ${orderId} — Estado: ${orderState}`);
+
+      if (
+        orderId &&
+        (metadata?.channel === 'PLIN_QR' || !metadata?.paymentId)
+      ) {
+        const linked = await this.prisma.payment.findUnique({
+          where: { culqiOrderId: orderId },
+          select: { method: true },
+        });
+        if (linked?.method === 'PLIN_QR') {
+          const order = await this.readWalletOrder(orderId);
+          if (this.isPaidOrder(order))
+            await this.confirmWalletOrder(order, eventId);
+          return { received: true };
+        }
+        if (metadata?.channel === 'PLIN_QR') return { received: true };
+      }
 
       if (orderState === 'paid' || orderState === 'completed') {
         const paymentId = metadata?.paymentId;
@@ -1051,8 +1801,17 @@ export class PaymentsService {
                 'El evento no corresponde a un pago registrado',
               );
             }
+            if (usesCulqiWallet(payment.method)) {
+              throw new BadRequestException(
+                'La orden requiere verificación como pago QR',
+              );
+            }
 
-            if (payment.status === 'COMPLETED') {
+            if (
+              payment.status === 'COMPLETED' ||
+              (payment.culqiReviewRequiredAt &&
+                payment.culqiOrderId === orderId)
+            ) {
               return {
                 processed: false,
                 late: false,
@@ -1068,12 +1827,24 @@ export class PaymentsService {
             }
 
             if (
+              !Number.isSafeInteger(orderData?.amount) ||
+              orderData?.amount !== moneyToMinorUnits(payment.amount) ||
+              (orderData?.currency_code ?? orderData?.currency) !== 'PEN'
+            ) {
+              throw new BadRequestException(
+                'El importe de la orden no coincide con el pago registrado',
+              );
+            }
+
+            if (
               payment.enrollment?.reservationExpiresAt &&
               payment.enrollment.reservationExpiresAt <= new Date()
             ) {
               await tx.payment.update({
                 where: { id: paymentId, status: 'PENDING' },
                 data: {
+                  ...clearChargeReconciliation,
+                  culqiReviewRequiredAt: new Date(),
                   status: 'REJECTED',
                   rejectedAt: new Date(),
                   rejectionReason:
@@ -1090,32 +1861,17 @@ export class PaymentsService {
               };
             }
 
-            if (
-              !Number.isSafeInteger(orderData?.amount) ||
-              orderData?.amount !== moneyToMinorUnits(payment.amount) ||
-              (orderData?.currency_code ?? orderData?.currency) !== 'PEN'
-            ) {
-              throw new BadRequestException(
-                'El importe de la orden no coincide con el pago registrado',
-              );
-            }
-
             await tx.payment.update({
               where: { id: paymentId, status: 'PENDING' },
               data: {
-                status: 'COMPLETED',
-                validatedAt: new Date(),
+                ...this.completedPaymentData(payment, new Date()),
                 culqiOrderId: orderId,
                 culqiEventId: eventId,
-                chargeAttemptKey: null,
-                chargeStartedAt: null,
+                ...clearChargeReconciliation,
               },
             });
 
-            await tx.enrollment.update({
-              where: { id: enrollmentId },
-              data: { status: 'ACTIVE', reservationExpiresAt: null },
-            });
+            await this.confirmEnrollmentPayment(tx, payment);
 
             const user = await tx.user.findUnique({
               where: { id: payment.enrollment?.userId || metadata?.userId },
@@ -1125,7 +1881,12 @@ export class PaymentsService {
               include: { cohort: { include: { course: true } } },
             });
 
-            return { processed: true, user, enrollmentData };
+            const confirmation = await this.stagePaymentConfirmation(
+              tx,
+              payment,
+              enrollmentData?.cohort.name,
+            );
+            return { processed: true, user, enrollmentData, confirmation };
           });
 
           if (!result.processed) {
@@ -1134,20 +1895,11 @@ export class PaymentsService {
               : { received: true, duplicate: true };
           }
 
+          result.confirmation?.();
           if (result.user && result.enrollmentData) {
-            await this.mailService.sendPaymentApproved(
-              result.user.email,
-              result.user.firstName,
-              toMoney(orderData?.amount || 0).div(100),
-            );
-            await this.mailService.sendEnrollmentConfirmation(
-              result.user.email,
-              result.user.firstName,
-              result.enrollmentData.cohort.course?.name || 'Curso',
-              result.enrollmentData.cohort.name,
-            );
             this.prospectsService
               ?.recordEnrollmentCompleted({
+                userId: result.enrollmentData.userId,
                 email: result.user.email,
                 phone: result.user.phone,
                 cohortId: result.enrollmentData.cohortId,
@@ -1156,7 +1908,7 @@ export class PaymentsService {
           }
 
           this.logger.log(
-            `✅ Pago de Culqi (PagoEfectivo) validado. Matrícula ${enrollmentId} activada.`,
+            `Pago de Culqi (PagoEfectivo) validado para la matrícula ${enrollmentId}.`,
           );
           await this.trackPaymentEvent(paymentId, 'PAYMENT_COMPLETED');
         }
@@ -1164,7 +1916,7 @@ export class PaymentsService {
     }
 
     if (eventType === 'charge.creation.succeeded') {
-      const chargeData = event.data;
+      const chargeData = eventData;
       const paymentId = chargeData?.metadata?.paymentId;
       if (paymentId && chargeData.id) {
         const payment = await this.prisma.payment.findUnique({
@@ -1173,7 +1925,19 @@ export class PaymentsService {
         });
         if (!payment)
           throw new BadRequestException('Cargo sin pago registrado');
-        if (payment.status === 'COMPLETED') {
+        if (
+          payment.method === 'PLIN_QR' ||
+          (payment.method === 'YAPE_ONLINE' &&
+            (!payment.chargeAttemptKey ||
+              chargeData.metadata?.attemptKey !== payment.chargeAttemptKey))
+        ) {
+          return { received: true, duplicate: true };
+        }
+        if (
+          payment.status === 'COMPLETED' ||
+          (payment.culqiReviewRequiredAt &&
+            payment.culqiChargeId === chargeData.id)
+        ) {
           return { received: true, duplicate: true };
         }
         if (payment.status !== 'PENDING') {
@@ -1196,6 +1960,8 @@ export class PaymentsService {
           await this.prisma.payment.update({
             where: { id: paymentId, status: 'PENDING' },
             data: {
+              ...clearChargeReconciliation,
+              culqiReviewRequiredAt: new Date(),
               status: 'REJECTED',
               rejectedAt: new Date(),
               rejectionReason:
@@ -1206,24 +1972,37 @@ export class PaymentsService {
           });
           return { received: true, late: true };
         }
-        await this.prisma.$transaction(async (tx) => {
+        const confirmation = await this.prisma.$transaction(async (tx) => {
           await tx.payment.update({
             where: { id: paymentId, status: 'PENDING' },
             data: {
-              status: 'COMPLETED',
-              validatedAt: new Date(),
+              ...this.completedPaymentData(payment, new Date()),
               culqiChargeId: chargeData.id,
               culqiEventId: eventId,
-              chargeAttemptKey: null,
-              chargeStartedAt: null,
+              ...clearChargeReconciliation,
             },
           });
-          await tx.enrollment.update({
-            where: { id: payment.enrollmentId },
-            data: { status: 'ACTIVE', reservationExpiresAt: null },
-          });
+          await this.confirmEnrollmentPayment(tx, payment);
+          return this.stagePaymentConfirmation(tx, payment);
         });
+        confirmation?.();
         await this.trackPaymentEvent(paymentId, 'PAYMENT_COMPLETED');
+        if (payment.enrollment?.userId && payment.enrollment?.cohortId) {
+          const student = await this.prisma.user.findUnique({
+            where: { id: payment.enrollment.userId },
+            select: { email: true, phone: true },
+          });
+          if (student) {
+            this.prospectsService
+              ?.recordEnrollmentCompleted({
+                userId: payment.enrollment.userId,
+                email: student.email,
+                phone: student.phone,
+                cohortId: payment.enrollment.cohortId,
+              })
+              .catch((e) => console.error(e));
+          }
+        }
       }
     }
 
@@ -1240,6 +2019,11 @@ export class PaymentsService {
     if (payment.status !== 'PENDING') {
       throw new BadRequestException(
         'Solo puedes adjuntar un comprobante a un pago pendiente',
+      );
+    }
+    if (usesCulqiWallet(payment.method) || payment.culqiOrderId) {
+      throw new ConflictException(
+        'Este pago se verifica directamente con Culqi',
       );
     }
     this.assertReservationIsValid(
@@ -1263,6 +2047,8 @@ export class PaymentsService {
         installmentNumber: payment.installmentNumber,
         voucherUrl: payment.voucherUrl,
         chargeAttemptKey: null,
+        method: { notIn: CULQI_WALLET_METHODS },
+        AND: [{ culqiOrderId: null }],
       },
       data: { voucherUrl },
     });
@@ -1270,13 +2056,15 @@ export class PaymentsService {
     await this.notifyAdmissionTeam(
       'Comprobante de pago recibido',
       `Un estudiante adjuntó el comprobante de la operación ${operationNumber(paymentId)}. Valídalo en Pagos pendientes.`,
+      undefined,
+      paymentId,
     );
     return updated;
   }
 
   // ─── 6. Aprobar pago manualmente (Admin valida voucher) ─────────────────
-  async approvePayment(paymentId: string) {
-    const { updatedPayment, user, enrollmentData, amount } =
+  async approvePayment(paymentId: string, approvalVersion?: string) {
+    const { updatedPayment, user, enrollmentData, confirmation } =
       await this.prisma.$transaction(async (tx) => {
         const payment = await tx.payment.findUnique({
           where: { id: paymentId },
@@ -1288,6 +2076,15 @@ export class PaymentsService {
             'Solo se pueden aprobar pagos pendientes',
           );
         }
+        if (
+          payment.method === 'TARJETA' ||
+          usesCulqiWallet(payment.method) ||
+          payment.culqiOrderId
+        ) {
+          throw new ConflictException(
+            'Este pago se verifica directamente con Culqi',
+          );
+        }
         if (payment.chargeAttemptKey)
           throw new ConflictException(
             'El cobro debe conciliarse antes de modificar el pago',
@@ -1296,85 +2093,52 @@ export class PaymentsService {
           payment.enrollment.reservationExpiresAt,
           payment.paidInstallments,
         );
+        if (
+          (payment.method === 'YAPE' || payment.method === 'PLIN') &&
+          !payment.voucherUrl
+        ) {
+          throw new BadRequestException(
+            'El pago necesita un comprobante para validarse',
+          );
+        }
+        if (
+          (payment.voucherUrl || approvalVersion) &&
+          approvalVersion !== paymentApprovalVersion(payment)
+        ) {
+          throw new ConflictException(
+            'El pago cambió. Abre el comprobante vigente y vuelve a revisarlo.',
+          );
+        }
 
         const validatedAt = new Date();
-        const hasInstallmentTracking =
-          'installmentNumber' in payment || 'totalInstallments' in payment;
-        const currentInstallment = Math.max(
-          1,
-          Number(
-            (payment as { installmentNumber?: number }).installmentNumber ?? 1,
-          ),
-        );
-        const totalInstallments = Math.max(
-          1,
-          Number(
-            (payment as { totalInstallments?: number }).totalInstallments ?? 1,
-          ),
-        );
-        const nextPaidInstallments = Math.max(
-          Number(
-            (payment as { paidInstallments?: number }).paidInstallments ?? 0,
-          ),
-          currentInstallment,
-        );
-        const rawHistory = (payment as { installmentHistory?: unknown })
-          .installmentHistory;
-        const existingHistory = Array.isArray(rawHistory)
-          ? (rawHistory as Record<string, unknown>[])
-          : [];
-        const updatedHistory = [
-          ...existingHistory.filter(
-            (item) => Number(item?.installmentNumber) !== currentInstallment,
-          ),
-          {
-            installmentNumber: currentInstallment,
-            amount: String(payment.amount),
-            method: payment.method,
-            voucherUrl:
-              (payment as { voucherUrl?: string | null }).voucherUrl ?? null,
-            validatedAt: validatedAt.toISOString(),
-            status: 'COMPLETED',
-            operationNumber:
-              totalInstallments > 1
-                ? `${operationNumber(payment.id)}-M${currentInstallment}`
-                : operationNumber(payment.id),
-          },
-        ];
-        const nextDueDate =
-          nextPaidInstallments < totalInstallments
-            ? new Date(validatedAt.getTime() + 30 * 24 * 60 * 60 * 1000)
-            : null;
+        const updatedPayment = await tx.payment
+          .update({
+            where: {
+              id: paymentId,
+              status: 'PENDING',
+              chargeAttemptKey: null,
+              installmentNumber: payment.installmentNumber,
+              amount: payment.amount,
+              method: payment.method,
+              updatedAt: payment.updatedAt,
+              voucherUrl: payment.voucherUrl ?? null,
+              AND: [{ culqiOrderId: null }],
+            },
+            data: this.completedPaymentData(payment, validatedAt),
+          })
+          .catch((error: unknown) => {
+            if (
+              error instanceof Prisma.PrismaClientKnownRequestError &&
+              error.code === 'P2025'
+            ) {
+              throw new ConflictException(
+                'El pago cambió. Vuelve a revisarlo antes de validarlo.',
+              );
+            }
+            throw error;
+          });
 
-        const updatedPayment = await tx.payment.update({
-          where: { id: paymentId, status: 'PENDING', chargeAttemptKey: null },
-          data: {
-            status: 'COMPLETED',
-            validatedAt,
-            ...(hasInstallmentTracking
-              ? {
-                  paidInstallments: nextPaidInstallments,
-                  totalInstallments,
-                  installmentHistory:
-                    updatedHistory as unknown as Prisma.InputJsonValue,
-                  nextDueDate,
-                }
-              : {}),
-          },
-        });
-
-        await tx.enrollment.update({
-          where: { id: payment.enrollmentId },
-          data: {
-            status: 'ACTIVE',
-            ...(Object.prototype.hasOwnProperty.call(
-              payment.enrollment,
-              'reservationExpiresAt',
-            )
-              ? { reservationExpiresAt: null }
-              : {}),
-          },
-        });
+        await this.confirmEnrollmentPayment(tx, payment);
 
         const user = await tx.user.findUnique({
           where: { id: payment.enrollment?.userId },
@@ -1384,29 +2148,24 @@ export class PaymentsService {
           include: { cohort: { include: { course: true } } },
         });
 
-        return { updatedPayment, user, enrollmentData, amount: payment.amount };
+        const confirmation = await this.stagePaymentConfirmation(
+          tx,
+          payment,
+          enrollmentData?.cohort.name,
+        );
+        return {
+          updatedPayment,
+          user,
+          enrollmentData,
+          confirmation,
+        };
       });
 
-    // Confirmaciones y analítica ocurren solo después del commit.
+    confirmation?.();
     if (user && enrollmentData) {
-      this.mailService
-        .sendPaymentApproved(user.email, user.firstName, amount)
-        .catch((e) => console.error(e));
-      this.mailService
-        .sendEnrollmentConfirmation(
-          user.email,
-          user.firstName,
-          enrollmentData.cohort.course?.name || 'Curso',
-          enrollmentData.cohort.name,
-        )
-        .catch((e) => console.error(e));
-      await this.notifyStudent(
-        user.id,
-        'Pago aprobado',
-        `Tu pago para ${enrollmentData.cohort.name} fue aprobado y tu matrícula está activa.`,
-      );
       this.prospectsService
         ?.recordEnrollmentCompleted({
+          userId: enrollmentData.userId,
           email: user.email,
           phone: user.phone,
           cohortId: enrollmentData.cohortId,
@@ -1431,12 +2190,23 @@ export class PaymentsService {
         throw new BadRequestException(
           'Solo se pueden rechazar pagos pendientes',
         );
+      if (usesCulqiWallet(payment.method) || payment.culqiOrderId) {
+        throw new ConflictException(
+          'Este pago se verifica directamente con Culqi',
+        );
+      }
       if (payment.chargeAttemptKey)
         throw new ConflictException(
           'El cobro debe conciliarse antes de modificar el pago',
         );
       const updated = await tx.payment.update({
-        where: { id: paymentId, status: 'PENDING', chargeAttemptKey: null },
+        where: {
+          id: paymentId,
+          status: 'PENDING',
+          chargeAttemptKey: null,
+          method: { notIn: CULQI_WALLET_METHODS },
+          AND: [{ culqiOrderId: null }],
+        },
         data: {
           status: 'REJECTED',
           rejectedAt: new Date(),
@@ -1447,12 +2217,12 @@ export class PaymentsService {
       const paidInstallmentsCount = Number(
         (payment as { paidInstallments?: number }).paidInstallments ?? 0,
       );
-      await tx.enrollment.update({
-        where: { id: payment.enrollmentId },
-        data: {
-          status: paidInstallmentsCount > 0 ? 'ACTIVE' : 'SUSPENDED',
-        },
-      });
+      if (paidInstallmentsCount === 0) {
+        await tx.enrollment.update({
+          where: { id: payment.enrollmentId },
+          data: { status: 'SUSPENDED' },
+        });
+      }
       const user = await tx.user.findUnique({
         where: { id: payment.enrollment.userId },
         select: { id: true },
@@ -1473,7 +2243,7 @@ export class PaymentsService {
   async startNextInstallment(
     paymentId: string,
     userId: string,
-    requestedMethod?: 'TARJETA' | 'YAPE' | 'PLIN' | 'EFECTIVO',
+    requestedMethod?: PaymentMethod,
   ) {
     const payment = await this.prisma.payment.findUnique({
       where: { id: paymentId },
@@ -1500,11 +2270,14 @@ export class PaymentsService {
       'PLIN',
       'EFECTIVO',
       'TARJETA',
+      ...CULQI_WALLET_METHODS,
     ];
     if (!allowedMethods.includes(nextMethod)) {
       throw new BadRequestException('Método de pago inválido');
     }
+    this.assertWalletAvailable(nextMethod, toMoney(payment.amount));
 
+    this.assertCulqiReviewResolved(payment);
     const effectiveTotal = Math.max(1, Number(payment.totalInstallments ?? 1));
     if (payment.chargeAttemptKey) {
       throw new ConflictException(
@@ -1525,10 +2298,21 @@ export class PaymentsService {
       installmentNumber: payment.installmentNumber,
       paidInstallments: payment.paidInstallments,
       chargeAttemptKey: null,
+      AND: [{ culqiOrderId: payment.culqiOrderId }],
     };
 
     // Si el pago ya está PENDING (ej. el alumno solo cambió el método Yape/Plin/Efectivo para su cuota actual)
     if (payment.status === 'PENDING') {
+      if (payment.culqiOrderId && payment.method === 'PLIN_QR') {
+        if (nextMethod !== payment.method)
+          throw new ConflictException('Ya existe una orden QR para esta cuota');
+        return { ...payment, operationNumber: operationNumber(payment.id) };
+      }
+      if (usesCulqiWallet(nextMethod) && payment.voucherUrl) {
+        throw new ConflictException(
+          'Ya enviaste un comprobante para esta cuota',
+        );
+      }
       this.assertReservationIsValid(
         payment.enrollment.reservationExpiresAt,
         payment.paidInstallments,
@@ -1600,14 +2384,14 @@ export class PaymentsService {
     const updated = await this.prisma.$transaction(async (tx) => {
       if (paidCount === 0) {
         await this.reserveCohortSeat(tx, payment.enrollment.cohortId);
+        await tx.enrollment.update({
+          where: { id: payment.enrollmentId },
+          data: {
+            status: 'PENDING_PAYMENT',
+            reservationExpiresAt: this.reservationExpiry(),
+          },
+        });
       }
-      await tx.enrollment.update({
-        where: { id: payment.enrollmentId },
-        data: {
-          status: paidCount > 0 ? 'ACTIVE' : 'PENDING_PAYMENT',
-          reservationExpiresAt: paidCount > 0 ? null : this.reservationExpiry(),
-        },
-      });
 
       return tx.payment.update({
         where: unchangedPayment,
@@ -1623,8 +2407,11 @@ export class PaymentsService {
           validatedAt: null,
           rejectedAt: null,
           rejectionReason: null,
-          chargeAttemptKey: null,
-          chargeStartedAt: null,
+          culqiOrderId: null,
+          culqiChargeId: null,
+          culqiEventId: null,
+          ...clearChargeReconciliation,
+          ...clearCulqiReview,
         },
         include: {
           enrollment: { include: { cohort: { include: { course: true } } } },
@@ -1644,12 +2431,68 @@ export class PaymentsService {
   }
 
   // ─── 7. Mis pagos (Estudiante) ──────────────────────────────────────────
-  async getMyPayments(userId: string, page = 1, limit = 20) {
+  async getCheckoutReservation(userId: string, cohortId: string) {
+    const payment = await this.prisma.payment.findFirst({
+      where: {
+        status: 'PENDING',
+        enrollment: {
+          userId,
+          cohortId,
+          deletedAt: null,
+        },
+        OR: [
+          {
+            enrollment: {
+              status: 'PENDING_PAYMENT',
+              reservationExpiresAt: { gt: new Date() },
+            },
+          },
+          {
+            paidInstallments: { gt: 0 },
+            enrollment: { status: { in: ['ACTIVE', 'PENDING_AUTHORIZATION'] } },
+          },
+        ],
+      },
+      select: {
+        id: true,
+        method: true,
+        amount: true,
+        voucherUrl: true,
+        totalInstallments: true,
+        paidInstallments: true,
+        enrollment: { select: { reservationExpiresAt: true } },
+      },
+    });
+    if (!payment) return { reservation: null };
+    return {
+      reservation: {
+        paymentId: payment.id,
+        method: payment.method,
+        amount: payment.amount,
+        totalInstallments: payment.totalInstallments,
+        paidInstallments: payment.paidInstallments,
+        voucherUploaded: Boolean(payment.voucherUrl),
+        expiresAt: payment.enrollment.reservationExpiresAt,
+        operationNumber: operationNumber(payment.id),
+      },
+    };
+  }
+
+  async getMyPayments(
+    userId: string,
+    page = 1,
+    limit = 20,
+    paymentId?: string,
+  ) {
     const pagination = normalizePagination(page, limit);
-    const where = { enrollment: { userId } };
+    const where = {
+      enrollment: { userId },
+      ...(paymentId ? { id: paymentId } : {}),
+    };
     const [payments, total] = await Promise.all([
       this.prisma.payment.findMany({
         where,
+        omit: { culqiReviewResolution: true, chargeReconcileCursor: true },
         include: {
           enrollment: { include: { cohort: { include: { course: true } } } },
         },
@@ -1670,6 +2513,26 @@ export class PaymentsService {
     );
   }
 
+  async resolveCulqiReview(paymentId: string, resolution: string) {
+    const note = resolution.trim();
+    if (note.length < 5 || note.length > 500)
+      throw new BadRequestException('Indica cómo se atendió el cargo de Culqi');
+    const resolvedAt = new Date();
+    const result = await this.prisma.payment.updateMany({
+      where: {
+        id: paymentId,
+        culqiReviewRequiredAt: { not: null },
+        culqiReviewResolvedAt: null,
+      },
+      data: { culqiReviewResolvedAt: resolvedAt, culqiReviewResolution: note },
+    });
+    if (!result.count)
+      throw new ConflictException(
+        'El cargo ya fue atendido o no está en revisión',
+      );
+    return { culqiReviewResolvedAt: resolvedAt, culqiReviewResolution: note };
+  }
+
   // ─── 8. Pagos pendientes (Admin) ────────────────────────────────────────
   async getAllPendingPayments(
     page = 1,
@@ -1677,18 +2540,35 @@ export class PaymentsService {
     history = false,
     filters?: {
       search?: string;
-      method?: 'TARJETA' | 'YAPE' | 'PLIN' | 'EFECTIVO';
+      method?: PaymentMethod;
+      review?: boolean;
+      due?: boolean;
     },
   ) {
     const pagination = normalizePagination(page, limit);
     const where: Prisma.PaymentWhereInput = history
       ? { status: { in: ['COMPLETED', 'REJECTED'] } }
       : { status: 'PENDING' };
+    if (filters?.due) {
+      // Match the installment plan saved with the payment, even if the cohort price changed.
+      where.status = 'COMPLETED';
+      where.totalInstallments = { gt: 1 };
+      where.paidInstallments = {
+        lt: this.prisma.payment.fields.totalInstallments,
+      };
+      where.installmentNumber = {
+        lt: this.prisma.payment.fields.totalInstallments,
+      };
+    }
+    if (filters?.review) {
+      where.culqiReviewRequiredAt = { not: null };
+      where.culqiReviewResolvedAt = null;
+    }
     if (filters?.method) where.method = filters.method;
     const search = filters?.search?.trim();
     if (search)
       where.OR = [
-        ...(['TARJETA', 'YAPE', 'PLIN', 'EFECTIVO'] as const)
+        ...Object.values(PaymentMethod)
           .filter((method) => method.includes(search.toUpperCase()))
           .map((method) => ({ method })),
         ...(/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(
@@ -1742,7 +2622,9 @@ export class PaymentsService {
             },
           },
         },
-        orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+        orderBy: filters?.review
+          ? [{ culqiReviewRequiredAt: 'asc' }, { id: 'asc' }]
+          : [{ createdAt: 'desc' }, { id: 'desc' }],
         skip: pagination.skip,
         take: pagination.limit,
       }),
@@ -1752,6 +2634,10 @@ export class PaymentsService {
       payments.map((payment) => ({
         ...payment,
         operationNumber: operationNumber(payment.id),
+        approvalVersion:
+          payment.status === 'PENDING'
+            ? paymentApprovalVersion(payment)
+            : undefined,
       })),
       pagination.page,
       pagination.limit,

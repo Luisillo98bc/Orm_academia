@@ -4,8 +4,10 @@ import type { Cohort, User } from "@/types/domain";
 
 import { useState, useEffect } from "react";
 import { fetchApi, getErrorMessage } from "@/lib/api";
+import { subscribeLiveSync } from "@/lib/live-sync";
 import { useAuth } from "@/components/auth-provider";
 import { Button } from "@/components/ui/button";
+import { StatusBadge, type StatusTone } from "@/components/ui/status-badge";
 import {
   Loader2,
   AlertCircle,
@@ -23,6 +25,7 @@ import {
   Copy,
 } from "lucide-react";
 import { CreateCohortModal } from "@/components/admin/create-cohort-modal";
+import { FacebookCampaignModal } from "@/components/admin/facebook-campaign-modal";
 import Link from "next/link";
 import Image from "next/image";
 import { PageHeader } from "@/components/dashboard/page-header";
@@ -41,6 +44,7 @@ export default function CohortsPage() {
   const [success, setSuccess] = useState("");
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [editing, setEditing] = useState<Cohort | null>(null);
+  const [facebookCohort, setFacebookCohort] = useState<Cohort | null>(null);
   const [search, setSearch] = useState("");
   const [stateFilter, setStateFilter] = useState("");
   const [cloningId, setCloningId] = useState<string | null>(null);
@@ -59,6 +63,7 @@ export default function CohortsPage() {
 
   const stage = (cohort: Cohort) => !cohort.isActive ? "closed" : new Date(cohort.endDate) < new Date() ? "finished" : new Date(cohort.startDate) > new Date() ? "upcoming" : "running";
   const stageLabel: Record<string, string> = { closed: "Cerrada", finished: "Finalizada", upcoming: "Próximo inicio", running: "En curso" };
+  const stageTone: Record<ReturnType<typeof stage>, StatusTone> = { closed: "neutral", finished: "neutral", upcoming: "info", running: "success" };
 
   const filteredCohorts = cohorts
     .filter(
@@ -100,8 +105,8 @@ export default function CohortsPage() {
   const [editImageFile, setEditImageFile] = useState<File | null>(null);
   const [editLoading, setEditLoading] = useState(false);
 
-  const loadData = async () => {
-    setLoading(true);
+  const loadData = async (silent = false) => {
+    if (!silent) setLoading(true);
     setError("");
     try {
       const [cohortsData, teachersData] = await Promise.all([
@@ -111,7 +116,7 @@ export default function CohortsPage() {
       setCohorts(cohortsData || []);
       setTeachersList(teachersData?.data || teachersData || []);
     } catch (err: unknown) {
-      setError(getErrorMessage(err, "Error al cargar las cohortes"));
+      if (!silent) setError(getErrorMessage(err, "Error al cargar las ediciones"));
     } finally {
       setLoading(false);
     }
@@ -119,9 +124,15 @@ export default function CohortsPage() {
 
   useEffect(() => {
     const timeoutId = window.setTimeout(() => {
-      loadData();
+      void loadData(false);
     }, 0);
-    return () => window.clearTimeout(timeoutId);
+    const unsubscribe = subscribeLiveSync(() => {
+      void loadData(true);
+    }, { scopes: ["cohorts", "courses"] });
+    return () => {
+      window.clearTimeout(timeoutId);
+      unsubscribe();
+    };
   }, []);
 
   const handleEdit = (c: Cohort) => {
@@ -193,21 +204,21 @@ export default function CohortsPage() {
           body: formDataUpload,
         });
       }
-      setSuccess("Cohorte y docentes asignados actualizados correctamente");
+      setSuccess("Edición y docentes asignados actualizados correctamente");
       setEditing(null);
       loadData();
     } catch (err: unknown) {
-      setError(getErrorMessage(err, "Error al actualizar la cohorte"));
+      setError(getErrorMessage(err, "Error al actualizar la edición"));
     } finally {
       setEditLoading(false);
     }
   };
 
   const handleDelete = async (id: string) => {
-    if (!(await confirmAction({ title: "Eliminar cohorte", description: "La cohorte dejará de estar disponible. Verifica que no tenga matrículas activas.", confirmLabel: "Eliminar cohorte" }))) return;
+    if (!(await confirmAction({ title: "Eliminar edición", description: "La edición dejará de estar disponible. Verifica que no tenga matrículas activas.", confirmLabel: "Eliminar edición" }))) return;
     try {
       await fetchApi(`/academic/cohorts/${id}`, { method: "DELETE" });
-      setSuccess("Cohorte eliminada correctamente");
+      setSuccess("Edición eliminada correctamente");
       loadData();
     } catch (err: unknown) {
       setError(getErrorMessage(err, "Error al eliminar"));
@@ -275,7 +286,7 @@ export default function CohortsPage() {
       setCohorts(updatedCohorts || []);
       window.scrollTo({ top: 0, behavior: "smooth" });
     } catch (err: unknown) {
-      setError(getErrorMessage(err, "No se pudo clonar la cohorte"));
+      setError(getErrorMessage(err, "No se pudo clonar la edición"));
     } finally {
       setCloningId(null);
     }
@@ -289,14 +300,14 @@ export default function CohortsPage() {
     );
   }
 
-  if (!user || user.roles[0] !== "ADMIN") {
-    return <div className="p-8 text-center text-red-500 font-bold">Acceso Denegado</div>;
+  if (!user || !user.roles?.includes("ADMIN")) {
+    return <div className="p-8 text-center text-destructive font-bold">Acceso Denegado</div>;
   }
 
   return (
     <div className="space-y-6">
-      <PageHeader eyebrow="Operación académica" title="Gestión de cohortes y docentes" description="Asigna docentes y administra las fechas, vacantes y condiciones de cada clase." actions={<Button onClick={() => setIsModalOpen(true)} className="gap-2">
-          <PlusCircle className="h-4 w-4" /> Abrir Nueva Cohorte
+      <PageHeader eyebrow="Operación académica" title="Gestión de ediciones y docentes" description="Organiza los grupos de cada curso y define sus horarios, cupos y docentes." actions={<Button onClick={() => setIsModalOpen(true)} className="gap-2">
+          <PlusCircle className="h-4 w-4" /> Abrir nueva edición
         </Button>} />
 
       {error && (
@@ -322,7 +333,7 @@ export default function CohortsPage() {
                 const target = cohorts.find((c) => c.id === recentClonedIds[0]);
                 if (target) handleEdit(target);
               }}
-              className="ml-2 h-8 rounded-lg border-green-600/30 bg-white/80 text-xs font-bold text-green-800 hover:bg-white dark:bg-slate-900 dark:text-green-300 cursor-pointer"
+              className="ml-2 h-8 rounded-lg border-green-600/30 bg-white/80 text-xs font-bold text-green-800 hover:bg-white dark:bg-brand-ink dark:text-green-300 cursor-pointer"
             >
               <Pencil className="mr-1.5 h-3.5 w-3.5" />
               Editar clon ahora
@@ -334,14 +345,14 @@ export default function CohortsPage() {
         </div>
       )}
 
-      <SummaryStrip items={[{ label: "Cohortes", value: cohorts.length }, { label: "En curso", value: cohorts.filter(c => stage(c) === "running").length }, { label: "Próximos inicios", value: cohorts.filter(c => stage(c) === "upcoming").length }, { label: "Sin docente", value: cohorts.filter(c => c.isActive && !c.teachers?.length).length }]} />
-      <div className="workspace-toolbar"><label className="min-w-48 flex-1">Buscar cohorte<Input placeholder="Curso, cohorte o docente" value={search} onChange={e => setSearch(e.target.value)} /></label><label>Estado<select value={stateFilter} onChange={e => setStateFilter(e.target.value)}><option value="">Todos</option><option value="upcoming">Próximo inicio</option><option value="running">En curso</option><option value="finished">Finalizadas</option><option value="closed">Cerradas</option><option value="no-teacher">Sin docente</option></select></label>{(search || stateFilter) && <Button variant="ghost" onClick={() => { setSearch(""); setStateFilter(""); }}>Limpiar filtros</Button>}</div>
+      <SummaryStrip items={[{ label: "Ediciones", value: cohorts.length }, { label: "En curso", value: cohorts.filter(c => stage(c) === "running").length }, { label: "Próximos inicios", value: cohorts.filter(c => stage(c) === "upcoming").length }, { label: "Sin docente", value: cohorts.filter(c => c.isActive && !c.teachers?.length).length }]} />
+      <div className="workspace-toolbar"><label className="w-full min-w-0 sm:min-w-48 sm:flex-1">Buscar edición<Input placeholder="Curso, edición o docente" value={search} onChange={e => setSearch(e.target.value)} /></label><label>Estado<select value={stateFilter} onChange={e => setStateFilter(e.target.value)}><option value="">Todos</option><option value="upcoming">Próximo inicio</option><option value="running">En curso</option><option value="finished">Finalizadas</option><option value="closed">Cerradas</option><option value="no-teacher">Sin docente</option></select></label>{(search || stateFilter) && <Button variant="ghost" onClick={() => { setSearch(""); setStateFilter(""); }}>Limpiar filtros</Button>}</div>
       <div className="bg-card rounded-2xl border border-border/50 overflow-x-auto shadow-sm">
-        <table className="w-full text-sm text-left">
+        <table data-mobile-records className="w-full text-sm text-left">
           <thead className="text-xs text-muted-foreground uppercase bg-muted/60 border-b border-border/50 font-bold">
             <tr>
               <th className="px-6 py-4 font-semibold">Imagen</th>
-              <th className="px-6 py-4 font-semibold">Nombre Cohorte</th>
+              <th className="px-6 py-4 font-semibold">Nombre de la edición</th>
               <th className="px-6 py-4 font-semibold">Curso</th>
               <th className="px-6 py-4 font-semibold">Profesor(es) Asignado(s)</th>
               <th className="px-6 py-4 font-semibold">Fechas</th>
@@ -353,7 +364,7 @@ export default function CohortsPage() {
             {filteredCohorts.length === 0 ? (
               <tr>
                 <td colSpan={7} className="px-6 py-8 text-center text-muted-foreground">
-                  No hay cohortes que coincidan con esta vista.
+                  No hay ediciones que coincidan con esta vista.
                 </td>
               </tr>
             ) : (
@@ -368,12 +379,12 @@ export default function CohortsPage() {
                     key={cohort.id}
                     className={`transition-colors ${
                       isClone
-                        ? "bg-indigo-500/[0.06] hover:bg-indigo-500/[0.11] dark:bg-indigo-500/[0.12] dark:hover:bg-indigo-500/[0.18]"
+                        ? "bg-primary/[0.06] hover:bg-primary/[0.11] dark:bg-primary/[0.12] dark:hover:bg-primary/[0.18]"
                         : "hover:bg-muted/30"
                     }`}
                   >
-                    <td className={`px-6 py-4 ${isClone ? "border-l-4 border-l-indigo-600" : ""}`}>
-                      <div className="relative h-12 w-20 overflow-hidden rounded-lg border border-border/60 bg-gradient-to-br from-slate-900 via-blue-950 to-primary/80">
+                    <td data-label="Imagen" className={`px-6 py-4 ${isClone ? "border-l-4 border-l-primary" : ""}`}>
+                      <div className="relative h-12 w-20 overflow-hidden rounded-lg border border-border/60 bg-brand-ink">
                         {getCohortImageUrl(cohort) ? (
                           <Image unoptimized fill sizes="80px" src={getCohortImageUrl(cohort)!} alt={`Imagen de ${cohort.name}`} className="object-cover" />
                         ) : (
@@ -381,41 +392,41 @@ export default function CohortsPage() {
                         )}
                       </div>
                     </td>
-                    <td className="px-6 py-4">
+                    <td data-label="Nombre de la edición" className="px-6 py-4">
                       <div className="flex flex-wrap items-center gap-2">
                         {isRecentClone && (
-                          <span className="inline-flex items-center gap-1 rounded-full bg-indigo-600 px-2.5 py-0.5 text-[10px] font-extrabold uppercase tracking-wider text-white shadow-sm">
+                          <span className="inline-flex items-center gap-1 rounded-full bg-primary px-2.5 py-0.5 text-xs lg:text-[0.8125rem] font-extrabold uppercase tracking-wider text-primary-foreground shadow-sm">
                             <Copy className="h-3 w-3" /> Recién clonado
                           </span>
                         )}
                         {!isRecentClone && isClone && (
-                          <span className="inline-flex items-center gap-1 rounded-full border border-indigo-500/30 bg-indigo-500/15 px-2.5 py-0.5 text-[10px] font-extrabold uppercase tracking-wider text-indigo-700 dark:text-indigo-300">
+                          <span className="inline-flex items-center gap-1 rounded-full border border-primary/30 bg-primary/15 px-2.5 py-0.5 text-xs lg:text-[0.8125rem] font-extrabold uppercase tracking-wider text-primary">
                             <Copy className="h-3 w-3" /> Clon
                           </span>
                         )}
                         <span className="font-bold text-primary">{cohort.name}</span>
                       </div>
                       <div className="mt-1 flex flex-wrap items-center gap-2">
-                        <span className="inline-flex rounded-md bg-muted px-2 py-1 text-xs font-medium">{stageLabel[stage(cohort)]}</span>
+                        <StatusBadge tone={stageTone[stage(cohort)]}>{stageLabel[stage(cohort)]}</StatusBadge>
                         {(cohort.installments ?? 1) > 1 ? (
-                          <span className="inline-flex items-center rounded-md border border-violet-500/30 bg-violet-500/10 px-2 py-0.5 text-[11px] font-bold text-violet-700 dark:text-violet-300">
+                          <span className="inline-flex items-center rounded-md border border-primary/30 bg-primary/10 px-2 py-0.5 text-xs lg:text-[0.8125rem] font-bold text-primary">
                             Mensual ({cohort.installments} cuotas de S/ {Number(cohort.price || 0).toFixed(2)})
                           </span>
                         ) : (
-                          <span className="inline-flex items-center rounded-md border border-border/60 bg-muted/50 px-2 py-0.5 text-[11px] font-medium text-muted-foreground">
+                          <span className="inline-flex items-center rounded-md border border-border/60 bg-muted/50 px-2 py-0.5 text-xs lg:text-[0.8125rem] font-medium text-muted-foreground">
                             Pago único: S/ {Number(cohort.price || 0).toFixed(2)}
                           </span>
                         )}
-                        {!cohort.schedule && <span className="text-xs text-amber-700 dark:text-amber-400">Horario pendiente</span>}
+                        {!cohort.schedule && <StatusBadge tone="warning">Horario pendiente</StatusBadge>}
                       </div>
                     </td>
-                    <td className="px-6 py-4">
+                    <td data-label="Curso" className="px-6 py-4">
                       <div className="flex items-center gap-2 text-muted-foreground">
                         <BookOpen className="h-4 w-4 text-primary shrink-0" />
                         <span className="truncate max-w-[160px] font-medium">{cohort.course?.name}</span>
                       </div>
                     </td>
-                    <td className="px-6 py-4">
+                    <td data-label="Profesor(es) Asignado(s)" className="px-6 py-4">
                       <div className="flex flex-wrap gap-1.5 items-center">
                         {assignedTeachers.length > 0 ? (
                           assignedTeachers.map((t: User) => (
@@ -428,13 +439,11 @@ export default function CohortsPage() {
                             </span>
                           ))
                         ) : (
-                          <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-xs font-semibold bg-amber-500/10 text-amber-600 dark:text-amber-400 border border-amber-500/20">
-                            <UserX className="h-3 w-3" /> Sin Profesor
-                          </span>
+                          <StatusBadge tone="warning" icon={UserX}>Sin Profesor</StatusBadge>
                         )}
                       </div>
                     </td>
-                    <td className="px-6 py-4">
+                    <td data-label="Fechas" className="px-6 py-4">
                       <div className="flex items-center gap-2 text-xs text-muted-foreground">
                         <Calendar className="h-3.5 w-3.5" />
                         <span>
@@ -443,20 +452,19 @@ export default function CohortsPage() {
                         </span>
                       </div>
                     </td>
-                    <td className="px-6 py-4">
-                      <span
-                        className={`px-2.5 py-0.5 rounded-full text-xs font-bold ${
-                          isFull
-                            ? "bg-red-500/10 text-red-500"
-                            : "bg-emerald-500/10 text-emerald-600 dark:text-emerald-400"
-                        }`}
-                      >
-                        {cohort.enrolledCount} / {cohort.maxCapacity} alumnos
-                      </span>
-                      <div className="mt-2 h-1.5 min-w-24 overflow-hidden rounded-full bg-muted" role="meter" aria-label={`Ocupación de ${cohort.name}`} aria-valuemin={0} aria-valuemax={Math.max(1, cohort.maxCapacity)} aria-valuenow={Math.min(cohort.enrolledCount, Math.max(1, cohort.maxCapacity))}><div className={isFull ? "h-full bg-amber-500" : "h-full bg-accent"} style={{ width: `${Math.min(100, cohort.maxCapacity > 0 ? cohort.enrolledCount / cohort.maxCapacity * 100 : 0)}%` }} /></div>
+                    <td data-label="Matriculados" className="px-6 py-4">
+                      <StatusBadge tone={isFull ? "warning" : "neutral"} icon={isFull ? undefined : null}>
+                        {cohort.enrolledCount} / {cohort.maxCapacity} alumnos{isFull ? " · Lleno" : ""}
+                      </StatusBadge>
+                      <div className="mt-2 h-1.5 min-w-24 overflow-hidden rounded-full bg-muted" role="meter" aria-label={`Ocupación de ${cohort.name}`} aria-valuemin={0} aria-valuemax={Math.max(1, cohort.maxCapacity)} aria-valuenow={Math.min(cohort.enrolledCount, Math.max(1, cohort.maxCapacity))}><div className={isFull ? "h-full bg-warning-foreground" : "h-full bg-primary"} style={{ width: `${Math.min(100, cohort.maxCapacity > 0 ? cohort.enrolledCount / cohort.maxCapacity * 100 : 0)}%` }} /></div>
                     </td>
-                    <td className="px-6 py-4 text-right">
-                      <div className="flex items-center justify-end gap-1.5">
+                    <td data-label="Acciones" className="px-6 py-4 text-right">
+                      <div className="flex flex-wrap items-center justify-end gap-1.5">
+                        {cohort.isActive && stage(cohort) !== "finished" && (
+                          <Button size="sm" variant="outline" onClick={() => setFacebookCohort(cohort)} aria-label={`Preparar publicaciones para ${cohort.name}`}>
+                            Publicaciones
+                          </Button>
+                        )}
                         <Link href={`/dashboard/classes/${cohort.id}`}>
                           <Button size="sm" variant="outline" className="rounded-lg text-xs" title="Configurar Aula Virtual">
                             <Settings className="h-3.5 w-3.5 mr-1" /> Aula
@@ -467,8 +475,8 @@ export default function CohortsPage() {
                           variant="outline"
                           disabled={cloningId === cohort.id}
                           onClick={() => void handleDuplicate(cohort)}
-                          className="rounded-lg text-xs gap-1 cursor-pointer border-indigo-500/30 text-indigo-700 hover:bg-indigo-500/10 dark:text-indigo-300"
-                          title="Clonar cohorte y colocar al inicio"
+                          className="rounded-lg text-xs gap-1 cursor-pointer border-primary/30 text-primary hover:bg-primary/10"
+                          title="Clonar edición y colocar al inicio"
                         >
                           {cloningId === cohort.id ? (
                             <Loader2 className="h-3.5 w-3.5 animate-spin" />
@@ -482,7 +490,7 @@ export default function CohortsPage() {
                           variant="ghost"
                           onClick={() => handleEdit(cohort)}
                           className="rounded-lg"
-                          title="Editar cohorte y docentes"
+                          title="Editar edición y docentes"
                         >
                           <Pencil className="h-4 w-4" />
                         </Button>
@@ -491,7 +499,7 @@ export default function CohortsPage() {
                           variant="ghost"
                           className="text-red-500 hover:text-red-600 hover:bg-red-50 dark:hover:bg-red-900/20 rounded-lg"
                           onClick={() => handleDelete(cohort.id)}
-                          title="Eliminar cohorte"
+                          title="Eliminar edición"
                         >
                           <Trash2 className="h-4 w-4" />
                         </Button>
@@ -505,6 +513,8 @@ export default function CohortsPage() {
         </table>
       </div>
 
+      {facebookCohort && <FacebookCampaignModal key={facebookCohort.id} cohort={facebookCohort} onClose={() => setFacebookCohort(null)} />}
+
       {/* Modal de Edición de Cohorte y Asignación de Profesores */}
       {editing && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-sm p-4 overflow-y-auto">
@@ -516,14 +526,14 @@ export default function CohortsPage() {
               <X className="h-5 w-5" />
             </button>
 
-            <h3 className="text-xl font-bold mb-1 text-foreground">Editar Cohorte</h3>
+            <h3 className="text-xl font-bold mb-1 text-foreground">Editar Edición</h3>
             <p className="text-xs text-muted-foreground mb-4">
               {editing.course?.name} — {editing.name}
             </p>
 
             <div className="space-y-4 text-xs">
               <div>
-                <label className="font-bold text-foreground block mb-1">Nombre de la Cohorte</label>
+                <label className="font-bold text-foreground block mb-1">Nombre de la Edición</label>
                 <input
                   className="w-full rounded-xl border border-input bg-background px-3 py-2 text-sm focus:ring-2 focus:ring-primary/40 outline-none"
                   value={editForm.name}
@@ -537,7 +547,7 @@ export default function CohortsPage() {
                   <Users className="h-4 w-4 text-primary" />
                   Profesores Asignados (Selecciona / Desvincula)
                 </label>
-                <p className="text-[11px] text-muted-foreground">
+                <p className="text-xs lg:text-[0.8125rem] text-muted-foreground">
                   Marca los docentes a cargo o desmarca para desvincular un profesor del curso.
                 </p>
 
@@ -570,7 +580,7 @@ export default function CohortsPage() {
                               {teacher.firstName} {teacher.lastName}
                             </span>
                           </div>
-                          <span className="text-[10px] font-normal text-muted-foreground">
+                          <span className="text-xs lg:text-[0.8125rem] font-normal text-muted-foreground">
                             {teacher.email}
                           </span>
                         </label>
@@ -634,7 +644,7 @@ export default function CohortsPage() {
                   onChange={(e) => setEditForm({ ...editForm, price: e.target.value })}
                 />
                 {editForm.installments > 1 && (
-                  <p className="mt-1 text-[11px] font-medium text-primary">
+                  <p className="mt-1 text-xs lg:text-[0.8125rem] font-medium text-primary">
                     El estudiante abonará {editForm.installments} mensualidades de S/ {Number(editForm.price || 0).toFixed(2)} desde «Mis Pagos».
                   </p>
                 )}
@@ -686,7 +696,7 @@ export default function CohortsPage() {
               </div>
 
               <div>
-                <label className="font-bold text-blue-500 block mb-1">Nuevo Flyer (Opcional)</label>
+                <label className="font-bold text-foreground block mb-1">Nuevo Flyer (Opcional)</label>
                 <input
                   type="file"
                   accept="image/*"

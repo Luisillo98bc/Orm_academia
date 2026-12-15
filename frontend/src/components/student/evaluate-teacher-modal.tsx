@@ -10,11 +10,11 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Loader2, X, Star, CheckCircle2, UserCheck, AlertCircle, Heart } from "lucide-react";
 
 const RATING_LABELS: Record<number, { title: string; color: string }> = {
-  1: { title: "Deficiente 👎", color: "text-red-500" },
-  2: { title: "Regular 😐", color: "text-amber-500" },
-  3: { title: "Bueno 👌", color: "text-blue-500" },
-  4: { title: "Muy Bueno 👍", color: "text-indigo-500" },
-  5: { title: "¡Excelente Profesor! 🌟", color: "text-emerald-500 font-black" },
+  1: { title: "Deficiente", color: "text-red-500" },
+  2: { title: "Regular", color: "text-amber-500" },
+  3: { title: "Bueno", color: "text-primary" },
+  4: { title: "Muy bueno", color: "text-primary" },
+  5: { title: "Excelente", color: "text-emerald-500 font-black" },
 };
 
 export function EvaluateTeacherModal({
@@ -32,10 +32,12 @@ export function EvaluateTeacherModal({
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
   const [success, setSuccess] = useState(false);
+  const [selectedTeacherId, setSelectedTeacherId] = useState("");
 
   if (!isOpen) return null;
 
-  const activeTeacher = cohort?.teachers?.[0];
+  const teachers = cohort.teachers ?? [];
+  const activeTeacher = teachers.find(teacher => teacher.id === selectedTeacherId) ?? teachers[0];
   const teacherName = activeTeacher
     ? `${activeTeacher.firstName} ${activeTeacher.lastName}`
     : "Docente del Curso";
@@ -57,12 +59,6 @@ export function EvaluateTeacherModal({
       });
 
       setSuccess(true);
-      setTimeout(() => {
-        onClose();
-        setSuccess(false);
-        setComment("");
-        setScore(5);
-      }, 2000);
     } catch (err: unknown) {
       setError(getErrorMessage(err, "Error al registrar la evaluación"));
     } finally {
@@ -92,7 +88,7 @@ export function EvaluateTeacherModal({
             Evaluar Experiencia Docente
           </CardTitle>
           <p className="text-xs text-muted-foreground">
-            Tu opinión es 100% anónima y nos ayuda a asegurar el mejor nivel académico.
+            Si la academia publica tu opinión como testimonio, aparecerá sin tu nombre.
           </p>
         </CardHeader>
 
@@ -104,9 +100,24 @@ export function EvaluateTeacherModal({
             </div>
             <div>
               <p className="text-xs font-semibold text-muted-foreground uppercase tracking-wider">
-                Docente de la Cohorte
+                Docente de la Edición
               </p>
-              <p className="text-base font-bold text-foreground">{teacherName}</p>
+              {teachers.length > 1 && !success ? (
+                <select
+                  aria-label="Docente a evaluar"
+                  value={activeTeacher?.id ?? ""}
+                  disabled={loading}
+                  onChange={event => {
+                    setSelectedTeacherId(event.target.value);
+                    setError("");
+                  }}
+                  className="mt-1 w-full rounded-lg border border-input bg-background px-3 py-2 text-sm font-medium"
+                >
+                  {teachers.map(teacher => (
+                    <option key={teacher.id} value={teacher.id}>{teacher.firstName} {teacher.lastName}</option>
+                  ))}
+                </select>
+              ) : <p className="text-base font-bold text-foreground">{teacherName}</p>}
               <p className="text-xs text-muted-foreground">{cohort?.name}</p>
             </div>
           </div>
@@ -124,9 +135,18 @@ export function EvaluateTeacherModal({
                 <CheckCircle2 className="h-10 w-10" />
               </div>
               <h3 className="text-2xl font-black text-foreground">¡Evaluación Registrada!</h3>
-              <p className="text-sm text-muted-foreground max-w-xs mx-auto">
-                Muchas gracias por tus comentarios. Tu feedback impulsa la excelencia de nuestra comunidad.
-              </p>
+              <div className="flex flex-wrap justify-center gap-2">
+                {teachers.length > 1 && (
+                  <Button variant="outline" onClick={() => {
+                    setSelectedTeacherId(teachers.find(teacher => teacher.id !== teacherId)?.id ?? "");
+                    setComment("");
+                    setScore(5);
+                    setHoverScore(null);
+                    setSuccess(false);
+                  }}>Evaluar a otro docente</Button>
+                )}
+                <Button onClick={onClose}>Listo</Button>
+              </div>
             </div>
           ) : (
             <form onSubmit={handleSubmit} className="space-y-6">
@@ -140,6 +160,8 @@ export function EvaluateTeacherModal({
                     <button
                       key={val}
                       type="button"
+                      aria-label={`Calificar con ${val} de 5`}
+                      aria-pressed={score === val}
                       onMouseEnter={() => setHoverScore(val)}
                       onMouseLeave={() => setHoverScore(null)}
                       onClick={() => setScore(val)}

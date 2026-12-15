@@ -190,6 +190,24 @@ describe('SupportService and SupportController', () => {
     await expect(
       service.update('ticket-1', student, { status: 'CLOSED' }),
     ).rejects.toBeInstanceOf(ForbiddenException);
+
+    const teacher = { id: 'teacher-1', roles: ['DOCENTE'] };
+    await expect(service.get('ticket-1', teacher)).rejects.toBeInstanceOf(
+      ForbiddenException,
+    );
+    await expect(
+      service.update('ticket-1', teacher, { status: 'CLOSED' }),
+    ).rejects.toBeInstanceOf(ForbiddenException);
+
+    await service.update('ticket-1', admin, { status: 'OPEN' });
+    expect(prisma.supportTicket.update).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        data: expect.objectContaining({
+          status: 'OPEN',
+          closedAt: null,
+        }) as jest.AsymmetricMatcher,
+      }),
+    );
   });
 
   it('delegates controller endpoints', async () => {
