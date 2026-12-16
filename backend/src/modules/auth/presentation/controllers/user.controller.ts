@@ -6,6 +6,7 @@ import {
   Delete,
   Body,
   Param,
+  ParseUUIDPipe,
   UseGuards,
   Query,
   HttpCode,
@@ -191,6 +192,22 @@ export class UserController {
       deletedAt: u.deletedAt,
       roles: u.roles.map((r) => r.name),
     }));
+  }
+
+  @Get(':id')
+  @Roles('ADMIN')
+  @ApiOperation({ summary: 'Obtener ficha de un usuario (Solo Admin)' })
+  async getUserById(@Param('id', ParseUUIDPipe) id: string) {
+    const found = await this.userRepository.findById(id);
+    if (!found) {
+      throw new BadRequestException('Usuario no encontrado');
+    }
+    return {
+      ...this.toProfileResponse(found),
+      isActive: found.isActive,
+      createdAt: found.createdAt,
+      lastLoginAt: found.lastLoginAt,
+    };
   }
 
   @Patch(':id/restore')

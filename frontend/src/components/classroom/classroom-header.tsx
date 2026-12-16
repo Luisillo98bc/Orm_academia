@@ -23,10 +23,10 @@ export function ClassroomHeader({ title, subtitle, backHref, backLabel, backScro
       <Link href={backHref} scroll={backScroll} className="-ml-1 inline-flex min-h-10 items-center gap-2 rounded-md px-1 text-sm font-medium text-teal-100 underline-offset-4 hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white">
         <ArrowLeft className="size-4" aria-hidden="true" />{backLabel}
       </Link>
-      <div className="mt-2 grid items-end gap-4 sm:mt-3 sm:gap-5 lg:grid-cols-[minmax(0,1fr)_auto] lg:gap-8">
+      <div className="mt-2 grid items-end gap-3 sm:mt-3 sm:gap-5 lg:grid-cols-[minmax(0,1fr)_auto] lg:gap-8">
         <div className="min-w-0">
-          <h1 className="break-words text-3xl font-bold tracking-tight sm:text-4xl">{title}</h1>
-          {subtitle && <p className="mt-2 break-words text-sm leading-relaxed text-slate-200 sm:text-base">{subtitle}</p>}
+          <h1 className="break-words text-2xl font-bold tracking-tight sm:text-4xl">{title}</h1>
+          {subtitle && <p className="mt-1.5 break-words text-sm leading-relaxed text-slate-200 sm:mt-2 sm:text-base">{subtitle}</p>}
         </div>
         {children}
       </div>

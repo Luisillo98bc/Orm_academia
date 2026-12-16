@@ -2,9 +2,13 @@ import { Injectable, Logger, Optional } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { PrismaService } from '../../shared/infrastructure/prisma/prisma.service';
 import { NotificationsGateway } from './notifications.gateway';
-import { Prisma } from '@prisma/client';
+import { Prisma, type Notification } from '@prisma/client';
 import { MailService } from '../../shared/infrastructure/mail/mail.service';
 import { DevicePushService } from './device-push.service';
+import {
+  enrichNotificationsWithOutcomes,
+  type NotificationOutcomeScope,
+} from './notification-case-outcome';
 
 type NotificationInput = {
   userId: string;
@@ -488,20 +492,56 @@ export class NotificationsService {
     return { inspected: deliveries.length, sent };
   }
 
-  async getUnreadNotifications(userId: string) {
-    return this.prisma.notification.findMany({
+  private toOutcomeScope(
+    userId: string,
+    includeOutcomes: boolean | NotificationOutcomeScope,
+  ): NotificationOutcomeScope | null {
+    if (!includeOutcomes) return null;
+    if (typeof includeOutcomes === 'boolean') {
+      return {
+        userId,
+        payments: true,
+        prospects: false,
+        enrollments: false,
+        supportAll: false,
+        contractsAll: false,
+      };
+    }
+    return includeOutcomes;
+  }
+
+  private async withCaseOutcomes(
+    userId: string,
+    notifications: Notification[],
+    includeOutcomes: boolean | NotificationOutcomeScope,
+  ) {
+    const scope = this.toOutcomeScope(userId, includeOutcomes);
+    if (!scope || !notifications.length) return notifications;
+    return enrichNotificationsWithOutcomes(this.prisma, notifications, scope);
+  }
+
+  async getUnreadNotifications(
+    userId: string,
+    includeOutcomes: boolean | NotificationOutcomeScope = false,
+  ) {
+    const notifications = await this.prisma.notification.findMany({
       where: { userId, isRead: false },
       orderBy: { createdAt: 'desc' },
       take: 20,
     });
+    return this.withCaseOutcomes(userId, notifications, includeOutcomes);
   }
 
-  async getAllNotifications(userId: string) {
-    return this.prisma.notification.findMany({
+  async getAllNotifications(
+    userId: string,
+    includeOutcomes: boolean | NotificationOutcomeScope = false,
+  ) {
+    const notifications = await this.prisma.notification.findMany({
       where: { userId },
       orderBy: { createdAt: 'desc' },
       take: 50,
     });
+    return this.withCaseOutcomes(userId, notifications, includeOutcomes);
   }
 
   async getNotificationPage(
@@ -511,6 +551,8 @@ export class NotificationsService {
       limit?: number;
       unreadOnly?: boolean;
       type?: string;
+      includeVoucherOutcomes?: boolean;
+      outcomeScope?: NotificationOutcomeScope;
     } = {},
   ) {
     const requestedPage = options.page ?? 1;
@@ -545,7 +587,18 @@ export class NotificationsService {
     const types = [
       ...new Set(groups.map(({ type: value }) => value || 'system')),
     ];
-    return { data, total, unread, page, limit, types };
+    return {
+      data: await this.withCaseOutcomes(
+        userId,
+        data,
+        options.outcomeScope ?? Boolean(options.includeVoucherOutcomes),
+      ),
+      total,
+      unread,
+      page,
+      limit,
+      types,
+    };
   }
 
   async getPreferences(userId: string) {

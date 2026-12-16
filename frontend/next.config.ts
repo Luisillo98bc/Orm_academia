@@ -40,7 +40,7 @@ const securityHeaders = [
       `img-src 'self' data: blob: ${apiOrigin} ${localApiOrigin} https:`,
       "font-src 'self' data: https:",
       `connect-src 'self' ${apiOrigin} ${websocketOrigin} ${localApiOrigin} ${localWebsocketOrigin} https://accounts.google.com/gsi/ https://api.culqi.com https://secure.culqi.com https://checkoutview.culqi.com`,
-      "frame-src 'self' https://accounts.google.com/gsi/ https://checkoutview.culqi.com",
+      "frame-src 'self' blob: https://accounts.google.com/gsi/ https://checkoutview.culqi.com",
       "worker-src 'self'",
       ...(isHttpsProduction ? ["upgrade-insecure-requests"] : []),
     ].join("; "),

@@ -146,7 +146,9 @@ export class AdmissionsAlertsService implements OnModuleInit, OnModuleDestroy {
             this.notifications.stageAdmissionsAlert(tx, {
               userId: id,
               title,
-              message: 'Abre el campus para ver el detalle.',
+              message: prospect
+                ? 'Abre la ficha del prospecto para continuar el seguimiento.'
+                : 'Abre la ficha del usuario para revisar su registro.',
               type,
               actionUrl,
             }),

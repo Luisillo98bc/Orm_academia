@@ -1,6 +1,7 @@
 "use client";
 
 import { StatusBadge, type StatusTone } from "@/components/ui/status-badge";
+import { QueryState } from "@/components/dashboard/query-state";
 
 import { useEffect, useEffectEvent, useState } from "react";
 import {
@@ -69,6 +70,7 @@ export default function ContractsPage() {
   const [page, setPage] = useState(1);
   const [total, setTotal] = useState(0);
   const [preview, setPreview] = useState<string | null>(null);
+  const [linkedContractId, setLinkedContractId] = useState<string | null>(null);
   const pageSize = 20;
 
   const loadContracts = async () => {
@@ -129,6 +131,14 @@ export default function ContractsPage() {
 
   return (
     <div className="space-y-8">
+      <QueryState onChange={params => {
+        const id = params.get("contract");
+        if (!id) return;
+        setLinkedContractId(id);
+        setStatus("ALL");
+        setSearch(id);
+        setPage(1);
+      }} />
       <PageHeader
         eyebrow="Recursos humanos"
         title="Contratos"
@@ -182,15 +192,22 @@ export default function ContractsPage() {
       )}
 
       <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-        <div className="relative w-full max-w-md">
-          <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
-          <Input
-            aria-label="Buscar contratos"
-            value={search}
-            onChange={(event) => { setSearch(event.target.value); setPage(1); }}
-            placeholder="Buscar por trabajador o correo"
-            className="pl-9"
-          />
+        <div className="flex w-full max-w-lg flex-wrap items-center gap-2">
+          <div className="relative min-w-0 flex-1">
+            <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
+            <Input
+              aria-label="Buscar contratos"
+              value={search}
+              onChange={(event) => { setSearch(event.target.value); setLinkedContractId(null); setPage(1); }}
+              placeholder="Buscar por trabajador o correo"
+              className="pl-9"
+            />
+          </div>
+          {linkedContractId && (
+            <Button type="button" variant="outline" size="sm" onClick={() => { setLinkedContractId(null); setSearch(""); setPage(1); }}>
+              Ver todos
+            </Button>
+          )}
         </div>
         <p className="text-sm text-muted-foreground">
           {total} contrato(s) encontrados
@@ -222,7 +239,10 @@ export default function ContractsPage() {
               </thead>
               <tbody>
                 {filtered.map((contract) => (
-                  <tr key={contract.id} className="border-t border-border/70">
+                  <tr
+                    key={contract.id}
+                    className={`border-t border-border/70 ${linkedContractId === contract.id ? "bg-primary/5 ring-1 ring-inset ring-primary/30" : ""}`}
+                  >
                     <td data-label="Trabajador" className="p-4">
                       <p className="font-semibold [overflow-wrap:anywhere]">
                         {contract.worker.user.firstName}{" "}

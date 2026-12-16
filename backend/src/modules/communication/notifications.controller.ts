@@ -16,6 +16,22 @@ import type { AuthenticatedUser } from '../auth/infrastructure/strategies/authen
 import { Roles } from '../auth/infrastructure/guards/roles.decorator';
 import { RolesGuard } from '../auth/infrastructure/guards/roles.guard';
 
+import type { NotificationOutcomeScope } from './notification-case-outcome';
+
+function buildOutcomeScope(user: AuthenticatedUser): NotificationOutcomeScope {
+  const isAdmin = user.roles.includes('ADMIN');
+  const isRrhh = user.roles.includes('RRHH');
+  const perms = user.permissions ?? [];
+  return {
+    userId: user.id,
+    payments: isAdmin || (isRrhh && perms.includes('payments:read')),
+    prospects: isAdmin || (isRrhh && perms.includes('prospects:read')),
+    enrollments: isAdmin || (isRrhh && perms.includes('enrollments:read')),
+    supportAll: isAdmin || isRrhh,
+    contractsAll: isAdmin || (isRrhh && perms.includes('rrhh:read')),
+  };
+}
+
 @ApiTags('Notifications')
 @ApiBearerAuth()
 @UseGuards(JwtAuthGuard)
@@ -28,7 +44,10 @@ export class NotificationsController {
     summary: 'Obtener notificaciones no leídas del usuario actual',
   })
   getUnread(@CurrentUser() user: AuthenticatedUser) {
-    return this.notificationsService.getUnreadNotifications(user.id);
+    return this.notificationsService.getUnreadNotifications(
+      user.id,
+      buildOutcomeScope(user),
+    );
   }
 
   @Get()
@@ -36,7 +55,10 @@ export class NotificationsController {
     summary: 'Obtener todas las notificaciones del usuario actual',
   })
   getAll(@CurrentUser() user: AuthenticatedUser) {
-    return this.notificationsService.getAllNotifications(user.id);
+    return this.notificationsService.getAllNotifications(
+      user.id,
+      buildOutcomeScope(user),
+    );
   }
 
   @Get('page')
@@ -48,11 +70,14 @@ export class NotificationsController {
     @Query('unreadOnly') unreadOnly?: string,
     @Query('type') type?: string,
   ) {
+    const scope = buildOutcomeScope(user);
     return this.notificationsService.getNotificationPage(user.id, {
       page: page ? Number(page) : undefined,
       limit: limit ? Number(limit) : undefined,
       unreadOnly: unreadOnly === 'true',
       type: typeof type === 'string' && type.length <= 50 ? type : undefined,
+      ...(scope.payments ? { includeVoucherOutcomes: true } : {}),
+      outcomeScope: scope,
     });
   }
 

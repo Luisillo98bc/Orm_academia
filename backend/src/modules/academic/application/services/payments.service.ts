@@ -25,6 +25,10 @@ import {
 import { NotificationsService } from '../../../communication/notifications.service';
 import { ProspectsService } from '../../../prospects/prospects.service';
 import { expiredVoucherWhere } from '../../domain/expired-voucher-review';
+import {
+  voucherNotificationUrl,
+  voucherOutcome,
+} from '../../domain/voucher-notification';
 
 // ─── Culqi API Base URL ─────────────────────────────────────────────────────
 const CULQI_API = 'https://api.culqi.com/v2';
@@ -236,14 +240,21 @@ export class PaymentsService {
     }
   }
 
-  private async notifyStudent(userId: string, title: string, message: string) {
+  private async notifyStudent(
+    userId: string,
+    title: string,
+    message: string,
+    paymentId?: string,
+  ) {
     try {
       await this.notificationsService?.createNotification({
         userId,
         title,
         message,
         type: 'payment',
-        actionUrl: '/dashboard/my-payments',
+        actionUrl: paymentId
+          ? `/dashboard/my-payments?paymentId=${encodeURIComponent(paymentId)}`
+          : '/dashboard/my-payments',
       });
     } catch (error) {
       this.logger.warn(
@@ -255,10 +266,19 @@ export class PaymentsService {
   private async notifyAdmissionTeam(
     title: string,
     message: string,
-    enrollmentId?: string,
-    paymentId?: string,
+    target:
+      | { enrollmentId: string }
+      | { paymentId: string; review?: 'culqi'; installment?: number },
   ) {
     try {
+      const enrollmentId =
+        'enrollmentId' in target ? target.enrollmentId : undefined;
+      const actionUrl =
+        'enrollmentId' in target
+          ? `/dashboard/rrhh/enrollments?enrollment=${encodeURIComponent(target.enrollmentId)}`
+          : target.installment
+            ? voucherNotificationUrl(target.paymentId, target.installment)
+            : `/dashboard/payments?view=${target.review === 'culqi' ? 'culqi-review' : 'pending'}&paymentId=${encodeURIComponent(target.paymentId)}&search=${encodeURIComponent(target.paymentId)}`;
       const notifications = this.notificationsService;
       if (!notifications || typeof this.prisma.user?.findMany !== 'function') {
         return;
@@ -308,11 +328,7 @@ export class PaymentsService {
             title,
             message,
             type: 'admissions_enrollment',
-            actionUrl: enrollmentId
-              ? `/dashboard/rrhh/enrollments?enrollment=${encodeURIComponent(enrollmentId)}`
-              : paymentId
-                ? `/dashboard/payments?view=pending&search=${encodeURIComponent(paymentId)}`
-                : '/dashboard/payments',
+            actionUrl,
           }),
         ),
       );
@@ -901,11 +917,12 @@ export class PaymentsService {
       userId,
       'Matrícula registrada',
       `Tu solicitud para ${cohort.name} quedó registrada. Revisa el estado del pago en Mis pagos.`,
+      result.payment?.id,
     );
     await this.notifyAdmissionTeam(
       'Nueva solicitud de matrícula',
       `Se registró una solicitud de matrícula (${paymentMethod}) para ${cohort.name}.`,
-      result.enrollment.id,
+      { enrollmentId: result.enrollment.id },
     );
     this.prospectsService
       ?.recordCheckoutIntent({ userId, cohortId, method })
@@ -1258,6 +1275,7 @@ export class PaymentsService {
       await this.notifyAdmissionTeam(
         'Pago QR para revisar',
         `Culqi confirmó la operación ${operationNumber(result.payment.id)} después de vencer la reserva.`,
+        { paymentId: result.payment.id, review: 'culqi' },
       );
       return;
     }
@@ -2096,9 +2114,8 @@ export class PaymentsService {
     await this.trackPaymentEvent(paymentId, 'VOUCHER_SUBMITTED');
     await this.notifyAdmissionTeam(
       'Comprobante de pago recibido',
-      `Un estudiante adjuntó el comprobante de la operación ${operationNumber(paymentId)}. Valídalo en Pagos pendientes.`,
-      undefined,
-      paymentId,
+      `Un estudiante adjuntó el comprobante de la operación ${operationNumber(paymentId)}. Abre el comprobante para revisar el pago.`,
+      { paymentId, installment: updated.installmentNumber },
     );
     return updated;
   }
@@ -2426,6 +2443,7 @@ export class PaymentsService {
         user.id,
         'Pago rechazado',
         `Tu pago fue rechazado. Motivo: ${cleanReason.slice(0, 500)}`,
+        paymentId,
       );
     }
     return updated;
@@ -2614,6 +2632,7 @@ export class PaymentsService {
     await this.notifyAdmissionTeam(
       `Nueva mensualidad (${nextInstallmentNumber}/${finalTotalInstallments}) iniciada`,
       `Un estudiante habilitó el pago de la Mensualidad ${nextInstallmentNumber} de ${finalTotalInstallments} (${nextMethod}) para ${payment.enrollment.cohort?.name || 'el curso'}.`,
+      { paymentId: updated.id },
     );
 
     return {
@@ -2726,6 +2745,29 @@ export class PaymentsService {
     return { culqiReviewResolvedAt: resolvedAt, culqiReviewResolution: note };
   }
 
+  async getVoucherReview(paymentId: string, installment?: number) {
+    const result = await this.getAllPendingPayments(1, 1, false, { paymentId });
+    const payment = result.data[0];
+    if (!payment) throw new NotFoundException('No se encontró el pago');
+
+    const outcome = voucherOutcome(payment, installment);
+    const isCurrent =
+      (installment ?? (payment.totalInstallments === 1 ? 1 : 0)) ===
+      payment.installmentNumber;
+    const expiry = payment.enrollment.reservationExpiresAt;
+    const expiredReview =
+      outcome === 'PENDING' &&
+      !payment.paidInstallments &&
+      ['YAPE', 'PLIN', 'EFECTIVO'].includes(payment.method) &&
+      !payment.chargeAttemptKey &&
+      !payment.culqiOrderId &&
+      !payment.culqiChargeId &&
+      !payment.culqiReviewRequiredAt &&
+      payment.enrollment.status === 'PENDING_PAYMENT' &&
+      Boolean(expiry && expiry <= new Date());
+    return { outcome, expiredReview, payment: isCurrent ? payment : null };
+  }
+
   // ─── 8. Pagos pendientes (Admin) ────────────────────────────────────────
   async getAllPendingPayments(
     page = 1,
@@ -2737,12 +2779,15 @@ export class PaymentsService {
       review?: boolean;
       due?: boolean;
       expiredVouchers?: boolean;
+      paymentId?: string;
     },
   ) {
     const pagination = normalizePagination(page, limit);
-    const where: Prisma.PaymentWhereInput = history
-      ? { status: { in: ['COMPLETED', 'REJECTED'] } }
-      : { status: 'PENDING' };
+    const where: Prisma.PaymentWhereInput = filters?.paymentId
+      ? { id: filters.paymentId, enrollment: { deletedAt: null } }
+      : history
+        ? { status: { in: ['COMPLETED', 'REJECTED'] } }
+        : { status: 'PENDING' };
     if (filters?.due) {
       // Match the installment plan saved with the payment, even if the cohort price changed.
       where.status = 'COMPLETED';
@@ -2759,6 +2804,9 @@ export class PaymentsService {
       where.culqiReviewResolvedAt = null;
     }
     const now = new Date();
+    const includeSeats = Boolean(
+      filters?.expiredVouchers || filters?.paymentId,
+    );
     if (filters?.expiredVouchers)
       Object.assign(where, expiredVoucherWhere(now));
     if (filters?.method) where.method = filters.method;
@@ -2804,7 +2852,7 @@ export class PaymentsService {
               cohort: {
                 include: {
                   course: true,
-                  ...(filters?.expiredVouchers
+                  ...(includeSeats
                     ? {
                         _count: {
                           select: {
@@ -2844,7 +2892,7 @@ export class PaymentsService {
           payment.status === 'PENDING'
             ? paymentApprovalVersion(payment)
             : undefined,
-        ...(filters?.expiredVouchers
+        ...(includeSeats
           ? {
               availableSeats:
                 payment.enrollment.cohort.isActive &&

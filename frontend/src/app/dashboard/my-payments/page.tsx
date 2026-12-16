@@ -5,6 +5,7 @@ import { StatusBadge, type StatusTone } from "@/components/ui/status-badge";
 
 import { printPaymentReceipt } from "@/components/payments/payment-receipt";
 import { TransferAccountDetails } from "@/components/payments/transfer-account";
+import { VoucherPdfPreview } from "@/components/payments/voucher-pdf-preview";
 import { QueryState } from "@/components/dashboard/query-state";
 
 import { useCallback, useEffect, useEffectEvent, useState } from "react";
@@ -48,7 +49,7 @@ import { ReservationDeadline, reservationExpired } from "@/components/payments/r
 import { useSessionClock } from "@/lib/class-sessions";
 
 const statusMeta: Record<string, { label: string; tone: StatusTone; icon: typeof Clock3 }> = {
-  COMPLETED: { label: "Aprobado", tone: "success", icon: CheckCircle2 },
+  COMPLETED: { label: "Pago aprobado", tone: "success", icon: CheckCircle2 },
   PENDING: { label: "Pendiente de validación", tone: "warning", icon: Clock3 },
   REJECTED: { label: "Rechazado", tone: "error", icon: XCircle },
 };
@@ -376,8 +377,12 @@ export default function MyPaymentsPage() {
     <div className="space-y-6">
       <QueryState onChange={params => {
         const id = params.get("paymentId") ?? params.get("payment") ?? "";
-        setLinkedPaymentId(/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(id) ? id : "");
-        if (id) setStudentPage(1);
+        const valid = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(id) ? id : "";
+        setLinkedPaymentId(valid);
+        if (valid) {
+          setStudentPage(1);
+          setActiveTab("purchases");
+        }
       }} />
       <PageHeader
         eyebrow="Finanzas Personales"
@@ -602,8 +607,6 @@ export default function MyPaymentsPage() {
                 const meta = culqiReviewPending ? statusMeta.PENDING : statusMeta[payment.status] || statusMeta.PENDING;
                 const walletPayment = isCulqiWallet(payment.method);
                 const onlinePayment = walletPayment || payment.method === "TARJETA" || Boolean(payment.culqiOrderId);
-                const statusLabel = culqiReviewPending ? "Cobro en revisión"
-                  : payment.status === "PENDING" && !payment.voucherUrl ? "Pendiente de pago" : meta.label;
                 const cohort = payment.enrollment?.cohort;
                 const courseName = cohort?.course?.name || cohort?.name || "Programa";
                 const cleanWhatsapp = (settings?.whatsappNumber || "").replace(/[^0-9]/g, "");
@@ -623,12 +626,21 @@ export default function MyPaymentsPage() {
 
                 const expiresAt = payment.status === "PENDING" && paidInstallments === 0 ? payment.enrollment?.reservationExpiresAt : null;
                 const expired = reservationExpired(expiresAt, now);
+                const awaitingVoucherReview = payment.status === "PENDING" && Boolean(payment.voucherUrl) && !onlinePayment;
+                const statusLabel = culqiReviewPending ? "Cobro en revisión"
+                  : awaitingVoucherReview ? "Comprobante en revisión"
+                  : expired ? "Reserva vencida"
+                  : payment.status === "PENDING" && payment.method === "EFECTIVO" ? "Pago por coordinar"
+                  : payment.status === "PENDING" && !payment.voucherUrl ? "Pendiente de pago"
+                  : meta.label;
                 const canActOnPayment = payment.status === "PENDING" && !culqiReviewPending && !expired;
                 const canResumeTransfer = canActOnPayment && paidInstallments === 0 && !payment.voucherUrl && cohort?.id && (payment.method === "YAPE" || payment.method === "PLIN");
                 const canAccessCourse = cohort?.id && (payment.enrollment?.status === "ACTIVE" || payment.enrollment?.status === "COMPLETED");
+                const coordinateCash = canActOnPayment && payment.method === "EFECTIVO" && !payment.voucherUrl && Boolean(cleanWhatsapp);
+                const uploadLabel = payment.voucherUrl ? "Cambiar comprobante" : "Subir comprobante";
 
                 const hasPendingNextMonth =
-                  payment.status === "COMPLETED" && paidInstallments < totalInstallments;
+                  !culqiReviewPending && payment.status === "COMPLETED" && paidInstallments < totalInstallments;
 
                 const operation = payment.operationNumber || payment.id;
                 const waText = encodeURIComponent(
@@ -671,27 +683,29 @@ export default function MyPaymentsPage() {
                             <strong className="text-foreground">S/ {formatMoney(payment.amount)}</strong>
                           </p>
                           {payment.nextDueDate && paidInstallments < totalInstallments && <p className="text-sm font-semibold">Próximo vencimiento {new Intl.DateTimeFormat("es-PE", { dateStyle: "medium", timeZone: "America/Lima" }).format(new Date(payment.nextDueDate))}</p>}
-                          <ReservationDeadline expiresAt={expiresAt} now={now} />
+                          {!culqiReviewPending && <ReservationDeadline expiresAt={expiresAt} now={now} />}
                           {culqiReviewPending ? (
                             <p className="text-sm text-muted-foreground">Admisión está revisando el cobro. Si ya se debitó, consulta esta operación antes de volver a pagar.</p>
+                          ) : awaitingVoucherReview ? (
+                            <p className="text-sm text-muted-foreground">{expired ? "Admisión revisará tu comprobante aunque la reserva haya vencido. Te avisaremos cuando haya una decisión." : "Recibimos tu comprobante. Te avisaremos cuando termine la revisión."}</p>
                           ) : expired ? (
-                            <p className="text-sm text-muted-foreground">{payment.status === "PENDING" && payment.voucherUrl && !onlinePayment
-                              ? "Admisión está revisando tu comprobante. Espera el resultado antes de volver a pagar."
-                              : payment.voucherUrl || onlinePayment
+                            <p className="text-sm text-muted-foreground">{payment.voucherUrl || onlinePayment
                               ? "Si ya pagaste, comunícate con Admisión antes de volver a pagar."
                               : "Consulta la disponibilidad del curso para reservar de nuevo."}</p>
                           ) : payment.status === "PENDING" ? (
                             <p className="text-sm text-muted-foreground">{onlinePayment
                               ? "Confirma la operación en Culqi. El pago se actualizará al recibir la confirmación."
-                              : payment.voucherUrl ? "Comprobante recibido. Te avisaremos cuando revisemos el pago." : payment.method === "EFECTIVO" ? "Coordina el pago en efectivo con Admisión." : "Adjunta el comprobante después de realizar el pago."}</p>
+                              : payment.method === "EFECTIVO" ? "Coordina el pago en efectivo con Admisión." : "Adjunta el comprobante después de realizar el pago."}</p>
+                          ) : payment.status === "COMPLETED" && payment.enrollment?.status === "ACTIVE" ? (
+                            <p className="text-sm text-muted-foreground">Tu matrícula está activa. Ya puedes entrar al aula.</p>
                           ) : payment.status === "REJECTED" && (
                             <p className="break-words text-sm text-muted-foreground">{payment.rejectionReason || "Consulta con Admisión cómo completar este pago."}</p>
                           )}
                         </div>
 
                         <div className="flex flex-wrap items-center gap-2">
-                          {canAccessCourse && <Button asChild size="sm"><Link href={`/dashboard/my-courses/${encodeURIComponent(cohort.id)}${payment.enrollment?.status === "ACTIVE" && paidInstallments <= 1 ? "#primera-clase" : ""}`}>Entrar al aula</Link></Button>}
-                          {expired && !payment.voucherUrl && !onlinePayment && cohort?.id && <Button asChild size="sm" variant="outline"><Link href={`/dashboard/checkout?cohortId=${encodeURIComponent(cohort.id)}`}>Consultar disponibilidad</Link></Button>}
+                          {canAccessCourse && <Button asChild size="sm" variant={payment.status === "COMPLETED" && !hasPendingNextMonth && !culqiReviewPending ? "default" : "outline"}><Link href={`/dashboard/my-courses/${encodeURIComponent(cohort.id)}${payment.enrollment?.status === "ACTIVE" && paidInstallments <= 1 ? "#primera-clase" : ""}`}>Entrar al aula</Link></Button>}
+                          {expired && !culqiReviewPending && !payment.voucherUrl && !onlinePayment && cohort?.id && <Button asChild size="sm"><Link href={`/dashboard/checkout?cohortId=${encodeURIComponent(cohort.id)}`}>Consultar disponibilidad</Link></Button>}
                           {payment.voucherUrl && (
                             <Button
                               variant="outline"
@@ -738,15 +752,16 @@ export default function MyPaymentsPage() {
                           )}
                           {canResumeTransfer && (
                             <Button asChild size="sm">
-                              <Link href={`/dashboard/checkout?cohortId=${encodeURIComponent(cohort.id)}`}>Ver datos de pago y adjuntar comprobante</Link>
+                              <Link href={`/dashboard/checkout?cohortId=${encodeURIComponent(cohort.id)}`}>Ver datos de pago</Link>
                             </Button>
                           )}
                           {canActOnPayment && !onlinePayment && !canResumeTransfer && (
-                            <label className="inline-flex cursor-pointer">
+                            <label className="inline-flex cursor-pointer rounded-lg focus-within:ring-2 focus-within:ring-ring focus-within:ring-offset-2">
                               <input
                                 type="file"
                                 accept="image/*,.pdf"
-                                className="hidden"
+                                className="sr-only"
+                                aria-label={uploadLabel}
                                 disabled={uploadingId === payment.id}
                                 onChange={(e) => {
                                   const file = e.target.files?.[0];
@@ -754,30 +769,23 @@ export default function MyPaymentsPage() {
                                   e.currentTarget.value = "";
                                 }}
                               />
-                              <span className="inline-flex h-9 items-center gap-1.5 rounded-md bg-primary px-3 text-xs font-semibold text-primary-foreground shadow-sm transition hover:bg-primary/90">
+                              <span className={`inline-flex min-h-9 items-center gap-1.5 rounded-lg border px-3 text-sm font-semibold transition ${awaitingVoucherReview || coordinateCash ? "border-input text-foreground hover:bg-accent" : "border-transparent bg-primary text-primary-foreground hover:bg-primary/90"}`}>
                                 {uploadingId === payment.id ? (
                                   <Loader2 className="h-3.5 w-3.5 animate-spin" />
                                 ) : (
                                   <Upload className="h-3.5 w-3.5" />
                                 )}
-                                {payment.voucherUrl
-                                  ? "Cambiar voucher"
-                                  : totalInstallments > 1
-                                  ? `Subir voucher (Mes ${currentInstallment})`
-                                  : "Subir comprobante"}
+                                {uploadLabel}
                               </span>
                             </label>
                           )}
                           {(payment.status === "PENDING" || payment.status === "REJECTED" || culqiReviewPending) && cleanWhatsapp && (
-                            <a
-                              href={`https://wa.me/${cleanWhatsapp}?text=${waText}`}
-                              target="_blank"
-                              rel="noreferrer"
-                              className="inline-flex h-9 items-center gap-1.5 rounded-md border border-emerald-500/30 bg-emerald-500/10 px-3 text-xs font-semibold text-emerald-700 dark:text-emerald-300 transition hover:bg-emerald-500/20"
-                            >
-                              <WhatsAppLogo className="size-4" />
-                              WhatsApp Admisión
-                            </a>
+                            <Button asChild size="sm" variant={coordinateCash ? "default" : "outline"} className="gap-1.5">
+                              <a href={`https://wa.me/${cleanWhatsapp}?text=${waText}`} target="_blank" rel="noreferrer">
+                                <WhatsAppLogo className="size-4" />
+                                {coordinateCash ? "Coordinar por WhatsApp" : "WhatsApp Admisión"}
+                              </a>
+                            </Button>
                           )}
                           {hasPendingNextMonth && (
                             <Button
@@ -845,7 +853,7 @@ export default function MyPaymentsPage() {
                               const isCurrentRejected =
                                 monthNum === currentInstallment && payment.status === "REJECTED";
                               const isNextToPay =
-                                monthNum === paidInstallments + 1 && payment.status === "COMPLETED";
+                                monthNum === paidInstallments + 1 && hasPendingNextMonth;
 
                               const historicalVoucher =
                                 historyRecord?.voucherUrl ||
@@ -883,7 +891,7 @@ export default function MyPaymentsPage() {
                                     ) : isCurrentPending ? (
                                       <span className="inline-flex items-center gap-1 font-semibold text-warning-foreground">
                                         <Clock3 className="h-3 w-3" />
-                                        {payment.voucherUrl ? "En validación" : "Subir voucher"}
+                                        {statusLabel}
                                       </span>
                                     ) : isCurrentRejected ? (
                                       <span className="inline-flex items-center gap-1 font-semibold text-[var(--error-text)]">
@@ -1115,7 +1123,7 @@ export default function MyPaymentsPage() {
             </div>
             <div className="bg-muted/30 border border-border/50 rounded-xl overflow-hidden flex items-center justify-center min-h-[260px] max-h-[60vh]">
               {(previewVoucher.payment.voucherUrl?.toLowerCase().endsWith(".pdf") || /\.pdf($|\?)/i.test(previewVoucher.url)) ? (
-                <iframe src={previewVoucher.url} className="w-full h-[420px]" title="Comprobante PDF" />
+                <VoucherPdfPreview key={previewVoucher.url} reference={previewVoucher.payment.voucherUrl ?? previewVoucher.url} />
               ) : voucherImageError ? (
                 <div className="p-8 text-center text-muted-foreground">
                   <p className="text-sm font-medium mb-1">No se pudo previsualizar la imagen</p>
@@ -1140,7 +1148,7 @@ export default function MyPaymentsPage() {
                 rel="noopener noreferrer"
                 className="text-xs text-primary hover:underline flex items-center gap-1"
               >
-                <ExternalLink className="h-3.5 w-3.5" /> Abrir en nueva pestaña
+                <ExternalLink className="h-3.5 w-3.5" /> Abrir archivo original
               </a>
               <Button variant="outline" size="sm" onClick={() => setPreviewVoucher(null)}>
                 Cerrar

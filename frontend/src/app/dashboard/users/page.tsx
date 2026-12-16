@@ -130,14 +130,28 @@ export default function UsersPage() {
       <QueryState onChange={params => {
         const userId = params.get("user");
         const email = params.get("search");
-        if (!userId || !email) return;
-        setSearch(email);
-        setFilterRole("");
-        setPage(1);
-        const filter = new URLSearchParams({ search: email, limit: "20" });
-        void fetchApi("/users?" + filter).then((response: { data: User[] }) => {
-          const match = response.data.find(entry => entry.id === userId);
-          if (match && new URLSearchParams(window.location.search).get("user") === userId) setRecord(match);
+        if (!userId) return;
+        if (email) {
+          setSearch(email);
+          setFilterRole("");
+          setPage(1);
+        }
+        const endpoint = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(userId)
+          ? `/users/${encodeURIComponent(userId)}`
+          : email
+            ? `/users?${new URLSearchParams({ search: email, limit: "20" })}`
+            : null;
+        if (!endpoint) return;
+        void fetchApi(endpoint).then((response: User | { data: User[] }) => {
+          const match = "data" in response ? response.data.find(entry => entry.id === userId) : response;
+          if (match && new URLSearchParams(window.location.search).get("user") === userId) {
+            if (!email && match.email) {
+              setSearch(match.email);
+              setFilterRole("");
+              setPage(1);
+            }
+            setRecord(match);
+          }
         }).catch(error => setError(getErrorMessage(error, "No se pudo abrir la ficha del usuario")));
       }} />
       <PageHeader eyebrow="Acceso y roles" title="Directorio de usuarios" description="Gestiona docentes, estudiantes y administradores desde un directorio centralizado." actions={<Button onClick={() => setIsModalOpen(true)} className="gap-2">

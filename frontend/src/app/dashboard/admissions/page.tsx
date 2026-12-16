@@ -2,11 +2,15 @@
 
 import Link from "next/link";
 import { useState } from "react";
+import { useRouter } from "next/navigation";
 import { ArrowUpRight, RefreshCw } from "lucide-react";
 import { PageHeader } from "@/components/dashboard/page-header";
+import { QueryState } from "@/components/dashboard/query-state";
 import { TablePagination } from "@/components/dashboard/table-pagination";
+import { VoucherReviewDialog } from "@/components/payments/voucher-review-dialog";
 import { Button } from "@/components/ui/button";
 import { getSocialSourceLabel } from "@/lib/course-campaign";
+import { notifyDataChanged } from "@/lib/live-sync";
 import { formatMoney } from "@/lib/money";
 import { useRemoteData } from "@/lib/use-remote-data";
 
@@ -28,6 +32,7 @@ interface Task {
   expiresAt?: string | null;
   amount?: string;
   followUp?: boolean;
+  unassignedNew?: boolean;
   prospectId?: string;
   enrollmentId?: string;
   paymentId?: string;
@@ -47,6 +52,9 @@ const pageSize = 12;
 export default function AdmissionsPage() {
   const [queue, setQueue] = useState<Queue>("reservations");
   const [page, setPage] = useState(1);
+  const [voucherId, setVoucherId] = useState<string | null>(null);
+  const [linkedVoucher, setLinkedVoucher] = useState<{ id: string; installment?: number } | null>(null);
+  const router = useRouter();
   const { data, loading, error, reload } = useRemoteData<QueueResponse>(`/prospects/admissions-queue?kind=${queue}&page=${page}&limit=${pageSize}`);
   const current = data?.kind === queue && data.pagination?.page === page ? data : null;
   const lastPage = Math.max(1, data?.pagination?.totalPages ?? 1);
@@ -54,6 +62,12 @@ export default function AdmissionsPage() {
 
   return (
     <div className="space-y-5">
+      <QueryState onChange={params => {
+        const id = params.get("voucher");
+        const installment = Number(params.get("installment"));
+        const valid = id && /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(id);
+        setLinkedVoucher(valid ? { id, installment: Number.isSafeInteger(installment) && installment > 0 ? installment : undefined } : null);
+      }} />
       <PageHeader
         title="Bandeja de Admisión"
         description="Atiende reservas próximas a vencer, comprobantes pendientes y seguimientos comerciales."
@@ -80,9 +94,9 @@ export default function AdmissionsPage() {
           <ul className="divide-y">
             {current.data.map(task => {
               const prospectLink = task.prospectId && `/dashboard/prospects?prospect=${encodeURIComponent(task.prospectId)}`;
-              const action = task.paymentId
-                ? { label: "Revisar comprobante", href: `/dashboard/payments?view=${queue === "expired-vouchers" ? queue : "pending"}&search=${encodeURIComponent(task.paymentId)}` }
-                : prospectLink ? { label: queue === "contacts" ? "Abrir para contactar" : "Revisar reserva", href: prospectLink }
+              const paymentId = task.paymentId;
+              const action = prospectLink
+                ? { label: queue === "contacts" ? "Abrir para contactar" : "Revisar reserva", href: prospectLink }
                 : { label: "Abrir matrícula", href: `/dashboard/rrhh/enrollments?enrollment=${encodeURIComponent(task.enrollmentId ?? "")}` };
               return (
                 <li key={task.id} className="flex flex-wrap items-center justify-between gap-3 p-4 sm:p-5">
@@ -96,11 +110,19 @@ export default function AdmissionsPage() {
                     {queue === "reservations" && task.expiresAt && <p className="text-sm font-medium text-[var(--warning-foreground)]">Vence el {date.format(new Date(task.expiresAt))}</p>}
                     {queue === "expired-vouchers" && task.expiresAt && <p className="text-sm font-medium text-[var(--warning-foreground)]">Reserva vencida el {date.format(new Date(task.expiresAt))}</p>}
                     {task.amount != null && <p className="text-sm font-medium">S/ {formatMoney(task.amount)}</p>}
-                    {queue === "contacts" && task.at && <p className="text-sm text-muted-foreground">{task.followUp ? "Seguimiento vencido" : "Solicitud recibida"} · {date.format(new Date(task.at))}</p>}
+                    {queue === "contacts" && task.at && (
+                      <p className={`text-sm ${task.followUp ? "font-semibold text-[var(--error-text)]" : task.unassignedNew ? "font-semibold text-[var(--warning-foreground)]" : "text-muted-foreground"}`}>
+                        {task.followUp ? "Seguimiento vencido" : task.unassignedNew ? "Consulta nueva sin responsable" : "Solicitud recibida"} · {date.format(new Date(task.at))}
+                      </p>
+                    )}
                   </div>
                   <div className="flex flex-wrap items-center gap-2">
-                    {task.paymentId && prospectLink && <Button asChild variant="ghost" size="sm"><Link href={prospectLink}>Ver seguimiento</Link></Button>}
-                    <Button asChild size="sm"><Link href={action.href}>{action.label}<ArrowUpRight className="size-4" aria-hidden="true" /></Link></Button>
+                    {paymentId && prospectLink && <Button asChild variant="ghost" size="sm"><Link href={prospectLink}>Ver seguimiento</Link></Button>}
+                    {paymentId ? (
+                      <Button type="button" size="sm" onClick={() => setVoucherId(paymentId)} aria-haspopup="dialog">Revisar comprobante</Button>
+                    ) : (
+                      <Button asChild size="sm"><Link href={action.href}>{action.label}<ArrowUpRight className="size-4" aria-hidden="true" /></Link></Button>
+                    )}
                   </div>
                 </li>
               );
@@ -109,6 +131,28 @@ export default function AdmissionsPage() {
           <TablePagination page={page} pageSize={pageSize} total={current.pagination.total} onPageChange={setPage} />
         </>}
       </section>
+      {linkedVoucher && <VoucherReviewDialog
+        key={`${linkedVoucher.id}:${linkedVoucher.installment ?? "legacy"}`}
+        source={{ paymentId: linkedVoucher.id, notification: true, installment: linkedVoucher.installment }}
+        expiredReview={false}
+        onClose={() => {
+          setLinkedVoucher(null);
+          router.replace("/dashboard/admissions", { scroll: false });
+        }}
+        onReviewed={(paymentId, updated) => {
+          if (!updated) notifyDataChanged(`/payments/${paymentId}`);
+        }}
+      />}
+      {!linkedVoucher && voucherId && <VoucherReviewDialog
+        key={voucherId}
+        source={{ paymentId: voucherId }}
+        expiredReview={queue === "expired-vouchers"}
+        onClose={() => setVoucherId(null)}
+        onReviewed={(paymentId, updated) => {
+          setVoucherId(null);
+          if (!updated) notifyDataChanged(`/payments/${paymentId}`);
+        }}
+      />}
     </div>
   );
 }

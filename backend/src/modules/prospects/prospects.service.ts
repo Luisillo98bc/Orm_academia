@@ -268,6 +268,7 @@ export class ProspectsService {
         },
         orderBy: [
           { nextFollowUpAt: { sort: 'asc', nulls: 'last' } },
+          { assignedToId: { sort: 'asc', nulls: 'first' } },
           { createdAt: 'asc' },
           { id: 'asc' },
         ],
@@ -281,6 +282,7 @@ export class ProspectsService {
           cohort,
           assignedTo,
           source,
+          status,
           nextFollowUpAt,
           createdAt,
         }) => ({
@@ -291,6 +293,7 @@ export class ProspectsService {
           source,
           at: nextFollowUpAt ?? createdAt,
           followUp: Boolean(nextFollowUpAt && nextFollowUpAt <= now),
+          unassignedNew: status === 'NEW' && !assignedTo,
           prospectId: id,
         }),
       );
@@ -482,6 +485,7 @@ export class ProspectsService {
       assignedToId?: string;
       cohortId?: string;
       overdue?: string;
+      unassigned?: string;
     } = {},
   ) {
     const pagination = normalizePagination(query.page, query.limit);
@@ -493,9 +497,10 @@ export class ProspectsService {
       ? (status as ProspectStatus)
       : undefined;
     const term = search?.trim().slice(0, 100);
+    const onlyUnassigned = query.unassigned === 'true';
     const where: Prisma.ProspectWhereInput = {
-      status: validStatus,
-      assignedToId: assignedToId || undefined,
+      status: validStatus ?? (onlyUnassigned ? ProspectStatus.NEW : undefined),
+      assignedToId: onlyUnassigned ? null : assignedToId || undefined,
       cohortId: cohortId || undefined,
       ...(query.overdue === 'true' && {
         nextFollowUpAt: { lt: new Date() },
@@ -509,30 +514,102 @@ export class ProspectsService {
           ]
         : undefined,
     };
+    const include = {
+      cohort: {
+        select: {
+          id: true,
+          name: true,
+          course: { select: { name: true } },
+        },
+      },
+      assignedTo: {
+        select: { id: true, firstName: true, lastName: true, email: true },
+      },
+      enrollment: prospectEnrollment,
+      notes: {
+        orderBy: { createdAt: 'desc' as const },
+        include: {
+          author: { select: { id: true, firstName: true, lastName: true } },
+        },
+      },
+    };
+
+    if (typeof this.prisma.$queryRaw === 'function') {
+      const conditions: Prisma.Sql[] = [Prisma.sql`TRUE`];
+      const effectiveStatus =
+        validStatus ?? (onlyUnassigned ? ProspectStatus.NEW : undefined);
+      if (effectiveStatus) {
+        conditions.push(Prisma.sql`status::text = ${effectiveStatus}`);
+      }
+      if (onlyUnassigned) {
+        conditions.push(Prisma.sql`assigned_to_id IS NULL`);
+      } else if (assignedToId) {
+        conditions.push(Prisma.sql`assigned_to_id = ${assignedToId}::uuid`);
+      }
+      if (cohortId) {
+        conditions.push(Prisma.sql`cohort_id = ${cohortId}::uuid`);
+      }
+      if (query.overdue === 'true') {
+        conditions.push(
+          Prisma.sql`next_follow_up_at < NOW() AND status::text IN ('NEW', 'CONTACTED', 'INTERESTED')`,
+        );
+      }
+      if (term) {
+        const pattern = `%${term}%`;
+        conditions.push(
+          Prisma.sql`(name ILIKE ${pattern} OR email ILIKE ${pattern} OR phone LIKE ${pattern})`,
+        );
+      }
+      const whereSql = Prisma.join(conditions, ' AND ');
+      const [idRows, total] = await Promise.all([
+        this.prisma.$queryRaw<Array<{ id: string }>>(Prisma.sql`
+          SELECT id
+          FROM prospects
+          WHERE ${whereSql}
+          ORDER BY
+            CASE
+              WHEN status::text IN ('NEW', 'CONTACTED', 'INTERESTED')
+                AND next_follow_up_at IS NOT NULL
+                AND next_follow_up_at <= NOW() THEN 0
+              WHEN status::text = 'NEW' AND assigned_to_id IS NULL THEN 1
+              WHEN status::text IN ('NEW', 'CONTACTED', 'INTERESTED') THEN 2
+              ELSE 3
+            END ASC,
+            CASE
+              WHEN status::text IN ('NEW', 'CONTACTED', 'INTERESTED')
+                AND next_follow_up_at IS NOT NULL
+                AND next_follow_up_at <= NOW() THEN next_follow_up_at
+            END ASC NULLS LAST,
+            CASE
+              WHEN status::text = 'NEW' AND assigned_to_id IS NULL THEN created_at
+            END ASC NULLS LAST,
+            next_follow_up_at ASC NULLS LAST,
+            created_at DESC,
+            id DESC
+          LIMIT ${limit} OFFSET ${skip}
+        `),
+        this.prisma.prospect.count({ where }),
+      ]);
+      const pageIds = idRows.map((row) => row.id);
+      if (!pageIds.length) {
+        return paginatedResult([], page, limit, total);
+      }
+      const rows = await this.prisma.prospect.findMany({
+        where: { id: { in: pageIds } },
+        include,
+      });
+      const order = new Map(pageIds.map((id, index) => [id, index]));
+      rows.sort((a, b) => (order.get(a.id) ?? 0) - (order.get(b.id) ?? 0));
+      return paginatedResult(rows, page, limit, total);
+    }
+
     const [prospects, total] = await Promise.all([
       this.prisma.prospect.findMany({
         where,
-        include: {
-          cohort: {
-            select: {
-              id: true,
-              name: true,
-              course: { select: { name: true } },
-            },
-          },
-          assignedTo: {
-            select: { id: true, firstName: true, lastName: true, email: true },
-          },
-          enrollment: prospectEnrollment,
-          notes: {
-            orderBy: { createdAt: 'desc' },
-            include: {
-              author: { select: { id: true, firstName: true, lastName: true } },
-            },
-          },
-        },
+        include,
         orderBy: [
-          { nextFollowUpAt: 'asc' },
+          { nextFollowUpAt: { sort: 'asc', nulls: 'last' } },
+          { assignedToId: { sort: 'asc', nulls: 'first' } },
           { createdAt: 'desc' },
           { id: 'desc' },
         ],

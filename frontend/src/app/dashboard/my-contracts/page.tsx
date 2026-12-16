@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from "react";
 import Link from "next/link";
+import { QueryState } from "@/components/dashboard/query-state";
 import {
   CalendarDays,
   CheckCircle2,
@@ -72,17 +73,25 @@ export default function MyContractsPage() {
   const [signature, setSignature] = useState("");
   const [rejection, setRejection] = useState("");
   const [selected, setSelected] = useState<string | null>(null);
+  const [signatureTouched, setSignatureTouched] = useState(false);
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState("");
   const [success, setSuccess] = useState("");
   const [preview, setPreview] = useState<string | null>(null);
+  const [linkedContractId, setLinkedContractId] = useState<string | null>(null);
 
   const loadContracts = async () => {
     setLoading(true);
     try {
       const response = await fetchApi("/rrhh/contracts/me");
-      setContracts(response?.data || response || []);
+      const rows: Contract[] = response?.data || response || [];
+      setContracts(rows);
+      const linkedParam = new URLSearchParams(window.location.search).get("contract");
+      const target = linkedParam ? rows.find((c) => c.id === linkedParam) : undefined;
+      if (target?.status === "SENT") {
+        setSelected((current) => current ?? target.id);
+      }
       setError("");
     } catch (err: unknown) {
       setError(getErrorMessage(err, "No se pudieron cargar tus contratos"));
@@ -96,8 +105,16 @@ export default function MyContractsPage() {
     return () => window.clearTimeout(id);
   }, []);
 
+  useEffect(() => {
+    if (!linkedContractId || loading) return;
+    document.getElementById(`contract-${linkedContractId}`)?.scrollIntoView({ behavior: "smooth", block: "center" });
+  }, [linkedContractId, loading]);
+
+  const defaultSignatureName = `${user?.firstName || ""} ${user?.lastName || ""}`.trim();
+  const effectiveSignature = signatureTouched ? signature : (signature || defaultSignatureName);
+
   const sign = async (contractId: string) => {
-    const name = signature.trim();
+    const name = effectiveSignature.trim();
     if (name.length < 3) {
       setError("Escribe tu nombre completo para firmar.");
       return;
@@ -148,6 +165,10 @@ export default function MyContractsPage() {
 
   return (
     <div className="space-y-8">
+      <QueryState onChange={params => {
+        const id = params.get("contract");
+        if (id) setLinkedContractId(id);
+      }} />
       <PageHeader
         eyebrow="Mi información laboral"
         title="Mis contratos"
@@ -208,8 +229,9 @@ export default function MyContractsPage() {
               const stepIdx = getStepIndex(contract.status);
               return (
                 <section
+                  id={`contract-${contract.id}`}
                   key={contract.id}
-                  className={`rounded-2xl border p-6 shadow-sm transition-all ${tone(contract.status)}`}
+                  className={`rounded-2xl border p-6 shadow-sm transition-all ${tone(contract.status)} ${linkedContractId === contract.id ? "ring-2 ring-primary/40" : ""}`}
                 >
                   <div className="flex items-start justify-between gap-4">
                     <div className="flex items-start gap-3.5">
@@ -286,7 +308,6 @@ export default function MyContractsPage() {
                         className="gap-2"
                         onClick={() => {
                           setSelected(selected === contract.id ? null : contract.id);
-                          setSignature(`${user?.firstName || ""} ${user?.lastName || ""}`.trim());
                         }}
                       >
                         <FileSignature className="h-4 w-4" />
@@ -302,8 +323,11 @@ export default function MyContractsPage() {
                         </label>
                         <Input
                           id={`signature-${contract.id}`}
-                          value={signature}
-                          onChange={(event) => setSignature(event.target.value)}
+                          value={effectiveSignature}
+                          onChange={(event) => {
+                            setSignatureTouched(true);
+                            setSignature(event.target.value);
+                          }}
                           className="mt-1"
                         />
                       </div>

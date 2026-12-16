@@ -299,7 +299,11 @@ describe('Evaluation use cases', () => {
           }),
         },
         evaluation: {
-          findUnique: jest.fn().mockResolvedValue({ title: 'Project' }),
+          findUnique: jest.fn().mockResolvedValue({
+            id: 'eval-1',
+            cohortId: 'cohort-1',
+            title: 'Project',
+          }),
         },
       } as unknown as PrismaService,
       { createNotification } as unknown as NotificationsService,
@@ -320,7 +324,12 @@ describe('Evaluation use cases', () => {
       17,
     );
     expect(createNotification).toHaveBeenCalledWith(
-      expect.objectContaining({ userId: 'student-1', type: 'SUCCESS' }),
+      expect.objectContaining({
+        userId: 'student-1',
+        type: 'academic',
+        actionUrl:
+          '/dashboard/my-courses/cohort-1?seccion=tareas#activity-eval-1',
+      }),
     );
 
     const failingPrisma = {

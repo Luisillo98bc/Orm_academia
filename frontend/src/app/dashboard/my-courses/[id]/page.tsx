@@ -4,9 +4,10 @@ import { Suspense, useState, useEffect, useEffectEvent } from "react";
 import { ClassroomHeader } from "@/components/classroom/classroom-header";
 import { ACADEMY_NAME, VALECODE_ASSETS } from "@/lib/brand";
 import { ClassroomWorkspace } from "@/components/classroom/classroom-workspace";
+import type { Activity } from "@/components/classroom/types";
 import { CourseForum } from "@/components/classroom/course-forum";
 import { ClassSessionCard } from "@/components/dashboard/class-session-card";
-import { sessionStatus, upcomingSessions, useSessionClock } from "@/lib/class-sessions";
+import { CAMPUS_TIME_ZONE, sessionStatus, upcomingSessions, useSessionClock } from "@/lib/class-sessions";
 import { useDashboardPosition } from "@/lib/dashboard-position";
 import { useAuth } from "@/components/auth-provider";
 import { SectionSkeleton } from "@/components/dashboard/data-section";
@@ -102,6 +103,8 @@ function StudentClassroom({ cohortId }: { cohortId: string }) {
   const [certificate, setCertificate] = useState<Certificate | null>(null);
   const [isEmitting, setIsEmitting] = useState(false);
   const [progress, setProgress] = useState<StudentProgress | null>(null);
+  const [activities, setActivities] = useState<Activity[]>([]);
+  const [lastModuleId, setLastModuleId] = useState<string | null>(null);
   const [progressLoading, setProgressLoading] = useState(false);
   const [loadError, setLoadError] = useState("");
 
@@ -109,17 +112,19 @@ function StudentClassroom({ cohortId }: { cohortId: string }) {
     setLoading(true);
     setLoadError("");
     try {
-      const [mods, myEnrollments, myCertificates, progressData] = await Promise.all([
+      const [mods, myEnrollments, myCertificates, progressData, classroomActivities] = await Promise.all([
         fetchApi(`/academic/cohorts/${cohortId}/modules`).catch(() => null),
         fetchApi("/academic/enrollments/me"),
         fetchApi("/certificates/me").catch(() => null),
         fetchApi(`/academic/cohorts/${cohortId}/my-progress`).catch(() => null),
+        fetchApi(`/classroom/cohorts/${cohortId}/evaluations`).catch(() => []),
       ]);
       if (progressData) setProgress(progressData);
       setProgressError(progressData ? "" : "No pudimos consultar tu progreso. Vuelve a cargar el curso para recuperar tu avance.");
 
       setModulesUnavailable(mods === null);
       setModules(mods || []);
+      setActivities(Array.isArray(classroomActivities) ? classroomActivities : []);
 
       const enrollmentItems = myEnrollments?.data || myEnrollments || [];
       const myEnrollment = enrollmentItems.find((item: Enrollment) => item.cohortId === cohortId);
@@ -138,13 +143,14 @@ function StudentClassroom({ cohortId }: { cohortId: string }) {
       }
 
       if (mods && mods.length > 0) {
-        let lastModuleId: string | null = null;
-        try { lastModuleId = window.localStorage.getItem(`academy:last-module:${user?.id}:${cohortId}`); } catch { /* Storage is optional. */ }
+        let savedModuleId: string | null = null;
+        try { savedModuleId = window.localStorage.getItem(`academy:last-module:${user?.id}:${cohortId}`); } catch { /* Storage is optional. */ }
+        setLastModuleId(savedModuleId);
         const resume = new URLSearchParams(window.location.search).get("resume") === "1";
         const completedIds = new Set(progressData?.materialProgress?.filter((item: { completed: boolean }) => item.completed).map((item: { materialId: string }) => item.materialId) || []);
         const nextModule = resume && progressData ? mods.find((module: SyllabusModule) => module.materials?.some((material) => !completedIds.has(material.id))) : null;
         const nextMaterial = nextModule?.materials?.find((material: Material) => !completedIds.has(material.id));
-        setSelectedModule(nextModule || mods.find((module: SyllabusModule) => module.id === lastModuleId) || mods[0]);
+        setSelectedModule(nextModule || mods.find((module: SyllabusModule) => module.id === savedModuleId) || mods[0]);
         setResumeMaterialId(nextMaterial?.id || null);
       }
     } catch (err) {
@@ -429,6 +435,7 @@ function StudentClassroom({ cohortId }: { cohortId: string }) {
   };
 
   const sessions = modules.flatMap(module => module.sessions ?? []).sort((a, b) => Date.parse(b.date) - Date.parse(a.date));
+  const runningSession = sessions.find(session => sessionStatus(session, now) === "running");
   const nextSession = upcomingSessions(sessions, now)[0];
   const lastRecording = sessions.find(session => session.recordingUrl && sessionStatus(session, now) === "ended");
   const featuredSessions = [nextSession, lastRecording].filter(session => session !== undefined);
@@ -440,6 +447,54 @@ function StudentClassroom({ cohortId }: { cohortId: string }) {
   const modality = normalizeCohortModality(cohort.modality);
   const online = modality === "ONLINE" || modality === "HIBRIDA" || Boolean(cohort.googleMeetLink || sessions.some(session => session.meetLink));
   const requirements = cohort.course?.requirements?.trim();
+
+  const nearDeadlineLimit = now + 7 * 86_400_000;
+  const nearDeadlineTask = activities
+    .filter((activity) => {
+      if (activity.kind === "QUIZ") {
+        const openAttempt = activity.quizAttempts.find((attempt) => !attempt.submittedAt && Date.parse(attempt.expiresAt) > now);
+        if (openAttempt) return true;
+        const dueMs = activity.dueDate ? Date.parse(activity.dueDate) : NaN;
+        return Number.isFinite(dueMs) && dueMs > now && dueMs <= nearDeadlineLimit && activity.quizAttempts.length === 0 && activity.maxAttempts > 0;
+      }
+      const submission = activity.deliverables[0];
+      const needsSubmission = !submission || submission.status === "RETURNED";
+      if (!needsSubmission || !activity.dueDate) return false;
+      const dueMs = Date.parse(activity.dueDate);
+      return Number.isFinite(dueMs) && dueMs > now && dueMs <= nearDeadlineLimit;
+    })
+    .sort((a, b) => Date.parse(a.dueDate ?? "") - Date.parse(b.dueDate ?? ""))[0];
+
+  const nextUnfinishedModule = modules.find((mod) => mod.materials?.some((mat) => !completionByMaterial.has(mat.id)));
+  const resumeTargetModule = nextUnfinishedModule ?? modules.find((mod) => mod.id === lastModuleId) ?? modules[0];
+  const resumeTargetMaterial = resumeTargetModule?.materials?.find((mat) => !completionByMaterial.has(mat.id)) ?? resumeTargetModule?.materials?.[0];
+
+  const primaryClassroomAction = runningSession
+    ? {
+        eyebrow: "Clase en curso",
+        title: cleanAcademicTitle(runningSession.title, cohort, runningSession.title),
+        label: "Entrar a la clase",
+        externalHref: runningSession.meetLink || cohort.googleMeetLink || undefined,
+        href: `${classroomHref}?seccion=clases#session-${runningSession.id}`,
+        icon: Video,
+      }
+    : nearDeadlineTask
+      ? {
+          eyebrow: "Plazo cercano",
+          title: `${nearDeadlineTask.title}${nearDeadlineTask.dueDate ? ` · vence ${new Intl.DateTimeFormat("es-PE", { dateStyle: "medium", timeStyle: "short", timeZone: CAMPUS_TIME_ZONE }).format(new Date(nearDeadlineTask.dueDate))}` : ""}`,
+          label: "Entregar tarea",
+          href: `${classroomHref}?seccion=tareas#activity-${nearDeadlineTask.id}`,
+          icon: ClipboardList,
+        }
+      : resumeTargetModule
+        ? {
+            eyebrow: "Retomar aprendizaje",
+            title: `${cleanAcademicTitle(resumeTargetModule.title, cohort, resumeTargetModule.title)}${resumeTargetMaterial ? ` · ${resumeTargetMaterial.title}` : ""}`,
+            label: "Continuar donde lo dejé",
+            href: `${classroomHref}?seccion=semanas&resume=1`,
+            icon: PlayCircle,
+          }
+        : null;
 
   function openModule(module: SyllabusModule, moveToContent = true) {
     setSelectedModule(module);
@@ -458,16 +513,46 @@ function StudentClassroom({ cohortId }: { cohortId: string }) {
           {progress && (
             <div className="min-w-0 rounded-2xl border border-white/20 bg-black/25 p-3 sm:p-4 lg:w-72">
               <div className="flex items-center justify-between gap-3">
-                <span className="text-sm font-semibold text-teal-100">Tu progreso</span>
-                <span className="text-2xl font-bold tabular-nums">{progressPercent}%</span>
+                <span className="text-xs font-semibold text-teal-100 sm:text-sm">Tu progreso</span>
+                <span className="text-xl font-bold tabular-nums sm:text-2xl">{progressPercent}%</span>
               </div>
-              <div role="progressbar" aria-label="Tu progreso" aria-valuenow={progressPercent} className="mt-2 h-1.5 overflow-hidden rounded-full bg-white/25">
+              <div role="progressbar" aria-label="Tu progreso" aria-valuenow={progressPercent} className="mt-1.5 h-1.5 overflow-hidden rounded-full bg-white/25 sm:mt-2">
                 <div className="h-full rounded-full bg-teal-300 transition-[width]" style={{ width: `${progressPercent}%` }} />
               </div>
-              <p className="mt-2 text-xs text-slate-200">{progress.completedModules} de {progress.modules} módulos completados</p>
+              <p className="mt-1.5 text-xs text-slate-200 sm:mt-2">{progress.completedModules} de {progress.modules} módulos completados</p>
             </div>
           )}
         </ClassroomHeader>
+        {primaryClassroomAction && (
+          <div aria-label="Acción recomendada del momento" className="flex flex-col gap-3 border-b border-border/70 bg-primary/5 px-4 py-3 sm:flex-row sm:items-center sm:justify-between sm:px-6">
+            <div className="min-w-0">
+              <p className="text-[11px] font-bold uppercase tracking-wider text-primary">{primaryClassroomAction.eyebrow}</p>
+              <p className="truncate text-sm font-semibold text-foreground">{primaryClassroomAction.title}</p>
+            </div>
+            {primaryClassroomAction.externalHref ? (
+              <Button asChild variant="enrollment" className="min-h-11 w-full shrink-0 gap-2 sm:w-auto">
+                <a href={primaryClassroomAction.externalHref} target="_blank" rel="noreferrer">
+                  <primaryClassroomAction.icon aria-hidden="true" className="size-4" />
+                  {primaryClassroomAction.label}
+                  <ExternalLink aria-hidden="true" className="size-3.5" />
+                </a>
+              </Button>
+            ) : (
+              <Button asChild className="min-h-11 w-full shrink-0 gap-2 sm:w-auto" onClick={() => {
+                if (primaryClassroomAction.label === "Continuar donde lo dejé" && resumeTargetModule) {
+                  setSelectedModule(resumeTargetModule);
+                  setResumeMaterialId(resumeTargetMaterial?.id ?? null);
+                }
+              }}>
+                <Link href={primaryClassroomAction.href} scroll={false}>
+                  <primaryClassroomAction.icon aria-hidden="true" className="size-4" />
+                  {primaryClassroomAction.label}
+                  <ArrowRight aria-hidden="true" className="size-4" />
+                </Link>
+              </Button>
+            )}
+          </div>
+        )}
         <nav aria-label="Secciones del aula" className="grid grid-cols-2 gap-1 p-2 sm:flex sm:flex-wrap sm:gap-2 sm:px-4">
           {classroomSections.map(({ id, label, icon: Icon }) => (
             <Button key={id} asChild variant="ghost" className={`h-auto min-h-11 min-w-0 justify-start gap-2 whitespace-normal px-2 text-left sm:px-4 ${section === id ? "bg-primary/10 text-primary" : ""}`}>
@@ -490,7 +575,7 @@ function StudentClassroom({ cohortId }: { cohortId: string }) {
               const Icon = recording ? PlayCircle : Video;
               const label = recording ? "Última grabación" : sessionStatus(session, now) === "running" ? "Clase en curso" : "Próxima clase";
               return (
-                <div key={session.id} className={`min-w-0 space-y-2 rounded-2xl border p-3 sm:p-4 ${recording ? "bg-muted/60" : "border-info-foreground/15 bg-info"}`}>
+                <div id={`session-${session.id}`} key={session.id} className={`min-w-0 scroll-mt-5 space-y-2 rounded-2xl border p-3 sm:p-4 ${recording ? "bg-muted/60" : "border-info-foreground/15 bg-info"}`}>
                   <p className={`flex items-center gap-2 text-sm font-semibold ${recording ? "text-muted-foreground" : "text-info-foreground"}`}><Icon aria-hidden="true" className="size-4" />{label}</p>
                   <ClassSessionCard session={{ ...session, title: cleanAcademicTitle(session.title, cohort, session.title) }} now={now} />
                 </div>
@@ -506,7 +591,7 @@ function StudentClassroom({ cohortId }: { cohortId: string }) {
         )}
         {otherSessions.length > 0 && <details className="rounded-xl border bg-card px-4 py-3">
           <summary className="cursor-pointer text-sm font-medium">Otras sesiones ({otherSessions.length})</summary>
-          <div className="mt-3 space-y-3">{otherSessions.map(session => <ClassSessionCard key={session.id} session={{ ...session, title: cleanAcademicTitle(session.title, cohort, session.title) }} now={now} />)}</div>
+          <div className="mt-3 space-y-3">{otherSessions.map(session => <div id={`session-${session.id}`} key={session.id} className="scroll-mt-5"><ClassSessionCard session={{ ...session, title: cleanAcademicTitle(session.title, cohort, session.title) }} now={now} /></div>)}</div>
         </details>}
       </section>}
       {section === "clases" && enrollment?.status === "ACTIVE" && (

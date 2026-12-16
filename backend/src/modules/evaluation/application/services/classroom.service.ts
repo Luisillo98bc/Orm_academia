@@ -540,7 +540,7 @@ export class ClassroomService {
         title: dto.draft ? 'Entrega en revisión' : 'Calificación publicada',
         message: delivery.evaluation.title,
         type: 'academic',
-        actionUrl: `/dashboard/my-courses/${delivery.evaluation.cohortId}`,
+        actionUrl: `/dashboard/my-courses/${delivery.evaluation.cohortId}?seccion=tareas#activity-${delivery.evaluationId}`,
       };
       const staged = this.notifications
         ? await this.notifications.stageAcademicNotification(tx, payload)
@@ -581,7 +581,7 @@ export class ClassroomService {
         title: 'Tarea devuelta para corregir',
         message: feedback,
         type: 'academic',
-        actionUrl: `/dashboard/my-courses/${delivery.evaluation.cohortId}`,
+        actionUrl: `/dashboard/my-courses/${delivery.evaluation.cohortId}?seccion=tareas#activity-${delivery.evaluationId}`,
       };
       const staged = this.notifications
         ? await this.notifications.stageAcademicNotification(tx, payload)

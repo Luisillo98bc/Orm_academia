@@ -132,6 +132,25 @@ function cleanPhoneForWhatsApp(phone: string): string {
   return digits;
 }
 
+function cleanPhoneForTel(phone: string): string {
+  const cleaned = phone.replace(/[^\d+]/g, "");
+  if (/^\d{9}$/.test(cleaned)) return `+51${cleaned}`;
+  return cleaned;
+}
+
+function toLocalDateTimeInput(date: Date): string {
+  const offset = date.getTimezoneOffset() * 60000;
+  return new Date(date.getTime() - offset).toISOString().slice(0, 16);
+}
+
+const CONTACT_CHANNELS = ["Llamada", "WhatsApp", "Correo", "Otro"] as const;
+const QUICK_CONTACT_OUTCOMES = [
+  "Pidió más información",
+  "No contestó",
+  "Interesado en matricularse",
+  "Pidió volver a llamar",
+] as const;
+
 export default function ProspectsPage() {
   const { user } = useAuth();
   const isAdmin = Boolean(user?.roles?.includes("ADMIN"));
@@ -159,11 +178,29 @@ export default function ProspectsPage() {
   const [total, setTotal] = useState(0);
   const [view, setView] = useState<"list" | "board">("list");
   const [onlyDue, setOnlyDue] = useState(false);
+  const [onlyUnassigned, setOnlyUnassigned] = useState(false);
+  const [contactChannel, setContactChannel] = useState<(typeof CONTACT_CHANNELS)[number]>("Llamada");
+  const [contactOutcome, setContactOutcome] = useState("");
+  const [contactNextStatus, setContactNextStatus] = useState<Status>("CONTACTED");
+  const [contactNextFollowUp, setContactNextFollowUp] = useState("");
+  const [contactDraftForId, setContactDraftForId] = useState<string | null>(null);
+
   const isDue = (item: Prospect) => !!item.nextFollowUpAt && new Date(item.nextFollowUpAt) <= new Date() && !["ENROLLED", "LOST"].includes(item.status);
-  const visibleItems = items.toSorted((a, b) => Number(isDue(b)) - Number(isDue(a)));
+  const isNewUnassigned = (item: Prospect) => item.status === "NEW" && !item.assignedTo;
+  const priorityTier = (item: Prospect) =>
+    isDue(item) ? 0 : isNewUnassigned(item) ? 1 : ["ENROLLED", "LOST"].includes(item.status) ? 3 : 2;
+  const visibleItems = items.toSorted((a, b) => priorityTier(a) - priorityTier(b));
 
   function filterOverdue(enabled: boolean) {
     setOnlyDue(enabled);
+    if (enabled) setOnlyUnassigned(false);
+    setRequestedProspectId(null);
+    setPage(1);
+  }
+
+  function filterUnassigned(enabled: boolean) {
+    setOnlyUnassigned(enabled);
+    if (enabled) setOnlyDue(false);
     setRequestedProspectId(null);
     setPage(1);
   }
@@ -195,6 +232,7 @@ export default function ProspectsPage() {
       if (assignedFilter) query.set("assignedToId", assignedFilter);
       if (search.trim()) query.set("search", search.trim());
       if (onlyDue) query.set("overdue", "true");
+      if (onlyUnassigned) query.set("unassigned", "true");
       query.set("page", String(page));
       query.set("limit", String(pageSize));
 
@@ -239,7 +277,7 @@ export default function ProspectsPage() {
         setLoading(false);
       }
     }
-  }, [filter, cohortFilter, assignedFilter, search, page, isAdmin, requestedProspectId, onlyDue]);
+  }, [filter, cohortFilter, assignedFilter, search, page, isAdmin, requestedProspectId, onlyDue, onlyUnassigned]);
 
   useEffect(() => {
     const id = window.setTimeout(load, 250);
@@ -271,6 +309,79 @@ export default function ProspectsPage() {
     setMobileDetailOpen(isCompact);
   }
 
+  const effectiveContactStatus: Status =
+    selected && contactDraftForId === selected.id
+      ? contactNextStatus
+      : selected?.status === "NEW"
+        ? "CONTACTED"
+        : selected?.status ?? "CONTACTED";
+
+  const effectiveNextFollowUp =
+    selected && contactDraftForId === selected.id
+      ? contactNextFollowUp
+      : selected?.nextFollowUpAt
+        ? toLocalDateTimeInput(new Date(selected.nextFollowUpAt))
+        : "";
+
+  const applyFollowUpPreset = (preset: "2h" | "tomorrow10" | "3d" | "clear") => {
+    if (!selected) return;
+    setContactDraftForId(selected.id);
+    if (preset === "clear") {
+      setContactNextFollowUp("");
+      return;
+    }
+    const target = new Date();
+    if (preset === "2h") {
+      target.setHours(target.getHours() + 2, 0, 0, 0);
+    } else if (preset === "tomorrow10") {
+      target.setDate(target.getDate() + 1);
+      target.setHours(10, 0, 0, 0);
+    } else {
+      target.setDate(target.getDate() + 3);
+      target.setHours(10, 0, 0, 0);
+    }
+    setContactNextFollowUp(toLocalDateTimeInput(target));
+  };
+
+  const logContactAndFollowUp = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!selected || saving) return;
+    const summary = contactOutcome.trim();
+    if (!summary && !effectiveNextFollowUp) {
+      toast.error("Indica qué pasó en el contacto o define la fecha del siguiente seguimiento");
+      return;
+    }
+    setSaving(true);
+    try {
+      const payload: Record<string, unknown> = {
+        status: effectiveContactStatus,
+        markContacted: true,
+        nextFollowUpAt: effectiveNextFollowUp ? new Date(effectiveNextFollowUp).toISOString() : null,
+      };
+      if (!selected.assignedTo && user?.id) {
+        payload.assignedToId = user.id;
+      }
+      await fetchApi(`/prospects/${selected.id}`, {
+        method: "PATCH",
+        body: JSON.stringify(payload),
+      });
+      if (summary) {
+        await fetchApi(`/prospects/${selected.id}/notes`, {
+          method: "POST",
+          body: JSON.stringify({ content: `[${contactChannel}] ${summary}` }),
+        });
+      }
+      setContactOutcome("");
+      setContactDraftForId(null);
+      toast.success("Contacto y próximo seguimiento guardados");
+      await load();
+    } catch (err) {
+      toast.error(getErrorMessage(err, "No se pudo guardar el registro de contacto"));
+    } finally {
+      setSaving(false);
+    }
+  };
+
   const update = async (data: Record<string, unknown>) => {
     if (!selected) return;
     setSaving(true);
@@ -280,6 +391,7 @@ export default function ProspectsPage() {
         body: JSON.stringify(data),
       });
       toast.success("Prospecto actualizado");
+      await load();
     } catch {
       toast.error("No se pudo actualizar");
     } finally {
@@ -297,6 +409,7 @@ export default function ProspectsPage() {
       });
       setNote("");
       toast.success("Nota registrada");
+      await load();
     } catch {
       toast.error("No se pudo guardar la nota");
     } finally {
@@ -434,8 +547,18 @@ export default function ProspectsPage() {
         </div>
       </div>
 
-      {/* Direct Actions: WhatsApp & Email */}
+      {/* Direct Actions: Call, WhatsApp & Email */}
       <div className="flex flex-wrap items-center gap-2.5">
+        {selected.phone && (
+          <a
+            href={`tel:${cleanPhoneForTel(selected.phone)}`}
+            onClick={() => setContactChannel("Llamada")}
+            className="inline-flex min-h-10 items-center gap-2 rounded-xl bg-primary px-4 py-2 text-xs font-semibold text-primary-foreground shadow-sm hover:bg-primary/90 transition"
+          >
+            <PhoneCall className="h-4 w-4" aria-hidden="true" />
+            Llamar ({selected.phone})
+          </a>
+        )}
         {selected.phone && (
           <a
             href={`https://wa.me/${cleanPhoneForWhatsApp(selected.phone)}?text=${encodeURIComponent(
@@ -445,10 +568,11 @@ export default function ProspectsPage() {
             )}`}
             target="_blank"
             rel="noreferrer"
-            className="inline-flex items-center gap-2 rounded-xl bg-emerald-600 px-4 py-2 text-xs font-semibold text-white shadow-sm hover:bg-emerald-700 transition"
+            onClick={() => setContactChannel("WhatsApp")}
+            className="inline-flex min-h-10 items-center gap-2 rounded-xl bg-[var(--success)] border border-[var(--success-foreground)]/20 px-4 py-2 text-xs font-semibold text-[var(--success-foreground)] shadow-sm hover:opacity-90 transition"
           >
-            <WhatsAppLogo className="size-5" />
-            Abrir WhatsApp directo
+            <WhatsAppLogo className="size-4" />
+            Abrir WhatsApp
           </a>
         )}
         {selected.email && (
@@ -456,13 +580,124 @@ export default function ProspectsPage() {
             href={`mailto:${selected.email}?subject=${encodeURIComponent(
               `Información sobre ${selected.cohort?.course?.name || "nuestra oferta académica"}`,
             )}`}
-            className="inline-flex items-center gap-2 rounded-xl border border-border bg-background px-4 py-2 text-xs font-semibold hover:bg-muted transition"
+            onClick={() => setContactChannel("Correo")}
+            className="inline-flex min-h-10 items-center gap-2 rounded-xl border border-border bg-background px-4 py-2 text-xs font-semibold hover:bg-muted transition"
           >
-            <Mail className="h-4 w-4" />
+            <Mail className="h-4 w-4" aria-hidden="true" />
             Enviar correo
           </a>
         )}
       </div>
+
+      {/* Registrar contacto y próximo seguimiento en el mismo lugar */}
+      <form onSubmit={logContactAndFollowUp} className="space-y-3 rounded-xl border border-primary/20 bg-primary/[0.03] p-4">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <h3 className="text-sm font-semibold text-foreground">Registrar contacto y próximo seguimiento</h3>
+          {selected.lastContactAt && (
+            <span className="text-xs text-muted-foreground">
+              Último contacto: {new Date(selected.lastContactAt).toLocaleString("es-PE", { dateStyle: "short", timeStyle: "short", timeZone: "America/Lima" })}
+            </span>
+          )}
+        </div>
+
+        <div className="flex flex-wrap gap-1.5" role="group" aria-label="Canal de contacto">
+          {CONTACT_CHANNELS.map((ch) => (
+            <button
+              key={ch}
+              type="button"
+              onClick={() => setContactChannel(ch)}
+              aria-pressed={contactChannel === ch}
+              className={`rounded-lg border px-2.5 py-1 text-xs font-medium transition ${
+                contactChannel === ch
+                  ? "border-primary bg-primary text-primary-foreground"
+                  : "border-border bg-background text-muted-foreground hover:text-foreground"
+              }`}
+            >
+              {ch}
+            </button>
+          ))}
+        </div>
+
+        <div className="space-y-1.5">
+          <label htmlFor="prospect-contact-outcome" className="text-xs font-medium text-foreground">
+            ¿Qué pasó en el contacto?
+          </label>
+          <div className="flex flex-wrap gap-1.5">
+            {QUICK_CONTACT_OUTCOMES.map((quick) => (
+              <button
+                key={quick}
+                type="button"
+                onClick={() => setContactOutcome((prev) => (prev.trim() ? `${prev.trim()}. ${quick}` : quick))}
+                className="rounded-md border border-border bg-background px-2 py-1 text-[11px] text-muted-foreground hover:border-primary/40 hover:text-foreground"
+              >
+                + {quick}
+              </button>
+            ))}
+          </div>
+          <textarea
+            id="prospect-contact-outcome"
+            rows={2}
+            value={contactOutcome}
+            disabled={saving}
+            onChange={(e) => setContactOutcome(e.target.value)}
+            placeholder="Ej.: Contestó llamada, pidió horario de la noche y confirmar envío de temario..."
+            className="w-full rounded-lg border border-input bg-background px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-primary/30"
+          />
+        </div>
+
+        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+          <div className="space-y-1">
+            <label htmlFor="prospect-contact-status" className="text-xs font-medium text-foreground">
+              Estado tras contacto
+            </label>
+            <select
+              id="prospect-contact-status"
+              value={effectiveContactStatus}
+              disabled={saving}
+              onChange={(e) => {
+                setContactDraftForId(selected.id);
+                setContactNextStatus(e.target.value as Status);
+              }}
+              className="h-10 w-full rounded-lg border border-input bg-background px-3 text-sm focus:outline-none focus:ring-2 focus:ring-primary/30"
+            >
+              {(Object.keys(labels) as Status[]).map((s) => (
+                <option key={s} value={s}>
+                  {labels[s]}
+                </option>
+              ))}
+            </select>
+          </div>
+          <div className="space-y-1">
+            <label htmlFor="prospect-next-followup-inline" className="text-xs font-medium text-foreground">
+              ¿Cuándo toca el siguiente contacto?
+            </label>
+            <Input
+              id="prospect-next-followup-inline"
+              type="datetime-local"
+              value={effectiveNextFollowUp}
+              disabled={saving}
+              onChange={(e) => {
+                setContactDraftForId(selected.id);
+                setContactNextFollowUp(e.target.value);
+              }}
+              className="text-sm"
+            />
+          </div>
+        </div>
+
+        <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
+          <div className="flex flex-wrap gap-1.5">
+            <Button type="button" size="sm" variant="outline" className="h-7 px-2 text-xs" onClick={() => applyFollowUpPreset("2h")}>En 2 h</Button>
+            <Button type="button" size="sm" variant="outline" className="h-7 px-2 text-xs" onClick={() => applyFollowUpPreset("tomorrow10")}>Mañana 10:00</Button>
+            <Button type="button" size="sm" variant="outline" className="h-7 px-2 text-xs" onClick={() => applyFollowUpPreset("3d")}>En 3 días</Button>
+            <Button type="button" size="sm" variant="ghost" className="h-7 px-2 text-xs" onClick={() => applyFollowUpPreset("clear")}>Sin fecha</Button>
+          </div>
+          <Button type="submit" size="sm" disabled={saving}>
+            {saving && <Loader2 className="mr-1.5 h-3.5 w-3.5 animate-spin" />}
+            Guardar contacto
+          </Button>
+        </div>
+      </form>
 
       {/* Contact and Academic Interest Cards */}
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
@@ -821,7 +1056,7 @@ export default function ProspectsPage() {
       </div>
 
       {/* Main Split Layout: List & Detail */}
-      <div className="flex flex-wrap items-center justify-between gap-3"><div className="inline-flex max-w-full flex-wrap rounded-xl border border-border bg-card p-1" role="group" aria-label="Presentación de prospectos"><Button size="sm" variant={view === "list" ? "default" : "ghost"} aria-pressed={view === "list"} onClick={() => setView("list")}>Lista y ficha</Button><Button size="sm" variant={view === "board" ? "default" : "ghost"} aria-pressed={view === "board"} onClick={() => setView("board")}>Tablero por etapas</Button></div><label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={onlyDue} onChange={event => filterOverdue(event.target.checked)} />Solo seguimientos vencidos</label></div>
+      <div className="flex flex-wrap items-center justify-between gap-3"><div className="inline-flex max-w-full flex-wrap rounded-xl border border-border bg-card p-1" role="group" aria-label="Presentación de prospectos"><Button size="sm" variant={view === "list" ? "default" : "ghost"} aria-pressed={view === "list"} onClick={() => setView("list")}>Lista y ficha</Button><Button size="sm" variant={view === "board" ? "default" : "ghost"} aria-pressed={view === "board"} onClick={() => setView("board")}>Tablero por etapas</Button></div><div className="flex flex-wrap items-center gap-4"><label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={onlyDue} onChange={event => filterOverdue(event.target.checked)} />Solo seguimientos vencidos</label><label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={onlyUnassigned} onChange={event => filterUnassigned(event.target.checked)} />Solo nuevas sin responsable</label></div></div>
       {view === "board" && !loading && <section aria-label="Tablero comercial" className="space-y-3"><p className="text-xs text-muted-foreground tabular-nums">Mostrando {visibleItems.length} de los {total} resultados. Los filtros y la paginación también se aplican al tablero.</p><div className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-5">{(Object.keys(labels) as Status[]).map(status => <div key={status} className="min-w-0 rounded-xl border border-border bg-muted/40 p-3"><h2 className="mb-3 flex items-center justify-between !text-sm">{labels[status]}<span className="text-xs tabular-nums text-muted-foreground">{visibleItems.filter(item => item.status === status).length}</span></h2><div className="space-y-2">{visibleItems.filter(item => item.status === status).map(item => <button type="button" key={item.id} onClick={() => openProspect(item.id)} aria-haspopup={isCompact ? "dialog" : undefined} aria-pressed={selectedId === item.id} className={`w-full rounded-xl border bg-card p-3 text-left shadow-sm ${selectedId === item.id ? "border-primary ring-1 ring-primary/20" : "border-border hover:border-primary/40"}`}><p className="text-sm font-semibold">{item.name}</p><p className="mt-1 truncate text-xs text-muted-foreground">{item.cohort?.course.name || "Consulta general"}</p><p className={`mt-3 text-xs tabular-nums ${isDue(item) ? "font-semibold text-[var(--error-text)]" : "text-muted-foreground"}`}>{item.nextFollowUpAt ? `${isDue(item) ? "Vencido · " : "Contacto · "}${new Date(item.nextFollowUpAt).toLocaleDateString("es-PE")}` : "Sin seguimiento programado"}</p></button>)}{!visibleItems.some(item => item.status === status) && <p className="py-5 text-center text-xs text-muted-foreground">Sin registros en esta página</p>}</div></div>)}</div></section>}
       {loading ? (
         <div className="flex h-64 items-center justify-center">
@@ -833,11 +1068,8 @@ export default function ProspectsPage() {
           <div hidden={view === "board"} className="max-h-[720px] divide-y divide-border/60 overflow-y-auto overscroll-contain border-b lg:border-b-0 lg:border-r border-border/70">
             {visibleItems.map((p) => {
               const sourceInfo = formatSource(p.source);
-              const isOverdue =
-                p.nextFollowUpAt &&
-                new Date(p.nextFollowUpAt) < new Date() &&
-                p.status !== "ENROLLED" &&
-                p.status !== "LOST";
+              const isOverdue = isDue(p);
+              const newUnassigned = isNewUnassigned(p);
 
               return (
                 <button
@@ -846,20 +1078,12 @@ export default function ProspectsPage() {
                   onClick={() => openProspect(p.id)}
                   aria-haspopup={isCompact ? "dialog" : undefined}
                   className={`w-full p-4 text-left transition hover:bg-muted/50 ${
-                    selectedId === p.id ? "bg-primary/5 ring-1 ring-primary/20" : ""
+                    selectedId === p.id ? "bg-primary/5 ring-1 ring-primary/20" : isOverdue ? "bg-[var(--error-surface)]/30" : newUnassigned ? "bg-[var(--warning)]/25" : ""
                   }`}
                 >
                   <div className="flex items-start justify-between gap-3">
                     <div className="min-w-0">
-                      <div className="flex items-center gap-2">
-                        <p className="truncate font-semibold text-foreground">{p.name}</p>
-                        {isOverdue && (
-                          <span
-                            title="Seguimiento vencido"
-                            className="flex h-2 w-2 rounded-full bg-[var(--error-text)]"
-                          />
-                        )}
-                      </div>
+                      <p className="truncate font-semibold text-foreground">{p.name}</p>
                       <p className="mt-0.5 truncate text-xs text-muted-foreground">
                         {p.cohort?.course.name || "Consulta general"}
                       </p>
@@ -868,6 +1092,21 @@ export default function ProspectsPage() {
                       {labels[p.status]}
                     </StatusBadge>
                   </div>
+
+                  {(isOverdue || newUnassigned) && (
+                    <div className="mt-2 flex flex-wrap gap-1.5">
+                      {isOverdue && (
+                        <StatusBadge tone="error" icon={CalendarClock} className="text-[10px]">
+                          Seguimiento vencido
+                        </StatusBadge>
+                      )}
+                      {newUnassigned && (
+                        <StatusBadge tone="warning" icon={Sparkles} className="text-[10px]">
+                          Nueva sin responsable
+                        </StatusBadge>
+                      )}
+                    </div>
+                  )}
 
                   <div className="mt-3 flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
                     <span

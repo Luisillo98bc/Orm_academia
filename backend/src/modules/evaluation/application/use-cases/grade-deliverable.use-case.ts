@@ -162,8 +162,11 @@ export class GradeDeliverableUseCase {
             userId: student.id,
             title: 'Calificación Publicada',
             message: `Tu profesor ha calificado tu entrega de "${evaluation.title}" con un puntaje de ${score}.`,
-            type: 'SUCCESS',
-            actionUrl: '/dashboard',
+            type: 'academic',
+            actionUrl:
+              evaluation.cohortId && evaluation.id
+                ? `/dashboard/my-courses/${evaluation.cohortId}?seccion=tareas#activity-${evaluation.id}`
+                : '/dashboard/my-courses',
           })
           .catch((e) => console.error(e));
       }

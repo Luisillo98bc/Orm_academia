@@ -529,6 +529,33 @@ describe('Compra y matrícula (E2E)', () => {
         contentType: 'image/png',
       })
       .expect(201);
+    const voucherUrl = `/api/v1/payments/${payment.id}/voucher-review?installment=1`;
+    const noticeUrl = `/dashboard/admissions?voucher=${payment.id}&installment=1`;
+    await request(httpServer())
+      .get(voucherUrl)
+      .set('Cookie', studentCookies)
+      .expect(403);
+    const beforeReview = await request(httpServer())
+      .get(voucherUrl)
+      .set('Cookie', adminCookies)
+      .expect(200);
+    expect(beforeReview.body).toMatchObject({
+      outcome: 'PENDING',
+      payment: { id: payment.id },
+      expiredReview: false,
+    });
+    const beforeInbox = await request(httpServer())
+      .get(
+        '/api/v1/communication/notifications/page?type=admissions_enrollment&limit=100',
+      )
+      .set('Cookie', adminCookies)
+      .expect(200);
+    const inbox = beforeInbox.body as {
+      data: Array<{ actionUrl: string; voucherOutcome?: string }>;
+    };
+    expect(
+      inbox.data.find((item) => item.actionUrl === noticeUrl)?.voucherOutcome,
+    ).toBe('PENDING');
     await request(httpServer())
       .get(classroomUrl)
       .set('Cookie', studentCookies)
@@ -556,6 +583,25 @@ describe('Compra y matrícula (E2E)', () => {
       include: { enrollment: true },
     });
     expect(savedPayment.status).toBe('COMPLETED');
+    const afterReview = await request(httpServer())
+      .get(voucherUrl)
+      .set('Cookie', adminCookies)
+      .expect(200);
+    expect(afterReview.body).toMatchObject({
+      outcome: 'APPROVED',
+      payment: { id: payment.id, status: 'COMPLETED' },
+    });
+    const afterInbox = await request(httpServer())
+      .get(
+        '/api/v1/communication/notifications/page?type=admissions_enrollment&limit=100',
+      )
+      .set('Cookie', adminCookies)
+      .expect(200);
+    const reviewedInbox = afterInbox.body as typeof inbox;
+    expect(
+      reviewedInbox.data.find((item) => item.actionUrl === noticeUrl)
+        ?.voucherOutcome,
+    ).toBe('APPROVED');
     expect(savedPayment.enrollment.status).toBe('ACTIVE');
     expect(savedPayment.voucherUrl).toMatch(/^storage:\/\//);
     let converted = prospect;

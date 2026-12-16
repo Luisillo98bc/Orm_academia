@@ -185,8 +185,8 @@ export class SubmitDeliverableUseCase {
                 userId: teacher.id,
                 title: 'Nueva Entrega',
                 message: `El alumno ${student.firstName} ${student.lastName} ha subido su tarea para "${evaluation.title}".`,
-                type: 'INFO',
-                actionUrl: '/dashboard',
+                type: 'academic',
+                actionUrl: `/dashboard/aula/${evaluation.cohortId}?submission=${deliverable.id}#activity-${evaluationId}`,
               })
               .catch((e) => console.error(e));
           }

@@ -87,8 +87,19 @@ self.addEventListener("notificationclick", (event) => {
   const target = requested.origin === self.location.origin ? requested : fallback;
   event.waitUntil((async () => {
     const windows = await self.clients.matchAll({ type: "window", includeUncontrolled: true });
-    const samePage = windows.find((window) => window.url === target.href);
+    const samePage = windows.find((windowClient) => windowClient.url === target.href);
     if (samePage) return samePage.focus();
+    const sameOriginWindow = windows.find((windowClient) => {
+      try {
+        return new URL(windowClient.url).origin === self.location.origin;
+      } catch {
+        return false;
+      }
+    });
+    if (sameOriginWindow && "navigate" in sameOriginWindow) {
+      await sameOriginWindow.navigate(target.href);
+      return sameOriginWindow.focus();
+    }
     return self.clients.openWindow(target.href);
   })());
 });

@@ -1,6 +1,7 @@
 import { ConfigService } from '@nestjs/config';
 import * as webPush from 'web-push';
 import { DevicePushService } from './device-push.service';
+import { voucherNotificationUrl } from '../academic/domain/voucher-notification';
 
 jest.mock('web-push', () => ({ sendNotification: jest.fn() }));
 
@@ -108,6 +109,29 @@ describe('DevicePushService delivery queue', () => {
     prisma.notificationDelivery.updateMany.mockResolvedValueOnce({ count: 0 });
     await service.processPending();
     expect(sender).not.toHaveBeenCalled();
+  });
+
+  it('keeps the exact voucher and installment in the device link', async () => {
+    const actionUrl = voucherNotificationUrl(
+      'ae96f458-e440-46d1-8073-aa49c6bcd7d9',
+      2,
+    );
+    prisma.notificationDelivery.findMany.mockResolvedValueOnce([
+      {
+        ...job,
+        notification: {
+          ...notification,
+          type: 'admissions_enrollment',
+          actionUrl,
+        },
+      },
+    ]);
+    await service.processPending();
+    const [, payload] = sender.mock.calls[0];
+    expect(JSON.parse(payload as string) as { url: string }).toMatchObject({
+      url: '/dashboard/admissions?voucher=ae96f458-e440-46d1-8073-aa49c6bcd7d9&installment=2',
+      body: 'Abre el campus para ver el detalle.',
+    });
   });
 
   it('retires expired subscriptions and stops retrying them', async () => {

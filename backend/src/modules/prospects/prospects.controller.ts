@@ -61,6 +61,7 @@ export class ProspectsController {
       assignedToId?: string;
       cohortId?: string;
       overdue?: string;
+      unassigned?: string;
     },
   ) {
     return this.prospects.list(query);

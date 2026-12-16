@@ -10,24 +10,21 @@ import { useDashboardPosition, useWorkspacePreferences } from "@/lib/dashboard-p
 import Link from "next/link";
 
 import type { Payment } from "@/types/domain";
+import { voucherOutcomeLabels, type VoucherOutcome } from "@/lib/notification-links";
 
 import { useEffect, useEffectEvent, useRef, useState } from "react";
-import { ApiError, fetchApi, getErrorMessage, resolveFileUrl } from "@/lib/api";
+import { ApiError, fetchApi, getErrorMessage } from "@/lib/api";
 import { formatMoney } from "@/lib/money";
 import { Button } from "@/components/ui/button";
-import { Loader2, CheckCircle2, FileImage, ExternalLink, X, ZoomIn, XCircle, Phone, Download, CalendarDays } from "lucide-react";
+import { Loader2, CheckCircle2, FileImage, X, ZoomIn, XCircle, Phone, Download, CalendarDays } from "lucide-react";
 import { WhatsAppLogo } from "@/components/whatsapp-logo";
 import { CULQI_WALLET_LABELS, isCulqiWallet } from "@/lib/culqi-wallets";
 import { DataTable, DataTableColumn, DataTableFilter } from "@/components/ui/data-table";
-import Image from "next/image";
 import { PageHeader } from "@/components/dashboard/page-header";
 import { toast } from "sonner";
 import { SummaryStrip } from "@/components/dashboard/workspace-tabs";
 import { Modal } from "@/components/ui/modal";
-
-function getVoucherUrl(rawUrl?: string | null): string {
-  return resolveFileUrl(rawUrl);
-}
+import { approveManualPayment, VoucherReviewDialog } from "@/components/payments/voucher-review-dialog";
 
 function paymentInstallmentTotal(payment: Payment) {
   return Math.max(1, Number(payment.totalInstallments ?? payment.enrollment?.cohort?.installments ?? 1));
@@ -51,15 +48,16 @@ export default function AdminPaymentsPage() {
   const [payments, setPayments] = useState<Payment[]>([]);
   const [loading, setLoading] = useState(true);
   const [processingId, setProcessingId] = useState<string | null>(null);
-  const [previewVoucher, setPreviewVoucher] = useState<{ payment: Payment; url: string } | null>(null);
-  const [voucherImageError, setVoucherImageError] = useState(false);
+  const [previewVoucher, setPreviewVoucher] = useState<Payment | null>(null);
   const [rejectionPaymentId, setRejectionPaymentId] = useState<string | null>(null);
   const [rejectionReason, setRejectionReason] = useState("");
   const [reviewPayment, setReviewPayment] = useState<Payment | null>(null);
   const [reviewNote, setReviewNote] = useState("");
-  const [expiredReviewNote, setExpiredReviewNote] = useState("");
+  const [linkedPaymentId, setLinkedPaymentId] = useState<string | null>(null);
+  const [linkedVoucher, setLinkedVoucher] = useState<{ id: string; expiredReview: boolean } | null>(null);
+  const [linkedOutcome, setLinkedOutcome] = useState<{ outcome: VoucherOutcome; payment: Payment } | null>(null);
+  const openedLinkRef = useRef<string | null>(null);
   const { user } = useAuth();
-  const canResolvePayment = Boolean(user?.roles.includes("ADMIN") || user?.permissions?.includes("payments:update"));
   const workspace = useWorkspacePreferences(`academy:payments:${user?.id}`, { page: 1, viewMode: "pending" as PaymentView, search: "", method: "" });
   const { page, viewMode, search, method } = workspace.values;
   const [enrollmentList, setEnrollmentList] = useState<string | null>(null);
@@ -81,14 +79,12 @@ export default function AdminPaymentsPage() {
       if (event.key === "Escape" && !processingId) {
         if (rejectionPaymentId) {
           setRejectionPaymentId(null);
-        } else if (previewVoucher) {
-          setPreviewVoucher(null);
         }
       }
     };
     window.addEventListener("keydown", handleKeyDown);
     return () => window.removeEventListener("keydown", handleKeyDown);
-  }, [previewVoucher, rejectionPaymentId, processingId]);
+  }, [rejectionPaymentId, processingId]);
 
   const loadPayments = async () => {
     if (!workspace.ready) return;
@@ -135,6 +131,32 @@ export default function AdminPaymentsPage() {
     return () => window.clearTimeout(timeoutId);
   }, [workspace.ready, page, viewMode, search, method]);
 
+  useEffect(() => {
+    if (!linkedPaymentId || !workspace.ready || openedLinkRef.current === linkedPaymentId) return;
+    openedLinkRef.current = linkedPaymentId;
+    const controller = new AbortController();
+    void fetchApi(`/payments/${encodeURIComponent(linkedPaymentId)}/voucher-review`, { signal: controller.signal })
+      .then((result: { outcome: VoucherOutcome; expiredReview: boolean; payment: Payment | null }) => {
+        if (controller.signal.aborted || !result.payment) return;
+        const p = result.payment;
+        if (p.culqiReviewRequiredAt && !p.culqiReviewResolvedAt) {
+          setReviewNote("");
+          setReviewPayment(p);
+          return;
+        }
+        if (result.outcome === "PENDING" && p.voucherUrl) {
+          setLinkedVoucher({ id: p.id, expiredReview: result.expiredReview });
+          return;
+        }
+        setLinkedOutcome({ outcome: result.outcome, payment: p });
+        if ((p.status === "COMPLETED" || p.status === "REJECTED" || p.culqiReviewResolvedAt) && viewMode !== "history") {
+          workspace.update({ viewMode: "history", search: p.id, page: 1 });
+        }
+      })
+      .catch(() => undefined);
+    return () => controller.abort();
+  }, [linkedPaymentId, workspace, viewMode]);
+
   const submitReview = async (event: React.FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     if (!reviewPayment || reviewNote.trim().length < 5 || processingId) return;
@@ -156,10 +178,7 @@ export default function AdminPaymentsPage() {
   const handleApprove = async (payment: Payment) => {
     setProcessingId(payment.id);
     try {
-      await fetchApi(`/payments/${payment.id}/approve`, {
-        method: "PATCH",
-        body: JSON.stringify({ approvalVersion: payment.approvalVersion }),
-      });
+      await approveManualPayment(payment);
       setPreviewVoucher(null);
       await loadPayments();
       toast.success("Pago aprobado correctamente");
@@ -169,33 +188,6 @@ export default function AdminPaymentsPage() {
         await loadPayments();
       }
       toast.error(getErrorMessage(error, "Error al aprobar pago"));
-    } finally {
-      setProcessingId(null);
-    }
-  };
-
-  const resolveExpiredPayment = async (payment: Payment, decision: "ACTIVATE" | "CLOSE") => {
-    if (!canResolvePayment || !payment.approvalVersion || expiredReviewNote.trim().length < 5 || processingId) return;
-    setProcessingId(payment.id);
-    try {
-      await fetchApi(`/payments/${payment.id}/expired-voucher`, {
-        method: "PATCH",
-        body: JSON.stringify({ approvalVersion: payment.approvalVersion, decision, note: expiredReviewNote.trim() }),
-      });
-      setPreviewVoucher(null);
-      setExpiredReviewNote("");
-      if (search === payment.id) {
-        workspace.update({ search: "", page: 1 });
-      } else {
-        await loadPayments();
-      }
-      toast.success(decision === "ACTIVATE" ? "Pago aprobado y matrícula activada" : "Revisión cerrada y registrada");
-    } catch (error: unknown) {
-      if (error instanceof ApiError && error.status === 409) {
-        setPreviewVoucher(null);
-        await loadPayments();
-      }
-      toast.error(getErrorMessage(error, "No se pudo registrar el resultado de la revisión."));
     } finally {
       setProcessingId(null);
     }
@@ -337,17 +329,11 @@ export default function AdminPaymentsPage() {
       key: "voucher",
       header: "Comprobante",
       render: (payment) => {
-        const fullUrl = getVoucherUrl(payment.voucherUrl);
-
         return payment.voucherUrl ? (
           <Button
             size="sm"
             variant="outline"
-            onClick={() => {
-              setVoucherImageError(false);
-              setExpiredReviewNote("");
-              setPreviewVoucher({ payment, url: fullUrl });
-            }}
+            onClick={() => setPreviewVoucher(payment)}
             className="h-8 text-xs gap-1.5 border-primary/30 text-primary hover:bg-primary/10 rounded-lg"
           >
             <ZoomIn className="h-3.5 w-3.5" />
@@ -501,9 +487,35 @@ export default function AdminPaymentsPage() {
     <div className="space-y-6">
       <QueryState onChange={params => {
         const view = params.get("view");
+        const rawPayment = params.get("paymentId") ?? params.get("search");
+        const validUuid = rawPayment && /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(rawPayment) ? rawPayment : null;
+        setLinkedPaymentId(validUuid);
+        if (!validUuid) {
+          setLinkedOutcome(null);
+          setLinkedVoucher(null);
+          openedLinkRef.current = null;
+        }
         setEnrollmentList(params.get("enrollmentList"));
-        workspace.restore(params, { page: 1, search: params.get("search") ?? "", method: "", viewMode: view === "history" || view === "due" || view === "culqi-review" || view === "expired-vouchers" ? view : "pending" });
+        workspace.restore(params, { page: 1, search: params.get("search") ?? validUuid ?? "", method: "", viewMode: view === "history" || view === "due" || view === "culqi-review" || view === "expired-vouchers" ? view : "pending" });
       }} />
+      {linkedOutcome && (
+        <div role="status" className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-primary/25 bg-primary/5 px-4 py-3 text-sm">
+          <div>
+            <p className="font-semibold text-foreground">
+              {linkedOutcome.payment.culqiReviewResolvedAt
+                ? `Revisión de Culqi atendida: ${linkedOutcome.payment.culqiReviewResolution || "Resuelto"}`
+                : `${voucherOutcomeLabels[linkedOutcome.outcome]} · ${linkedOutcome.payment.enrollment?.user?.firstName || ""} ${linkedOutcome.payment.enrollment?.user?.lastName || ""}`.trim()}
+            </p>
+            {linkedOutcome.payment.rejectionReason && (
+              <p className="text-xs text-muted-foreground">Motivo: {linkedOutcome.payment.rejectionReason}</p>
+            )}
+          </div>
+          <Button type="button" variant="outline" size="sm" onClick={() => {
+            setLinkedOutcome(null);
+            workspace.update({ search: "", page: 1 });
+          }}>Ver todos los pagos</Button>
+        </div>
+      )}
       {enrollmentList !== null && <Button asChild variant="outline" size="sm"><Link scroll={false} href={`/dashboard/rrhh/enrollments?${new URLSearchParams(enrollmentList ? enrollmentList + "&restoreList=1" : "restoreList=1")}`}>Volver a matrículas</Link></Button>}
       <PageHeader eyebrow="Control financiero" title="Control de pagos" description="Revisa comprobantes, valida solicitudes y consulta el historial de pagos." />
       {!history && !loading && !error && vouchersToReview > 0 && <p className="flex items-center gap-2 rounded-xl border border-[var(--warning-foreground)]/20 bg-[var(--warning)] px-4 py-3 text-sm font-semibold text-[var(--warning-foreground)]"><FileImage className="size-4 shrink-0" aria-hidden="true" />{vouchersToReview} {vouchersToReview === 1 ? "comprobante listo" : "comprobantes listos"} para revisar en esta página</p>}
@@ -570,100 +582,34 @@ export default function AdminPaymentsPage() {
         serverPagination={{ page, pageSize, total, search, filters: { method }, onPageChange: setPage, onSearchChange: value => workspace.update({ search: value, page: 1 }), onFilterChange: (_, value) => workspace.update({ method: value, page: 1 }) }}
       />
 
-      {/* Voucher Lightbox / Preview Modal */}
-      {previewVoucher && (
-        <Modal title="Revisión del comprobante de pago" onClose={() => { if (!processingId) setPreviewVoucher(null); }}>
-          <div className="relative bg-card border border-border rounded-2xl max-w-2xl w-full p-6 shadow-2xl space-y-4">
-            <button
-              onClick={() => setPreviewVoucher(null)}
-              disabled={!!processingId}
-              aria-label="Cerrar comprobante"
-              className="absolute right-4 top-4 text-muted-foreground hover:text-foreground p-1.5 rounded-lg hover:bg-muted"
-            >
-              <X className="h-5 w-5" />
-            </button>
+      {linkedVoucher && (
+        <VoucherReviewDialog
+          key={`linked:${linkedVoucher.id}`}
+          source={{ paymentId: linkedVoucher.id, notification: true }}
+          expiredReview={linkedVoucher.expiredReview}
+          onClose={() => setLinkedVoucher(null)}
+          onReviewed={() => {
+            setLinkedVoucher(null);
+            void loadPayments();
+          }}
+        />
+      )}
 
-            <div className="border-b border-border/60 pb-3">
-              <h3 className="text-lg font-bold text-foreground flex items-center gap-2">
-                <FileImage className="h-5 w-5 text-primary" />
-                Comprobante de Pago — {previewVoucher.payment.method}
-              </h3>
-              <p className="text-xs text-muted-foreground mt-1">
-                Estudiante: <strong className="text-foreground">{previewVoucher.payment.enrollment?.user?.firstName} {previewVoucher.payment.enrollment?.user?.lastName}</strong> ({previewVoucher.payment.enrollment?.user?.email})
-              </p>
-              <p className="text-xs text-muted-foreground">
-                Curso: <strong className="text-foreground">{previewVoucher.payment.enrollment?.cohort?.course?.name}</strong> — Monto: <strong className="text-primary font-mono text-sm">S/ {formatMoney(previewVoucher.payment.amount)}</strong>
-              </p>
-            </div>
-
-            {/* Voucher Image / PDF Display */}
-            <div className="bg-brand-ink/80 rounded-xl overflow-hidden border border-border/50 flex justify-center items-center min-h-[300px] max-h-[500px]">
-              {(previewVoucher.payment.voucherUrl?.toLowerCase().endsWith(".pdf") || /\.pdf($|\?)/i.test(previewVoucher.url)) ? (
-                <iframe src={previewVoucher.url} className="w-full h-[460px] bg-white" title="Comprobante PDF" />
-              ) : voucherImageError ? (
-                <div className="p-8 text-center text-[var(--error-text)] font-semibold">
-                  <p>No se pudo cargar la imagen del comprobante.</p>
-                  <p className="text-xs text-muted-foreground mt-2">Puedes abrir el comprobante en otra pestaña para revisarlo.</p>
-                </div>
-              ) : (
-                <Image
-                  unoptimized
-                  width={800}
-                  height={600}
-                  src={previewVoucher.url}
-                  alt="Comprobante de Pago"
-                  className="max-h-[480px] w-auto object-contain rounded-lg shadow-lg"
-                  onError={() => setVoucherImageError(true)}
-                />
-              )}
-            </div>
-
-            {reviewingExpired && <div className="space-y-2 rounded-xl border border-border bg-muted/30 p-3 text-sm">
-              <p className="font-semibold">Reserva vencida · {previewVoucher.payment.availableSeats ?? 0} cupos disponibles</p>
-              {canResolvePayment && <>
-                <label htmlFor="expired-review-note" className="block font-medium">Resultado de la revisión</label>
-                <textarea id="expired-review-note" rows={3} minLength={5} maxLength={500} value={expiredReviewNote}
-                  disabled={!!processingId} onChange={event => setExpiredReviewNote(event.target.value)}
-                  className="w-full rounded-lg border border-input bg-background p-2" />
-                <p className="text-xs text-muted-foreground">Confirma el abono antes de activar. Si el caso ya se atendió por otra vía, registra qué se resolvió antes de cerrarlo.</p>
-              </>}
-            </div>}
-
-            <div className="flex flex-wrap items-center justify-between gap-3 pt-2">
-              <a
-                href={previewVoucher.url}
-                target="_blank"
-                rel="noreferrer"
-                className="inline-flex items-center gap-1.5 text-xs text-primary hover:underline font-semibold"
-              >
-                <ExternalLink className="h-3.5 w-3.5" />
-                Abrir imagen en pestaña nueva
-              </a>
-
-              <div className="flex flex-wrap gap-2">
-                <Button variant="outline" disabled={!!processingId} onClick={() => setPreviewVoucher(null)} className="rounded-xl">
-                  Cerrar
-                </Button>
-                {reviewingExpired && canResolvePayment && <>
-                  <Button variant="outline" disabled={!!processingId || expiredReviewNote.trim().length < 5 || !previewVoucher.payment.approvalVersion} onClick={() => resolveExpiredPayment(previewVoucher.payment, "CLOSE")}>Cerrar sin activar</Button>
-                  <Button disabled={!!processingId || expiredReviewNote.trim().length < 5 || !previewVoucher.payment.approvalVersion || !previewVoucher.payment.availableSeats} onClick={() => resolveExpiredPayment(previewVoucher.payment, "ACTIVATE")}>Aprobar y activar</Button>
-                </>}
-                {!reviewingExpired && previewVoucher.payment.status === "PENDING" && <Button
-                  disabled={!previewVoucher.payment.approvalVersion || processingId === previewVoucher.payment.id || !!previewVoucher.payment.chargeAttemptKey || previewVoucher.payment.method === "TARJETA" || isCulqiWallet(previewVoucher.payment.method) || hasExpiredReservation(previewVoucher.payment, now)}
-                  onClick={() => handleApprove(previewVoucher.payment)}
-                  className="rounded-xl px-6"
-                >
-                  {processingId === previewVoucher.payment.id ? (
-                    <Loader2 className="h-4 w-4 animate-spin mr-2" />
-                  ) : (
-                    <CheckCircle2 className="h-4 w-4 mr-2" />
-                  )}
-                  Aprobar y Validar Pago
-                </Button>}
-              </div>
-            </div>
-          </div>
-        </Modal>
+      {!linkedVoucher && previewVoucher && (
+        <VoucherReviewDialog
+          key={previewVoucher.id}
+          source={{ payment: previewVoucher }}
+          expiredReview={reviewingExpired}
+          onClose={() => setPreviewVoucher(null)}
+          onReviewed={(paymentId, updated) => {
+            setPreviewVoucher(null);
+            if (updated && reviewingExpired && search === paymentId) {
+              workspace.update({ search: "", page: 1 });
+            } else {
+              void loadPayments();
+            }
+          }}
+        />
       )}
 
       {reviewPayment && (

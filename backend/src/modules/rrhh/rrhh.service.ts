@@ -355,22 +355,50 @@ export class RrhhService {
   ) {
     const pagination = normalizePagination(page, limit);
     const cleanSearch = search?.trim();
+    const isContractUuid = Boolean(
+      cleanSearch &&
+      /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(
+        cleanSearch,
+      ),
+    );
     const where: Prisma.ContractWhereInput = {
-      worker: {
-        deletedAt: null,
-        user: {
-          deletedAt: null,
-          ...(cleanSearch
-            ? {
-                OR: [
-                  { firstName: { contains: cleanSearch, mode: 'insensitive' } },
-                  { lastName: { contains: cleanSearch, mode: 'insensitive' } },
-                  { email: { contains: cleanSearch, mode: 'insensitive' } },
-                ],
-              }
-            : {}),
-        },
-      },
+      ...(isContractUuid
+        ? {
+            id: cleanSearch,
+            worker: { deletedAt: null, user: { deletedAt: null } },
+          }
+        : {
+            worker: {
+              deletedAt: null,
+              user: {
+                deletedAt: null,
+                ...(cleanSearch
+                  ? {
+                      OR: [
+                        {
+                          firstName: {
+                            contains: cleanSearch,
+                            mode: 'insensitive',
+                          },
+                        },
+                        {
+                          lastName: {
+                            contains: cleanSearch,
+                            mode: 'insensitive',
+                          },
+                        },
+                        {
+                          email: {
+                            contains: cleanSearch,
+                            mode: 'insensitive',
+                          },
+                        },
+                      ],
+                    }
+                  : {}),
+              },
+            },
+          }),
       ...(status ? { status } : {}),
     };
     const [contracts, total] = await Promise.all([
@@ -568,7 +596,7 @@ export class RrhhService {
       message:
         'Revisa las condiciones y firma o devuelve el contrato con observaciones.',
       type: 'INFO',
-      actionUrl: '/dashboard/my-contracts',
+      actionUrl: `/dashboard/my-contracts?contract=${encodeURIComponent(contractId)}`,
     });
     void this.auditService?.log(
       { userId: actorId },
@@ -609,6 +637,7 @@ export class RrhhService {
     await this.notifyContractManagers(
       'Contrato firmado por el trabajador',
       'Un contrato fue firmado y está pendiente de aprobación.',
+      contractId,
     );
     void this.auditService?.log(
       { userId: workerUserId },
@@ -637,6 +666,7 @@ export class RrhhService {
     await this.notifyContractManagers(
       'Contrato devuelto para corrección',
       `El trabajador devolvió un contrato con observaciones: ${reason.trim()}`,
+      contractId,
     );
     void this.auditService?.log(
       { userId: workerUserId },
@@ -690,7 +720,7 @@ export class RrhhService {
         title: 'Contrato aprobado',
         message: 'Tu contrato fue revisado y aprobado por administración.',
         type: 'SUCCESS',
-        actionUrl: '/dashboard/my-contracts',
+        actionUrl: `/dashboard/my-contracts?contract=${encodeURIComponent(contractId)}`,
       });
     }
     void this.auditService?.log(
@@ -714,7 +744,11 @@ export class RrhhService {
     return contract;
   }
 
-  private async notifyContractManagers(title: string, message: string) {
+  private async notifyContractManagers(
+    title: string,
+    message: string,
+    contractId?: string,
+  ) {
     const notificationsService = this.notificationsService;
     if (!notificationsService) return;
     const managers = await this.prisma.user.findMany({
@@ -725,6 +759,9 @@ export class RrhhService {
       },
       select: { id: true },
     });
+    const actionUrl = contractId
+      ? `/dashboard/rrhh/contracts?contract=${encodeURIComponent(contractId)}`
+      : '/dashboard/rrhh/contracts';
     await Promise.all(
       managers.map((manager) =>
         notificationsService.createNotification({
@@ -732,7 +769,7 @@ export class RrhhService {
           title,
           message,
           type: 'INFO',
-          actionUrl: '/dashboard/rrhh/contracts',
+          actionUrl,
         }),
       ),
     );
@@ -1013,9 +1050,13 @@ export class RrhhService {
           title: 'Tu contrato está próximo a vencer',
           message: `Tu contrato vence el ${formattedDate}. Revisa los detalles con Recursos Humanos.`,
           type: 'WARNING',
-          actionUrl: '/dashboard/my-contracts',
+          actionUrl: `/dashboard/my-contracts?contract=${encodeURIComponent(contract.id)}`,
         }),
-        this.notifyContractManagers('Contrato próximo a vencer', message),
+        this.notifyContractManagers(
+          'Contrato próximo a vencer',
+          message,
+          contract.id,
+        ),
       ]);
       processed += 1;
     }

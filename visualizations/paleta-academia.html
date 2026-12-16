@@ -1,0 +1,40 @@
+<div id="paleta-academia" aria-label="Comparación de colores de Academia Virtual">
+  <section aria-labelledby="paleta-clara">
+    <h2 id="paleta-clara">Modo claro</h2>
+    <table class="table table-sm">
+      <thead><tr><th scope="col">Uso</th><th scope="col">Actual</th><th scope="col">Propuesta</th></tr></thead>
+      <tbody>
+        <tr><th scope="row">Selección y hover</th><td><i class="muestra" style="--sample:#9A490F" aria-hidden="true"></i><code>#9A490F</code></td><td><i class="muestra" style="--sample:#DFEAF5" aria-hidden="true"></i><code>#DFEAF5</code></td></tr>
+        <tr><th scope="row">Superficie elevada</th><td><i class="muestra" style="--sample:#FEFDFA" aria-hidden="true"></i><code>#FEFDFA</code></td><td><i class="muestra" style="--sample:#FFFEFC" aria-hidden="true"></i><code>#FFFEFC</code></td></tr>
+        <tr><th scope="row">Borde de campo</th><td><i class="muestra" style="--sample:#7E8891" aria-hidden="true"></i><code>#7E8891</code></td><td><i class="muestra" style="--sample:#6C7783" aria-hidden="true"></i><code>#6C7783</code></td></tr>
+      </tbody>
+    </table>
+  </section>
+  <section aria-labelledby="paleta-oscura">
+    <h2 id="paleta-oscura">Modo oscuro</h2>
+    <table class="table table-sm">
+      <thead><tr><th scope="col">Uso</th><th scope="col">Actual</th><th scope="col">Propuesta</th></tr></thead>
+      <tbody>
+        <tr><th scope="row">Selección y hover</th><td><i class="muestra" style="--sample:#EB9251" aria-hidden="true"></i><code>#EB9251</code></td><td><i class="muestra" style="--sample:#253B55" aria-hidden="true"></i><code>#253B55</code></td></tr>
+        <tr><th scope="row">Superficie elevada</th><td><i class="muestra" style="--sample:#171F27" aria-hidden="true"></i><code>#171F27</code></td><td><i class="muestra" style="--sample:#1B2633" aria-hidden="true"></i><code>#1B2633</code></td></tr>
+        <tr><th scope="row">Borde de campo</th><td><i class="muestra" style="--sample:#75828F" aria-hidden="true"></i><code>#75828F</code></td><td><i class="muestra" style="--sample:#8294A9" aria-hidden="true"></i><code>#8294A9</code></td></tr>
+      </tbody>
+    </table>
+  </section>
+</div>
+<style>
+  #paleta-academia { display: grid; gap: calc(var(--font-size-base) * 1.25); }
+  #paleta-academia h2 { margin-block-end: calc(var(--font-size-base) * .5); }
+  #paleta-academia th[scope="row"] { font-weight: 500; }
+  #paleta-academia td { white-space: nowrap; }
+  #paleta-academia .muestra {
+    display: inline-block;
+    width: calc(var(--font-size-base) * .95);
+    height: calc(var(--font-size-base) * .95);
+    margin-inline-end: calc(var(--font-size-base) * .35);
+    vertical-align: text-bottom;
+    background-color: var(--sample);
+    border: 1px solid var(--border);
+    border-radius: 3px;
+  }
+</style>

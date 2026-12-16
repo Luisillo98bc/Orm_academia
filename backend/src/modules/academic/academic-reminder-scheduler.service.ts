@@ -97,7 +97,7 @@ export class AcademicReminderSchedulerService
           enrollment.userId,
           `Clase próxima: ${session.title}`,
           `${cohort.course.name} · ${cohort.name} comienza pronto.`,
-          `/dashboard/my-courses/${cohort.id}`,
+          `/dashboard/my-courses/${cohort.id}?seccion=clases${session.id ? `#session-${session.id}` : ''}`,
         );
       }
     }
@@ -134,7 +134,7 @@ export class AcademicReminderSchedulerService
           enrollment.userId,
           `Tarea próxima a vencer: ${evaluation.title}`,
           `${evaluation.cohort.course.name} · Entrega pendiente en ${evaluation.cohort.name}.`,
-          `/dashboard/my-courses/${evaluation.cohort.id}`,
+          `/dashboard/my-courses/${evaluation.cohort.id}?seccion=tareas${evaluation.id ? `#activity-${evaluation.id}` : ''}`,
         );
       }
     }
@@ -149,6 +149,7 @@ export class AcademicReminderSchedulerService
         reservationExpiresAt: { gt: now, lte: horizon },
       },
       include: {
+        payment: { select: { id: true } },
         cohort: {
           include: { course: { select: { name: true } } },
         },
@@ -158,11 +159,14 @@ export class AcademicReminderSchedulerService
     for (const enrollment of enrollments) {
       const courseName = enrollment.cohort?.course?.name || 'tu curso';
       const cohortName = enrollment.cohort?.name || '';
+      const actionUrl = enrollment.payment?.id
+        ? `/dashboard/my-payments?paymentId=${encodeURIComponent(enrollment.payment.id)}`
+        : '/dashboard/my-payments';
       await this.createOnce(
         enrollment.userId,
         `Reserva por vencer: ${courseName}`,
         `Tu reserva en ${courseName}${cohortName ? ` · ${cohortName}` : ''} vence pronto. Completa o sube tu pago para no perder el cupo.`,
-        '/dashboard/my-payments',
+        actionUrl,
       );
     }
   }

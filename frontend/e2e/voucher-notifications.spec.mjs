@@ -54,6 +54,7 @@ async function fixture(page, voucherStatus = 201, installment = false, checkout 
     }
     if (path === '/payments/my-payments') {
       state.studentPaymentReads++;
+      if (checkout.payments) return route.fulfill({ json: { data: checkout.payments, pagination: { total: checkout.payments.length } } });
       body = installment ? { data: [{
         id: 'payment-fixture', status: state.lateReview ? 'REJECTED' : state.installments ? 'PENDING' : 'COMPLETED',
         culqiReviewRequiredAt: state.lateReview ? '2026-12-01T01:00:00Z' : null,
@@ -69,6 +70,46 @@ async function fixture(page, voucherStatus = 201, installment = false, checkout 
   });
   return state;
 }
+
+test('Mis Pagos aclara qué puede hacer el alumno en cada estado', async ({ page }) => {
+  const base = { status: 'PENDING', method: 'YAPE', amount: '200.00', totalInstallments: 1, paidInstallments: 0, createdAt: '2026-12-14T00:00:00Z' };
+  const edition = { id: 'cohort-fixture', name: 'Edición de verano', course: { name: 'Python' } };
+  const pending = { status: 'PENDING_PAYMENT', cohort: edition, reservationExpiresAt: '2099-12-15T20:00:00Z' };
+  const expired = { ...pending, reservationExpiresAt: '2020-01-01T00:00:00Z' };
+  const state = await fixture(page, 201, false, { whatsapp: '51900110022', payments: [
+    { ...base, id: 'expired-voucher', voucherUrl: 'storage://local/vouchers/fixture.pdf', enrollment: expired },
+    { ...base, id: 'expired-unpaid', enrollment: expired },
+    { ...base, id: 'pending-transfer', enrollment: pending },
+    { ...base, id: 'pending-cash', method: 'EFECTIVO', enrollment: pending },
+    { ...base, id: 'approved', status: 'COMPLETED', paidInstallments: 1, enrollment: { status: 'ACTIVE', cohort: edition } },
+  ] });
+
+  await page.goto('/dashboard/my-payments');
+  const review = page.locator('#payment-expired-voucher');
+  await expect(review.getByText('Comprobante en revisión', { exact: true })).toBeVisible();
+  await expect(review.getByText(/revisará tu comprobante aunque la reserva haya vencido/)).toBeVisible();
+  await expect(review.getByRole('button', { name: 'Ver comprobante' })).toBeVisible();
+  await expect(review.getByRole('link', { name: 'Consultar disponibilidad' })).toHaveCount(0);
+  await expect(review.getByLabel('Cambiar comprobante')).toHaveCount(0);
+
+  const unpaid = page.locator('#payment-expired-unpaid');
+  await expect(unpaid.getByText('Reserva vencida', { exact: true })).toBeVisible();
+  await expect(unpaid.getByRole('link', { name: 'Consultar disponibilidad' })).toHaveAttribute('href', '/dashboard/checkout?cohortId=cohort-fixture');
+
+  const transfer = page.locator('#payment-pending-transfer');
+  await expect(transfer.getByText('Pendiente de pago', { exact: true })).toBeVisible();
+  await expect(transfer.getByRole('link', { name: 'Ver datos de pago' })).toBeVisible();
+
+  const cash = page.locator('#payment-pending-cash');
+  await expect(cash.getByText('Pago por coordinar', { exact: true })).toBeVisible();
+  await expect(cash.getByRole('link', { name: 'Coordinar por WhatsApp' })).toHaveAttribute('href', /^https:\/\/wa\.me\/51900110022\?/);
+  await expect(cash.getByLabel('Subir comprobante')).toBeEnabled();
+
+  const approved = page.locator('#payment-approved');
+  await expect(approved.getByText('Pago aprobado', { exact: true })).toBeVisible();
+  await expect(approved.getByRole('link', { name: 'Entrar al aula' })).toBeVisible();
+  expect(state.checkoutCalls).toEqual([]);
+});
 
 test('pago único móvil muestra el importe de hoy y los datos de Yape separados de Admisión', async ({ page }) => {
   await page.setViewportSize({ width: 320, height: 700 });

@@ -43,6 +43,15 @@ describe('NotificationsController', () => {
       page: 2,
       limit: 10,
       unreadOnly: true,
+      includeVoucherOutcomes: true,
+      outcomeScope: {
+        userId: 'user-1',
+        payments: true,
+        prospects: true,
+        enrollments: true,
+        supportAll: true,
+        contractsAll: true,
+      },
     });
     expect(service.updatePreferences).toHaveBeenCalledWith('user-1', {
       emailEnabled: true,

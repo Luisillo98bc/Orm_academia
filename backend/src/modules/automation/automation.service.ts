@@ -213,7 +213,7 @@ export class AutomationService implements OnModuleInit, OnModuleDestroy {
             message:
               'Tu pago está pendiente de validación. Revisa el estado de tu matrícula.',
             type: 'payment',
-            actionUrl: '/dashboard/my-payments',
+            actionUrl: `/dashboard/my-payments?paymentId=${payment.id}`,
           });
           sent++;
         }
@@ -238,6 +238,7 @@ export class AutomationService implements OnModuleInit, OnModuleDestroy {
         select: {
           id: true,
           userId: true,
+          cohortId: true,
           cohort: { select: { name: true } },
           user: {
             select: {
@@ -263,7 +264,7 @@ export class AutomationService implements OnModuleInit, OnModuleDestroy {
             message:
               'Hace varios días que no registramos avance. Vuelve al aula y continúa donde quedaste.',
             type: 'academic',
-            actionUrl: `/dashboard/my-courses`,
+            actionUrl: `/dashboard/my-courses/${enrollment.cohortId}?resume=1`,
           });
           sent++;
         }

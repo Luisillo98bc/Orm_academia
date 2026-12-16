@@ -5,6 +5,7 @@ import {
   Patch,
   Body,
   Param,
+  ParseIntPipe,
   ParseUUIDPipe,
   UseGuards,
   UseInterceptors,
@@ -331,6 +332,17 @@ export class PaymentsController {
         method: query.method,
       },
     );
+  }
+
+  @Get(':id/voucher-review')
+  @Roles('ADMIN', 'RRHH')
+  @Permissions('payments:read')
+  getVoucherReview(
+    @Param('id', ParseUUIDPipe) paymentId: string,
+    @Query('installment', new ParseIntPipe({ optional: true }))
+    installment?: number,
+  ) {
+    return this.paymentsService.getVoucherReview(paymentId, installment);
   }
 
   @Patch(':id/expired-voucher')

@@ -2,14 +2,16 @@
 
 import { useState, useEffect, useEffectEvent, useRef, useId } from "react";
 import { API_ORIGIN, fetchApi, getErrorMessage, getTabAccessToken } from "@/lib/api";
-import { Bell, Check, X } from "lucide-react";
+import { Bell, Check, CheckCircle2, Clock3, AlertCircle, ArrowUpRight, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { StatusBadge } from "@/components/ui/status-badge";
 import { cn } from "@/lib/utils";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useAuth } from "@/components/auth-provider";
 import { io } from "socket.io-client";
 import { toast } from "sonner";
+import { notificationAction, notificationOutcome, type CampusNotification } from "@/lib/notification-links";
 
 function timeAgo(dateString: string) {
   const date = new Date(dateString);
@@ -25,25 +27,8 @@ function timeAgo(dateString: string) {
   return date.toLocaleDateString('es-ES');
 }
 
-interface Notification {
-  id: string;
-  title: string;
-  message: string | null;
-  type: string | null;
-  isRead: boolean;
-  actionUrl: string | null;
-  createdAt: string;
-}
-
-function resolveNotificationUrl(actionUrl: string | null, role?: string) {
-  if (!actionUrl) return null;
-  if (role !== "ESTUDIANTE" && actionUrl.startsWith("/dashboard/my-courses")) return "/dashboard";
-  if (role !== "ESTUDIANTE" && actionUrl.startsWith("/dashboard/my-payments")) return "/dashboard/payments";
-  return actionUrl;
-}
-
 export function NotificationsBell() {
-  const [notifications, setNotifications] = useState<Notification[]>([]);
+  const [notifications, setNotifications] = useState<CampusNotification[]>([]);
   const [open, setOpen] = useState(false);
   const containerRef = useRef<HTMLDivElement>(null);
   const triggerRef = useRef<HTMLButtonElement>(null);
@@ -77,10 +62,7 @@ export function NotificationsBell() {
   const fetchNotifications = async () => {
     try {
       const data = await fetchApi("/communication/notifications");
-      setNotifications((data || []).map((item: Notification) => ({
-        ...item,
-        actionUrl: resolveNotificationUrl(item.actionUrl, user?.roles?.[0]),
-      })));
+      setNotifications(data || []);
     } catch (err: unknown) {
       if (getErrorMessage(err) !== "Unauthorized") {
         console.error("Failed to load notifications", err);
@@ -89,6 +71,13 @@ export function NotificationsBell() {
   };
 
   const fetchNotificationsEffect = useEffectEvent(fetchNotifications);
+
+  const markAsRead = async (id: string) => {
+    try {
+      await fetchApi(`/communication/notifications/${id}/read`, { method: "PATCH" });
+      setNotifications(prev => prev.map(n => n.id === id ? { ...n, isRead: true } : n));
+    } catch  {}
+  };
 
   useEffect(() => {
     if (!user) return;
@@ -118,16 +107,19 @@ export function NotificationsBell() {
       window.dispatchEvent(new Event('academy:data-changed'));
     });
 
-    socket.on('newNotification', (newNotif: Notification) => {
+    socket.on('newNotification', (newNotif: CampusNotification) => {
       window.dispatchEvent(new Event('academy:data-changed'));
       setNotifications(prev => [newNotif, ...prev.filter(item => item.id !== newNotif.id)].slice(0, 50));
       // Show toast notification
-      const href = resolveNotificationUrl(newNotif.actionUrl, user?.roles?.[0]);
+      const action = notificationAction(newNotif);
       toast.info(newNotif.title, {
         description: newNotif.message,
-        action: href ? {
-          label: "Ver",
-          onClick: () => { router.push(href); }
+        action: action ? {
+          label: action.label,
+          onClick: () => {
+            if (!newNotif.isRead) void markAsRead(newNotif.id);
+            router.push(action.href);
+          }
         } : undefined
       });
     });
@@ -141,13 +133,6 @@ export function NotificationsBell() {
   }, [user, router]);
 
   const unreadCount = notifications.filter(n => !n.isRead).length;
-
-  const markAsRead = async (id: string) => {
-    try {
-      await fetchApi(`/communication/notifications/${id}/read`, { method: "PATCH" });
-      setNotifications(prev => prev.map(n => n.id === id ? { ...n, isRead: true } : n));
-    } catch  {}
-  };
 
   const markAllAsRead = async () => {
     try {
@@ -201,7 +186,12 @@ export function NotificationsBell() {
                   No tienes notificaciones
                 </div>
               ) : (
-                notifications.map(n => (
+                notifications.map(n => {
+                  const action = notificationAction(n);
+                  const outcome = notificationOutcome(n);
+                  const outcomeTone = outcome?.status === "HANDLED" ? "success" : outcome?.status === "PENDING" ? "warning" : "neutral";
+                  const outcomeIcon = outcome?.status === "HANDLED" ? CheckCircle2 : outcome?.status === "PENDING" ? Clock3 : AlertCircle;
+                  return (
                   <div 
                     key={n.id} 
                     className={cn(
@@ -220,22 +210,36 @@ export function NotificationsBell() {
                         </span>
                       </div>
                       {n.message && <p className="text-xs text-muted-foreground line-clamp-2">{n.message}</p>}
+                      {outcome && (
+                        <div className="mt-1.5 space-y-0.5">
+                          <StatusBadge tone={outcomeTone} icon={outcomeIcon} className="text-[11px]">
+                            {outcome.label}
+                          </StatusBadge>
+                          {outcome.detail && <p className="text-[11px] text-muted-foreground line-clamp-1">{outcome.detail}</p>}
+                        </div>
+                      )}
                       
-                      <div className="flex gap-2 mt-2 items-center">
-                        {n.actionUrl && (
-                          <Link href={n.actionUrl} onClick={() => { setOpen(false); markAsRead(n.id); }} className="text-xs font-medium text-primary hover:underline">
-                            Ver detalles
+                      <div className="flex flex-wrap gap-2 mt-2 items-center">
+                        {action && (
+                          <Link
+                            href={action.href}
+                            onClick={() => { setOpen(false); if (!n.isRead) void markAsRead(n.id); }}
+                            className="inline-flex min-h-8 items-center gap-1 rounded-md border border-primary/25 bg-primary/10 px-2.5 py-1 text-xs font-semibold text-primary hover:bg-primary/15"
+                          >
+                            {action.label}
+                            <ArrowUpRight className="size-3.5" aria-hidden="true" />
                           </Link>
                         )}
                         {!n.isRead && (
-                          <Button variant="ghost" size="sm" className="h-6 px-2 text-[11px] ml-auto opacity-100 sm:opacity-0 sm:group-hover:opacity-100 sm:group-focus-within:opacity-100 focus-visible:opacity-100" onClick={() => markAsRead(n.id)}>
+                          <Button variant="ghost" size="sm" className="h-7 px-2 text-[11px] ml-auto opacity-100 sm:opacity-0 sm:group-hover:opacity-100 sm:group-focus-within:opacity-100 focus-visible:opacity-100" onClick={() => markAsRead(n.id)}>
                             Marcar leída
                           </Button>
                         )}
                       </div>
                     </div>
                   </div>
-                ))
+                  );
+                })
               )}
             </div>
             <div className="border-t border-border/50 bg-muted/30 px-4 py-2.5 text-center">
