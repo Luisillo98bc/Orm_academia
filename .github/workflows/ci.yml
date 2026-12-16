@@ -138,7 +138,21 @@ jobs:
 
       - name: Seed browser test data
         working-directory: database
-        run: npm run prisma:seed:demo
+        run: |
+          npm run prisma:seed:demo
+          node <<'NODE'
+          const { PrismaClient } = require('../backend/node_modules/@prisma/client');
+          const prisma = new PrismaClient();
+          const whatsappNumber = '51900123456';
+          prisma.platformSettings.upsert({
+            where: { isCurrent: true },
+            create: { whatsappNumber },
+            update: { whatsappNumber },
+          }).catch(error => {
+            console.error(error);
+            process.exitCode = 1;
+          }).finally(() => prisma.$disconnect());
+          NODE
 
       - name: Install frontend dependencies
         working-directory: frontend

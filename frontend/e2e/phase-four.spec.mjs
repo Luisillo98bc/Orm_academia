@@ -1,5 +1,4 @@
-import path from 'node:path';
-import { test, expect } from '@playwright/test';
+import { test, expect } from './fixtures/session.mjs';
 
 test.describe('Experiencia offline y operación comercial', () => {
   test.describe('recuperación de red', () => {
@@ -23,7 +22,7 @@ test.describe('Experiencia offline y operación comercial', () => {
   });
 
   test.describe('administrador', () => {
-    test.use({ storageState: path.resolve('.auth', 'admin.json') });
+    test.use({ role: 'admin' });
 
     test('muestra el embudo visual del CRM', async ({ page }) => {
       await page.goto('/dashboard/prospects');

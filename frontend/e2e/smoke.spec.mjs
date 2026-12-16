@@ -10,9 +10,6 @@ async function navigateAndAssert(page, url) {
 
 test.describe('Academia Virtual — smoke y accesibilidad básica', () => {
   test('la landing permite llegar al catálogo', async ({ page }) => {
-    await page.route('**/api/v1/settings/public', route => route.fulfill({
-      json: { academyName: 'VALECODE', whatsappNumber: '51900123456' },
-    }));
     await page.goto('/');
     await expect(page).toHaveTitle(/academia|campus/i);
     await expect(page.getByRole('main')).toHaveCount(1);
