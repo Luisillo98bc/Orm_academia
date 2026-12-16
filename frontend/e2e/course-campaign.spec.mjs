@@ -329,7 +329,7 @@ test('en móvil una consulta de campaña continúa hasta la guía de la primera 
   await page.getByRole('button', { name: 'Enviar comprobante', exact: true }).click();
   await expect(page.getByRole('heading', { name: '¡Comprobante enviado a Admisión!' })).toBeVisible();
   await page.getByRole('link', { name: 'Ver estado de mi matrícula' }).click();
-  await expect(page.getByText('Pendiente de validación', { exact: true })).toBeVisible();
+  await expect(page.getByText('Comprobante en revisión', { exact: true }).first()).toBeVisible();
   await expect(page.getByRole('link', { name: 'Entrar al aula' })).toHaveCount(0);
 
   approved = true;

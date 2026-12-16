@@ -157,7 +157,9 @@ export function Sidebar({
   };
 
   const displayName =
-    user.firstName && user.lastName ? `${user.firstName} ${user.lastName}` : user.email.split("@")[0];
+    user.firstName && user.lastName
+      ? `${user.firstName} ${user.lastName}`
+      : user.firstName || user.lastName || user.email?.split("@")[0] || "Usuario";
 
   const sidebarContent = (instance: string) => {
     const isCompact = instance === "desktop" && collapsed;
