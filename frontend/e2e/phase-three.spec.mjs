@@ -16,7 +16,6 @@ test.describe('Operacion y soporte del campus', () => {
       });
       await page.goto('/dashboard/support');
       await expect(page.getByRole('heading', { name: /Soporte y seguimiento/i })).toBeVisible();
-      await page.getByRole('button', { name: 'Nueva solicitud' }).click();
       await expect(page.getByRole('button', { name: /Enviar solicitud/i })).toBeVisible();
       const suffix = Date.now();
       const created = await page.request.post(`${api}/support/tickets`, { data: { subject: `Prueba de soporte ${suffix}`, description: 'Validacion automatizada del flujo de atencion.' } });
@@ -39,7 +38,8 @@ test.describe('Operacion y soporte del campus', () => {
       expect(retry.ok(), await retry.text()).toBeTruthy();
       await page.goto('/dashboard/system');
       await expect(page.getByRole('heading', { name: /Estado del sistema/i })).toBeVisible();
-      await expect(page.getByText('Rendimiento HTTP reciente')).toBeVisible();
+      await page.getByText('Ver diagnóstico técnico e integraciones', { exact: true }).click();
+      await expect(page.getByRole('heading', { name: 'Rendimiento HTTP reciente' })).toBeVisible();
       await page.goto('/dashboard/reports');
       await expect(page.getByRole('heading', { name: /Reportes y estad/i })).toBeVisible();
     });
