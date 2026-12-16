@@ -11,8 +11,8 @@ const accounts = {
 
 export const test = base.extend({
   role: [undefined, { option: true }],
-  storageState: [async ({ playwright, role }, use) => {
-    if (!role) return use(undefined);
+  storageState: [async ({ playwright, role }, setStorageState) => {
+    if (!role) return setStorageState(undefined);
 
     // Each test owns its refresh token because the campus rotates it on entry.
     const context = await playwright.request.newContext();
@@ -25,7 +25,7 @@ export const test = base.extend({
         response = await context.post(`${api}/auth/login`, { data: credentials });
       }
       expect(response.ok(), `${role} login: ${await response.text()}`).toBeTruthy();
-      await use(await context.storageState());
+      await setStorageState(await context.storageState());
     } finally {
       await context.dispose();
     }
