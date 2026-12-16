@@ -10,12 +10,15 @@ async function navigateAndAssert(page, url) {
 
 test.describe('Academia Virtual — smoke y accesibilidad básica', () => {
   test('la landing permite llegar al catálogo', async ({ page }) => {
+    await page.route('**/api/v1/settings/public', route => route.fulfill({
+      json: { academyName: 'VALECODE', whatsappNumber: '51900123456' },
+    }));
     await page.goto('/');
     await expect(page).toHaveTitle(/academia|campus/i);
     await expect(page.getByRole('main')).toHaveCount(1);
     await expect(page.getByRole('main')).toBeVisible();
-    await expect(page.getByTestId('hero-whatsapp')).toHaveAttribute('href', /wa\.me\//);
-    await expect(page.getByTestId('hero-whatsapp-floating')).toHaveAttribute('href', /wa\.me\//);
+    await expect(page.getByTestId('hero-whatsapp')).toHaveAttribute('href', /wa\.me\/51900123456/);
+    await expect(page.getByTestId('hero-whatsapp-floating')).toHaveAttribute('href', /wa\.me\/51900123456/);
     await page.getByRole('link', { name: /programas|cursos|catálogo/i }).first().click();
     await expect(page).toHaveURL(/\/cursos|#cursos|#programas|programas|catalogo/i);
   });
@@ -49,14 +52,17 @@ test.describe('Academia Virtual — smoke y accesibilidad básica', () => {
 
   test('catalog detail actions work', async ({ page }) => {
     await page.goto('/cursos');
-    await expect(page.getByRole('heading', { name: /Encuentra el programa/i })).toBeVisible();
-    const programLink = page.getByRole('link', { name: /^Ver programa$/i }).first();
+    await expect(page.getByRole('heading', { name: 'Cursos en vivo', exact: true })).toBeVisible();
+    const programs = page.getByRole('article').filter({ has: page.getByRole('link', { name: /^Ver programa$/i }) });
+    const firstProgram = programs.first();
+    const programLink = firstProgram.getByRole('link', { name: /^Ver programa$/i });
     await expect(programLink).toHaveAttribute('href', /\/programas\//);
     const programHref = await programLink.getAttribute('href');
+    const programName = await firstProgram.getByRole('heading', { level: 2 }).textContent();
     const detailContext = await page.context().browser().newContext({ serviceWorkers: 'block' });
     const detailPage = await detailContext.newPage();
     await navigateAndAssert(detailPage, new URL(programHref || '/cursos', page.url()).toString());
-    await expect(detailPage.getByText('Programa académico', { exact: true })).toBeVisible();
+    await expect(detailPage.getByRole('heading', { level: 1 })).toHaveText(programName.trim());
     const editionLink = detailPage.getByRole('link', { name: /Ver edición/i }).first();
     await expect(editionLink).toHaveAttribute('href', /\/cohorts\//);
     const editionHref = await editionLink.getAttribute('href');
@@ -76,15 +82,19 @@ test.describe('Academia Virtual — smoke y accesibilidad básica', () => {
 
   test('catalog exposes filters for modality and start date', async ({ page }) => {
     await page.goto('/cursos');
+    const filterPanel = page.getByRole('search', { name: 'Buscar y filtrar programas' });
+    const filters = filterPanel.getByRole('button', { name: 'Filtros', exact: true });
     const modalityFilter = page.getByRole('combobox', { name: /modalidad/i });
     const startFilter = page.getByRole('combobox', { name: /fecha de inicio/i });
+    await expect(filterPanel).toBeVisible();
+    if (await filters.isVisible()) await filters.click();
     await expect(modalityFilter).toBeVisible();
     await expect(startFilter).toBeVisible();
     await modalityFilter.selectOption('ONLINE');
     await startFilter.selectOption('SOON');
     await expect(modalityFilter).toHaveValue('ONLINE');
     await expect(startFilter).toHaveValue('SOON');
-    await page.getByRole('button', { name: /limpiar filtros/i }).click();
+    await filterPanel.getByRole('button', { name: /limpiar filtros/i }).click();
     await expect(modalityFilter).toHaveValue('ALL');
   });
 
@@ -95,12 +105,12 @@ test.describe('Academia Virtual — smoke y accesibilidad básica', () => {
       if (request.url().includes('/academic/public/courses')) coursesRequests += 1;
     });
     await page.goto('/cursos');
-    await expect(page.getByRole('heading', { name: /Encuentra el programa/i })).toBeVisible();
+    await expect(page.getByRole('heading', { name: 'Cursos en vivo', exact: true })).toBeVisible();
     await expect.poll(() => page.evaluate(() => sessionStorage.getItem('academy:public-catalog:courses'))).toBeTruthy();
     const requestsAfterFirstVisit = coursesRequests;
     expect(requestsAfterFirstVisit).toBeGreaterThan(0);
     await page.reload();
-    await expect(page.getByRole('heading', { name: /Encuentra el programa/i })).toBeVisible();
+    await expect(page.getByRole('heading', { name: 'Cursos en vivo', exact: true })).toBeVisible();
     expect(coursesRequests).toBe(requestsAfterFirstVisit);
   });
 
@@ -109,9 +119,10 @@ test.describe('Academia Virtual — smoke y accesibilidad básica', () => {
     await page.goto('/cursos');
     await expect(page.getByRole('main')).toHaveCount(1);
     await expect(page.getByRole('main')).toBeVisible();
-    await expect(page.getByRole('heading', { name: /Encuentra el programa/i })).toBeVisible();
+    await expect(page.getByRole('heading', { name: 'Cursos en vivo', exact: true })).toBeVisible();
     const hasHorizontalOverflow = await page.evaluate(() => document.documentElement.scrollWidth > window.innerWidth + 1);
     expect(hasHorizontalOverflow).toBeFalsy();
+    await page.getByRole('button', { name: 'Filtros', exact: true }).click();
     await page.getByRole('combobox', { name: /modalidad/i }).focus();
     await expect(page.locator(':focus')).toHaveAttribute('aria-label', /modalidad/i);
     const filterContrast = await page.getByRole('combobox').first().evaluate((element) => {
@@ -172,9 +183,9 @@ test.describe('Academia Virtual — smoke y accesibilidad básica', () => {
   });
 
   test('el hero ocupa toda la pantalla en móvil y escritorio y expone SEO completo', async ({ page }) => {
-    for (const [label, viewport] of [
-      ['mobile', { width: 390, height: 844 }],
-      ['desktop', { width: 1440, height: 900 }],
+    for (const viewport of [
+      { width: 390, height: 844 },
+      { width: 1440, height: 900 },
     ]) {
       await page.setViewportSize(viewport);
       await page.goto('/');
@@ -187,9 +198,6 @@ test.describe('Academia Virtual — smoke y accesibilidad básica', () => {
       const heroBox = await page.locator('.landing-hero').boundingBox();
       expect(heroBox).toBeTruthy();
       expect(heroBox.y + heroBox.height).toBeGreaterThanOrEqual(viewport.height - 2);
-      await page.screenshot({
-        path: `C:/Users/ALUMNO/.gemini/antigravity/brain/0195c72b-e444-4db4-8383-962acf4c7f0a/hero-${label}.png`,
-      });
     }
 
     const ldJsonText = await page.locator('script[type="application/ld+json"]').first().textContent();

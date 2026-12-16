@@ -542,7 +542,7 @@ test('una entrega fallida conserva el borrador y la validación evita enviar enl
   const form = page.getByRole('form', { name: 'Entregar Proyecto final' });
   await form.getByLabel('Enlace a tu trabajo', { exact: true }).fill('enlace-invalido');
   await form.getByRole('button', { name: 'Enviar entrega' }).click();
-  expect(state.mutations).toHaveLength(0);
+  expect(state.mutations.filter(({ path }) => path.endsWith('/submit'))).toHaveLength(0);
   await form.getByLabel('Enlace a tu trabajo', { exact: true }).fill('https://example.com/work');
   await form.getByLabel('Comentario al docente').fill('Conservar este trabajo');
   await form.getByRole('button', { name: 'Enviar entrega' }).click();

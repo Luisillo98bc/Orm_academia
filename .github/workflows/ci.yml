@@ -166,6 +166,9 @@ jobs:
 
       - name: Frontend E2E Chrome y móvil
         working-directory: frontend
+        env:
+          CORS_ORIGIN: http://localhost:3002
+          FRONTEND_URL: http://localhost:3002
         run: |
           PORT=3003 node ../backend/dist/src/main.js > /tmp/academia-api.log 2>&1 &
           api_pid=$!

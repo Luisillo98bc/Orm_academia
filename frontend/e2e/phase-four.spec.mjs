@@ -27,8 +27,11 @@ test.describe('Experiencia offline y operación comercial', () => {
 
     test('muestra el embudo visual del CRM', async ({ page }) => {
       await page.goto('/dashboard/prospects');
-      await expect(page.getByRole('heading', { name: /Embudo de admisiones/i })).toBeVisible();
-      await expect(page.getByText(/Conversión a matrícula/i)).toBeVisible();
+      const funnel = page.getByRole('region', { name: 'Prospectos por etapa' });
+      await expect(funnel).toBeVisible();
+      const stage = funnel.getByRole('button', { name: /nuevo/i });
+      await stage.click();
+      await expect(stage).toHaveAttribute('aria-pressed', 'true');
     });
   });
 });

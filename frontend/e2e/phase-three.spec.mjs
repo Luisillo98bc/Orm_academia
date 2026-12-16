@@ -10,7 +10,7 @@ test.describe('Operacion y soporte del campus', () => {
     test('PWA, soporte y paginas operativas estan disponibles', async ({ page }) => {
       const manifest = await page.request.get('/manifest.webmanifest');
       expect(manifest.ok()).toBeTruthy();
-      expect((await manifest.json()).name).toMatch(/Academia/i);
+      expect((await manifest.json()).name).toBe('VALECODE');
       await page.goto('/dashboard/support');
       await expect(page.getByRole('heading', { name: /Soporte y seguimiento/i })).toBeVisible();
       await expect(page.getByRole('button', { name: /Enviar solicitud/i })).toBeVisible();

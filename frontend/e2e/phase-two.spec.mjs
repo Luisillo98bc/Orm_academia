@@ -29,7 +29,9 @@ test.describe('Operacion administrativa', () => {
     expect(operations.ok()).toBeTruthy();
     expect(deliveries.ok()).toBeTruthy();
     await page.goto('/dashboard/reports');
+    await page.getByRole('tab', { name: 'Seguimiento académico' }).click();
     await expect(page.getByText(/Reten.*riesgo.*acad/i)).toBeVisible();
+    await page.getByRole('tab', { name: 'Comunicación y testimonios' }).click();
     await expect(page.getByText(/Salud de notificaciones/i)).toBeVisible();
     await page.goto('/dashboard/audit');
     await page.getByLabel(/Fecha inicial de auditor/i).fill('2020-01-01');
