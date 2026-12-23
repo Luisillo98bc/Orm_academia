@@ -119,7 +119,7 @@ export function WeeklyTaskTracker({ evaluations }: WeeklyTaskTrackerProps) {
         <div className="flex items-center gap-1.5">
           <button
             onClick={() => setFilter("ALL")}
-            className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition-all ${
+            className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition-colors ${
               filter === "ALL"
                 ? "bg-primary text-primary-foreground shadow-sm"
                 : "bg-background text-muted-foreground hover:text-foreground"
@@ -129,7 +129,7 @@ export function WeeklyTaskTracker({ evaluations }: WeeklyTaskTrackerProps) {
           </button>
           <button
             onClick={() => setFilter("PENDING")}
-            className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition-all ${
+            className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition-colors ${
               filter === "PENDING"
                 ? "bg-warning text-warning-foreground shadow-sm"
                 : "bg-background text-muted-foreground hover:text-foreground"
@@ -139,7 +139,7 @@ export function WeeklyTaskTracker({ evaluations }: WeeklyTaskTrackerProps) {
           </button>
           <button
             onClick={() => setFilter("SUBMITTED")}
-            className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition-all ${
+            className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition-colors ${
               filter === "SUBMITTED"
                 ? "bg-success text-success-foreground shadow-sm"
                 : "bg-background text-muted-foreground hover:text-foreground"
@@ -164,7 +164,7 @@ export function WeeklyTaskTracker({ evaluations }: WeeklyTaskTrackerProps) {
             return (
               <div
                 key={ev.id}
-                className="bg-card border border-border/60 rounded-xl p-4 shadow-sm hover:border-primary/40 transition-all flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4"
+                className="bg-card border border-border/60 rounded-xl p-4 shadow-sm hover:border-primary/40 transition-colors flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4"
               >
                 <div className="space-y-1">
                   <div className="flex items-center gap-2 flex-wrap">

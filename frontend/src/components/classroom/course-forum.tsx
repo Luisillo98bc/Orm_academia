@@ -343,8 +343,17 @@ export function CourseForum({ cohortId, embedded = false }: { cohortId: string; 
 
   if (loading) {
     return (
-      <div role="status" aria-label="Cargando el foro" className="flex justify-center p-12">
-        <Loader2 className="h-8 w-8 animate-spin text-primary" />
+      <div role="status" aria-label="Cargando el foro" aria-busy="true" className="grid gap-4 md:grid-cols-[minmax(12rem,280px)_minmax(0,1fr)]">
+        <span className="sr-only">Cargando el foro</span>
+        <div aria-hidden="true" className="space-y-2 rounded-xl border border-border/50 bg-card p-4">
+          <div className="shimmer-loading h-4 w-28 rounded-md" />
+          <div className="shimmer-loading h-11 rounded-xl" />
+          <div className="shimmer-loading h-11 rounded-xl" />
+        </div>
+        <div aria-hidden="true" className="space-y-3 rounded-xl border border-border/50 bg-card p-4">
+          <div className="shimmer-loading h-14 rounded-xl" />
+          <div className="shimmer-loading h-28 rounded-xl" />
+        </div>
       </div>
     );
   }
@@ -359,7 +368,7 @@ export function CourseForum({ cohortId, embedded = false }: { cohortId: string; 
   }
 
   return (
-    <div className={`min-w-0 space-y-5 ${embedded ? "rounded-2xl border bg-card p-4 sm:p-5" : "flex h-[calc(100vh-8rem)] flex-col"}`}>
+    <div className={`min-w-0 space-y-5 ${embedded ? "rounded-2xl border bg-card p-4 sm:p-5" : "flex h-[calc(100dvh-8rem)] flex-col"}`}>
       {/* Header */}
       <div className="border-b border-border/50 pb-4 flex items-center justify-between shrink-0">
         <div className="flex items-center gap-4">
@@ -432,14 +441,14 @@ export function CourseForum({ cohortId, embedded = false }: { cohortId: string; 
                 <div
                   key={f.id}
                   className={cn(
-                    "w-full p-3 rounded-xl border transition-all text-xs flex items-center justify-between group",
+                    "w-full p-3 rounded-xl border transition-colors text-xs flex items-center justify-between group",
                     selectedForum?.id === f.id
                       ? "bg-primary/10 text-primary border-primary/20 font-semibold"
                       : "hover:bg-muted/50 border-transparent text-foreground"
                   )}
                 >
                   <button type="button" onClick={() => setSelectedForum(f)} className="min-w-0 flex-1 text-left">
-                    <p className="truncate font-semibold">{f.title}</p>
+                    <p title={f.title} className="truncate font-semibold">{f.title}</p>
                     <p className="text-[10px] text-muted-foreground flex items-center gap-1">
                       <Calendar className="h-2.5 w-2.5 shrink-0" />
                       {new Date(f.createdAt).toLocaleDateString("es-ES")}
@@ -448,10 +457,10 @@ export function CourseForum({ cohortId, embedded = false }: { cohortId: string; 
                   <div className="flex items-center gap-1">
                     {isTeacherOrAdmin && (
                       <>
-                        <button type="button" onClick={(event) => handleEditForum(f, event)} className="rounded-md p-1.5 text-muted-foreground hover:bg-primary/10 hover:text-primary" aria-label={`Editar ${f.title}`} title="Editar foro">
+                        <button type="button" onClick={(event) => handleEditForum(f, event)} className="inline-flex min-h-9 min-w-9 items-center justify-center rounded-md p-1.5 text-muted-foreground hover:bg-primary/10 hover:text-primary sm:min-h-0 sm:min-w-0" aria-label={`Editar ${f.title}`} title="Editar foro">
                           <Pencil className="h-3.5 w-3.5" />
                         </button>
-                        <button type="button" onClick={(event) => handleDeleteForum(f, event)} className="rounded-md p-1.5 text-muted-foreground hover:bg-destructive/10 hover:text-destructive" aria-label={`Eliminar ${f.title}`} title="Eliminar foro">
+                        <button type="button" onClick={(event) => handleDeleteForum(f, event)} className="inline-flex min-h-9 min-w-9 items-center justify-center rounded-md p-1.5 text-muted-foreground hover:bg-destructive/10 hover:text-destructive sm:min-h-0 sm:min-w-0" aria-label={`Eliminar ${f.title}`} title="Eliminar foro">
                           <Trash2 className="h-3.5 w-3.5" />
                         </button>
                       </>
@@ -509,12 +518,12 @@ export function CourseForum({ cohortId, embedded = false }: { cohortId: string; 
               <div className="p-3 bg-muted/10 border-t border-border/50 shrink-0">
                 {replyingTo && (
                   <div className="flex items-center justify-between bg-primary/5 border border-primary/20 rounded-t-lg px-3 py-1.5 -mt-3 mb-2 text-[10px]">
-                    <div className="flex items-center gap-1.5 truncate">
-                      <CornerDownRight className="h-3 w-3 text-primary" />
-                      <span className="text-muted-foreground">Respondiendo a <span className="font-semibold text-foreground">{replyingTo.author.firstName}</span>:</span>
-                      <span className="text-muted-foreground italic truncate max-w-[200px]">{`“${replyingTo.content}”`}</span>
+                    <div className="flex min-w-0 items-center gap-1.5">
+                      <CornerDownRight className="h-3 w-3 shrink-0 text-primary" />
+                      <span className="shrink-0 text-muted-foreground">Respondiendo a <span className="font-semibold text-foreground">{replyingTo.author.firstName}</span>:</span>
+                      <span title={replyingTo.content} className="text-muted-foreground italic truncate max-w-[200px]">{`“${replyingTo.content}”`}</span>
                     </div>
-                    <button onClick={() => setReplyingTo(null)} className="text-muted-foreground hover:text-foreground">
+                    <button type="button" onClick={() => setReplyingTo(null)} aria-label="Cancelar respuesta" className="inline-flex min-h-8 min-w-8 items-center justify-center rounded-md text-muted-foreground hover:text-foreground">
                       <X className="h-3.5 w-3.5" />
                     </button>
                   </div>

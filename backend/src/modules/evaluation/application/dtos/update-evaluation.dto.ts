@@ -17,6 +17,7 @@ export class UpdateEvaluationDto {
 
   @IsString()
   @IsOptional()
+  @MaxLength(4000)
   readonly description?: string;
 
   @IsNumber()

@@ -41,7 +41,7 @@ export function Footer() {
             <IconBadge icon={LiveMeetIcon} tone="primary" size="md" />
             <div className="text-xs">
               <p className="font-bold text-foreground">Clases en vivo y grabaciones</p>
-              <p className="text-slate-500 dark:text-slate-400">Consulta los materiales en el aula virtual</p>
+              <p className="text-muted-foreground">Consulta los materiales en el aula virtual</p>
             </div>
           </div>
 
@@ -49,7 +49,7 @@ export function Footer() {
             <IconBadge icon={CertificateSealIcon} tone="gold" size="md" />
             <div className="text-xs">
               <p className="font-bold text-foreground">Certificados verificables con QR</p>
-              <p className="text-slate-500 dark:text-slate-400">Verificación pública del certificado</p>
+              <p className="text-muted-foreground">Verificación pública del certificado</p>
             </div>
           </div>
 
@@ -57,7 +57,7 @@ export function Footer() {
             <IconBadge icon={ShieldCheck} tone="success" size="md" />
             <div className="text-xs">
               <p className="font-bold text-foreground">Opciones de pago</p>
-              <p className="text-slate-500 dark:text-slate-400">Pago único o en cuotas por Yape, Plin o en efectivo</p>
+              <p className="text-muted-foreground">Pago único o en cuotas por Yape, Plin o en efectivo</p>
             </div>
           </div>
         </div>
@@ -141,7 +141,7 @@ export function Footer() {
                   href={`https://wa.me/${whatsappNumber}`}
                   target="_blank"
                   rel="noreferrer"
-                  className="inline-flex w-fit items-center gap-2.5 rounded-xl border border-emerald-200 bg-emerald-50 px-3.5 py-2 text-xs font-bold text-emerald-800 transition hover:bg-emerald-100 dark:border-emerald-500/30 dark:bg-emerald-500/10 dark:text-emerald-300 dark:hover:bg-emerald-500/20"
+                  className="inline-flex w-fit items-center gap-2.5 rounded-xl border border-[var(--success-foreground)]/20 bg-[var(--success)] px-3.5 py-2 text-xs font-bold text-[var(--success-foreground)] transition-opacity hover:opacity-90"
                 >
                   <WhatsAppLogo className="h-4 w-4" />
                   <span>Atención por WhatsApp</span>
@@ -150,18 +150,18 @@ export function Footer() {
               {settings?.supportEmail && (
                 <a
                   href={`mailto:${settings.supportEmail}`}
-                  className="flex items-center gap-2 text-slate-700 transition-colors hover:text-slate-950 dark:text-muted-foreground dark:hover:text-white"
+                  className="flex items-center gap-2 text-foreground/85 transition-colors hover:text-foreground"
                 >
                   <Mail className="h-4 w-4 shrink-0 text-primary" />
                   <span className="truncate">{settings.supportEmail}</span>
                 </a>
               )}
               {!whatsappNumber && !settings?.supportEmail && (
-                <span className="text-xs text-slate-500 dark:text-slate-400">
+                <span className="text-xs text-muted-foreground">
                   Atención en línea mediante el formulario de orientación.
                 </span>
               )}
-              <p className="text-xs leading-relaxed text-slate-500 dark:text-slate-400">
+              <p className="text-xs leading-relaxed text-muted-foreground">
                 Horario de soporte y validación de matrículas: Lunes a Sábado.
               </p>
             </div>
@@ -180,7 +180,7 @@ export function Footer() {
                     href={social.href!}
                     target="_blank"
                     rel="noreferrer"
-                    className="flex items-center gap-2 text-slate-700 transition-colors hover:text-slate-950 dark:text-muted-foreground dark:hover:text-white"
+                    className="flex items-center gap-2 text-foreground/85 transition-colors hover:text-foreground"
                   >
                     <Image
                       src={`/social/${social.logo}.png`}
@@ -198,7 +198,7 @@ export function Footer() {
         </div>
 
         {/* Barra inferior de derechos y enlaces legales */}
-        <div className="mt-12 flex flex-col gap-4 border-t border-border pt-7 text-xs text-slate-500 dark:text-slate-400 sm:flex-row sm:items-center sm:justify-between">
+        <div className="mt-12 flex flex-col gap-4 border-t border-border pt-7 text-xs text-muted-foreground sm:flex-row sm:items-center sm:justify-between">
           <nav className="flex flex-wrap items-center gap-5" aria-label="Enlaces legales">
             <Link href="/privacy" className="transition-colors hover:text-foreground">
               Privacidad
@@ -208,7 +208,7 @@ export function Footer() {
             </Link>
             <Link
               href="/libro-de-reclamaciones"
-              className="inline-flex items-center gap-1.5 font-semibold text-slate-800 transition-colors hover:text-primary dark:text-slate-200"
+              className="inline-flex items-center gap-1.5 font-semibold text-foreground transition-colors hover:text-primary"
             >
               <BookOpenCheck className="h-3.5 w-3.5 text-primary" />
               Libro de Reclamaciones

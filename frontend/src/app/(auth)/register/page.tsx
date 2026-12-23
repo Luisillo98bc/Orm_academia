@@ -13,9 +13,9 @@ function RegisterRedirect() {
     router.replace(cohortId ? `/login?cohortId=${cohortId}` : "/login");
   }, [cohortId, router]);
 
-  return <div className="flex min-h-[calc(100vh-4rem)] items-center justify-center gap-3 p-4 text-sm text-muted-foreground"><Loader2 className="h-5 w-5 animate-spin text-primary" /> Redirigiendo al acceso seguro con Google…</div>;
+  return <div className="flex min-h-[calc(100dvh-4rem)] items-center justify-center gap-3 p-4 text-sm text-muted-foreground"><Loader2 className="h-5 w-5 animate-spin text-primary" /> Redirigiendo al acceso seguro con Google…</div>;
 }
 
 export default function RegisterPage() {
-  return <Suspense fallback={<div className="flex min-h-[calc(100vh-4rem)] items-center justify-center p-4 text-sm text-muted-foreground"><Loader2 className="mr-3 h-5 w-5 animate-spin text-primary" />Cargando…</div>}><RegisterRedirect /></Suspense>;
+  return <Suspense fallback={<div className="flex min-h-[calc(100dvh-4rem)] items-center justify-center p-4 text-sm text-muted-foreground"><Loader2 className="mr-3 h-5 w-5 animate-spin text-primary" />Cargando…</div>}><RegisterRedirect /></Suspense>;
 }

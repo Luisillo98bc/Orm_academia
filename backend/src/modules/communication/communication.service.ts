@@ -314,9 +314,11 @@ export class CommunicationService {
             author: { select: { id: true, firstName: true, lastName: true } },
           },
           orderBy: { createdAt: 'asc' },
+          take: 100,
         },
       },
       orderBy: { createdAt: 'asc' },
+      take: 200,
     });
   }
 

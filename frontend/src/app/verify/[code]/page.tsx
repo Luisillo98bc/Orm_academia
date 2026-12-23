@@ -64,9 +64,9 @@ export default function VerifyCertificatePage() {
   if (verification.status !== "verified") {
     const unavailable = verification.status === "unavailable";
     return (
-      <div className="min-h-[calc(100vh-4rem)] flex items-center justify-center bg-background py-12">
+      <div className="min-h-[calc(100dvh-4rem)] flex items-center justify-center bg-background py-12">
         <div className="public-content max-w-lg rounded-3xl border border-border bg-card p-7 text-center shadow-sm sm:p-10">
-          <div className="mx-auto flex h-14 w-14 items-center justify-center rounded-2xl bg-amber-500/10 text-amber-600 dark:text-amber-400">
+          <div className="mx-auto flex h-14 w-14 items-center justify-center rounded-2xl bg-[var(--warning)] text-[var(--warning-foreground)]">
             <ShieldAlert className="h-7 w-7" />
           </div>
           <p className="mt-5 text-[11px] font-bold uppercase tracking-[0.18em] text-primary">
@@ -95,9 +95,11 @@ export default function VerifyCertificatePage() {
                 key={code}
                 name="code"
                 defaultValue={code}
+                autoCapitalize="characters"
+                enterKeyHint="search"
                 placeholder="Ingresa otro código (ej. CERT-2026-...)"
                 aria-label="Código de certificado a verificar"
-                className="h-11 w-full rounded-xl border border-input bg-background pl-9 pr-3 text-sm text-foreground outline-none focus:ring-2 focus:ring-primary/25"
+                className="h-11 w-full rounded-xl border border-input bg-background pl-9 pr-3 text-base sm:text-sm text-foreground outline-none focus:ring-2 focus:ring-primary/25"
               />
             </div>
             <Button type="submit" className="h-11 shrink-0 rounded-xl px-5 font-semibold">

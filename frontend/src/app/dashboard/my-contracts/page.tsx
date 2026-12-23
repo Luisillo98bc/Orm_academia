@@ -10,7 +10,6 @@ import {
   Download,
   FileSignature,
   FileText,
-  Loader2,
   Send,
   ShieldCheck,
   XCircle,
@@ -54,9 +53,9 @@ const contractTypes: Record<string, string> = {
 };
 
 function tone(status: string) {
-  if (status === "APPROVED") return "border-emerald-500/30 bg-emerald-500/5";
-  if (status === "SENT") return "border-amber-500/30 bg-amber-500/5";
-  if (status === "REJECTED") return "border-red-500/30 bg-red-500/5";
+  if (status === "APPROVED") return "border-[var(--success-foreground)]/25 bg-[var(--success)]/35";
+  if (status === "SENT") return "border-[var(--warning-foreground)]/25 bg-[var(--warning)]/35";
+  if (status === "REJECTED") return "border-[var(--error-text)]/25 bg-[var(--error-surface)]/45";
   return "border-border bg-card";
 }
 
@@ -195,7 +194,7 @@ export default function MyContractsPage() {
       {success && (
         <div
           role="status"
-          className="flex items-center gap-2 rounded-lg border border-emerald-500/30 bg-emerald-500/10 p-4 text-emerald-700 dark:text-emerald-300"
+          className="flex items-center gap-2 rounded-lg border border-[var(--success-foreground)]/25 bg-[var(--success)] p-4 text-[var(--success-foreground)]"
         >
           <CheckCircle2 className="h-5 w-5" />
           {success}
@@ -204,16 +203,28 @@ export default function MyContractsPage() {
       {error && (
         <div
           role="alert"
-          className="flex items-center gap-2 rounded-lg border border-red-500/30 bg-red-500/10 p-4 text-red-700 dark:text-red-300"
+          className="flex items-center gap-2 rounded-lg border border-[var(--error-text)]/25 bg-[var(--error-surface)] p-4 text-[var(--error-text)]"
         >
           <XCircle className="h-5 w-5" />
           {error}
         </div>
       )}
       {loading ? (
-        <div className="flex min-h-48 items-center justify-center gap-3 text-muted-foreground">
-          <Loader2 className="h-5 w-5 animate-spin" />
-          Cargando tus contratos…
+        <div role="status" aria-label="Cargando tus contratos" aria-busy="true" className="grid gap-5 lg:grid-cols-2">
+          <span className="sr-only">Cargando tus contratos…</span>
+          {Array.from({ length: 2 }, (_, idx) => (
+            <div key={idx} aria-hidden="true" className="space-y-4 rounded-2xl border border-border bg-card p-6 shadow-sm">
+              <div className="flex items-start justify-between gap-4">
+                <div className="space-y-2">
+                  <div className="shimmer-loading h-5 w-44 rounded-md" />
+                  <div className="shimmer-loading h-4 w-52 rounded-md" />
+                </div>
+                <div className="shimmer-loading h-6 w-20 rounded-full" />
+              </div>
+              <div className="shimmer-loading h-12 rounded-xl" />
+              <div className="shimmer-loading h-9 w-36 rounded-lg" />
+            </div>
+          ))}
         </div>
       ) : contracts.length === 0 ? (
         <div className="rounded-xl border border-dashed border-border p-12 text-center text-muted-foreground">
@@ -231,7 +242,7 @@ export default function MyContractsPage() {
                 <section
                   id={`contract-${contract.id}`}
                   key={contract.id}
-                  className={`rounded-2xl border p-6 shadow-sm transition-all ${tone(contract.status)} ${linkedContractId === contract.id ? "ring-2 ring-primary/40" : ""}`}
+                  className={`rounded-2xl border p-6 shadow-sm transition-[box-shadow,border-color,background-color] duration-200 ${tone(contract.status)} ${linkedContractId === contract.id ? "ring-2 ring-primary/40" : ""}`}
                 >
                   <div className="flex items-start justify-between gap-4">
                     <div className="flex items-start gap-3.5">
@@ -245,12 +256,12 @@ export default function MyContractsPage() {
                         <p className="mt-0.5 flex items-center gap-1.5 text-sm text-muted-foreground">
                           <CalendarDays className="h-3.5 w-3.5" />
                           Desde {new Date(contract.startDate).toLocaleDateString("es-PE")} ·{" "}
-                          <strong className="text-foreground">S/ {Number(contract.agreedSalary).toFixed(2)} / mes</strong>
+                          <strong className="tabular-nums text-foreground">S/ {Number(contract.agreedSalary).toFixed(2)} / mes</strong>
                         </p>
                       </div>
                     </div>
                     <span className="inline-flex items-center gap-1.5 rounded-full border border-border/60 bg-background/80 px-3 py-1 text-xs font-semibold">
-                      {contract.status === "APPROVED" && <ShieldCheck className="h-3.5 w-3.5 text-emerald-600" />}
+                      {contract.status === "APPROVED" && <ShieldCheck className="h-3.5 w-3.5 text-[var(--success-foreground)]" />}
                       {labels[contract.status] || contract.status}
                     </span>
                   </div>
@@ -263,7 +274,7 @@ export default function MyContractsPage() {
                     <div className={stepIdx >= 2 ? "text-primary" : "text-muted-foreground"}>
                       2. Firmado
                     </div>
-                    <div className={stepIdx >= 3 ? "text-emerald-600 dark:text-emerald-400" : "text-muted-foreground"}>
+                    <div className={stepIdx >= 3 ? "text-[var(--success-foreground)]" : "text-muted-foreground"}>
                       3. Aprobado
                     </div>
                   </div>
@@ -274,7 +285,7 @@ export default function MyContractsPage() {
                     </p>
                   )}
                   {contract.rejectionReason && (
-                    <p className="mt-3 rounded-lg bg-red-500/10 p-3 text-sm text-red-700 dark:text-red-300">
+                    <p className="mt-3 rounded-lg bg-[var(--error-surface)] p-3 text-sm text-[var(--error-text)]">
                       <strong>Observación:</strong> {contract.rejectionReason}
                     </p>
                   )}

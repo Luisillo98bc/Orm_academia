@@ -519,7 +519,7 @@ function StudentClassroom({ cohortId }: { cohortId: string }) {
               <div role="progressbar" aria-label="Tu progreso" aria-valuenow={progressPercent} className="mt-1.5 h-1.5 overflow-hidden rounded-full bg-white/25 sm:mt-2">
                 <div className="h-full rounded-full bg-teal-300 transition-[width]" style={{ width: `${progressPercent}%` }} />
               </div>
-              <p className="mt-1.5 text-xs text-slate-200 sm:mt-2">{progress.completedModules} de {progress.modules} módulos completados</p>
+              <p className="mt-1.5 text-xs text-[var(--on-hero)]/85 sm:mt-2">{progress.completedModules} de {progress.modules} módulos completados</p>
             </div>
           )}
         </ClassroomHeader>
@@ -708,20 +708,20 @@ function StudentClassroom({ cohortId }: { cohortId: string }) {
                 {/* Progress KPIs */}
                 <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
                   <div className="p-4 rounded-xl border border-border/50 bg-card text-center">
-                    <p className="text-3xl font-bold text-primary">{progress.progressPercent}%</p>
+                    <p className="text-3xl font-bold tabular-nums text-primary">{progress.progressPercent}%</p>
                     <p className="text-xs text-muted-foreground mt-1">Completado</p>
-                    <div className="h-2 bg-muted rounded-full mt-2"><div className="h-full bg-primary rounded-full transition-all" style={{ width: `${progress.progressPercent}%` }} /></div>
+                    <div className="h-2 bg-muted rounded-full mt-2"><div className="h-full bg-primary rounded-full transition-[width] duration-300 ease-[var(--ease-out)]" style={{ width: `${progress.progressPercent}%` }} /></div>
                   </div>
                   <div className="p-4 rounded-xl border border-border/50 bg-card text-center">
-                    <p className="text-3xl font-bold text-emerald-500">{progress.averageScore}</p>
+                    <p className="text-3xl font-bold tabular-nums text-[var(--success-foreground)]">{progress.averageScore}</p>
                     <p className="text-xs text-muted-foreground mt-1">Nota Promedio</p>
                   </div>
                   <div className="p-4 rounded-xl border border-border/50 bg-card text-center">
-                    <p className="text-3xl font-bold text-primary">{progress.attendance.rate}%</p>
+                    <p className="text-3xl font-bold tabular-nums text-primary">{progress.attendance.rate}%</p>
                     <p className="text-xs text-muted-foreground mt-1">Asistencia</p>
                   </div>
                   <div className="p-4 rounded-xl border border-border/50 bg-card text-center">
-                    <p className="text-3xl font-bold">{progress.completedModules}/{progress.modules}</p>
+                    <p className="text-3xl font-bold tabular-nums">{progress.completedModules}/{progress.modules}</p>
                     <p className="text-xs text-muted-foreground mt-1">Módulos</p>
                   </div>
                 </div>
@@ -806,9 +806,9 @@ function StudentClassroom({ cohortId }: { cohortId: string }) {
                     )}
                   </div>
                   <div className="flex items-center gap-4 mt-3 text-xs text-muted-foreground">
-                    <span className="flex items-center gap-1"><span className="w-3 h-3 rounded bg-emerald-500/20" /> Presente</span>
-                    <span className="flex items-center gap-1"><span className="w-3 h-3 rounded bg-amber-500/20" /> Justificado</span>
-                    <span className="flex items-center gap-1"><span className="w-3 h-3 rounded bg-red-500/20" /> Ausente</span>
+                    <span className="flex items-center gap-1"><span className="w-3 h-3 rounded bg-[var(--success)] border border-[var(--success-foreground)]/30" /> Presente</span>
+                    <span className="flex items-center gap-1"><span className="w-3 h-3 rounded bg-[var(--warning)] border border-[var(--warning-foreground)]/30" /> Justificado</span>
+                    <span className="flex items-center gap-1"><span className="w-3 h-3 rounded bg-[var(--error-surface)] border border-[var(--error-text)]/30" /> Ausente</span>
                   </div>
                 </div>
               </>

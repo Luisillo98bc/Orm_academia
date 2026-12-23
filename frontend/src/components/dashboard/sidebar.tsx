@@ -187,7 +187,7 @@ export function Sidebar({
             />
             {!isCompact && (
               <span className="flex min-w-0 flex-col leading-tight">
-                <span className="truncate text-[1.05rem]">{brand?.academyName || ACADEMY_NAME}</span>
+                <span title={brand?.academyName || ACADEMY_NAME} className="truncate text-[1.05rem]">{brand?.academyName || ACADEMY_NAME}</span>
                 <span className="text-[0.65rem] font-medium uppercase tracking-[0.16em] text-primary-foreground/55">
                   Campus virtual
                 </span>
@@ -323,7 +323,7 @@ export function Sidebar({
                                   isActive ? "text-accent-foreground" : "text-primary-foreground/65 group-hover:text-white",
                                 )}
                               />
-                              <span className="flex-1 truncate">{link.name}</span>
+                              <span title={link.name} className="flex-1 truncate">{link.name}</span>
                               {pendingCount > 0 && (
                                 <span
                                   title="Pendientes al abrir el panel"
@@ -445,7 +445,7 @@ export function Sidebar({
                     )}
                   </div>
                   <div className="overflow-hidden">
-                    <p className="truncate text-sm font-semibold transition-colors group-hover:text-[var(--hero-accent)]">
+                    <p title={displayName} className="truncate text-sm font-semibold transition-colors group-hover:text-[var(--hero-accent)]">
                       {displayName}
                     </p>
                     <p className="truncate text-xs text-primary-foreground/60" title={user.email}>

@@ -37,6 +37,7 @@ export class DirectMessagesService {
           roles: { select: { role: { select: { name: true } } } },
         },
         orderBy: { firstName: 'asc' },
+        take: 500,
       });
       return users.map((u) => ({
         ...u,

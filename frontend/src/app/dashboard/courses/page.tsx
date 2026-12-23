@@ -46,7 +46,7 @@ import { toast } from "sonner";
 const LEVEL_LABELS: Record<string, { label: string; class: string }> = {
   BEGINNER: {
     label: "Desde cero",
-    class: "border-emerald-500/20 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300",
+    class: "border-[var(--success-foreground)]/20 bg-[var(--success)] text-[var(--success-foreground)]",
   },
   INTERMEDIATE: {
     label: "Intermedio",
@@ -395,9 +395,9 @@ export default function CoursesPage() {
         <div className="rounded-2xl border border-border/60 bg-card p-4 transition-colors hover:border-primary/30">
           <div className="flex items-center justify-between text-muted-foreground">
             <span className="text-xs font-medium">Publicados en Web</span>
-            <CheckCircle2 className="h-4 w-4 text-emerald-600 dark:text-emerald-400" />
+            <CheckCircle2 className="h-4 w-4 text-[var(--success-foreground)]" />
           </div>
-          <p className="mt-2 text-2xl font-bold tabular-nums text-emerald-600 dark:text-emerald-400">
+          <p className="mt-2 text-2xl font-bold tabular-nums text-[var(--success-foreground)]">
             {metrics.published}
           </p>
           <p className="mt-0.5 text-xs text-muted-foreground">Visibles para postulantes</p>
@@ -500,7 +500,7 @@ export default function CoursesPage() {
             <button
               type="button"
               onClick={() => setViewMode("table")}
-              className={`rounded-lg p-1.5 transition-colors ${
+              className={`inline-flex min-h-9 min-w-9 items-center justify-center rounded-lg p-1.5 transition-colors sm:min-h-0 sm:min-w-0 ${
                 viewMode === "table"
                   ? "bg-background text-foreground shadow-sm"
                   : "text-muted-foreground hover:text-foreground"
@@ -513,7 +513,7 @@ export default function CoursesPage() {
             <button
               type="button"
               onClick={() => setViewMode("grid")}
-              className={`rounded-lg p-1.5 transition-colors ${
+              className={`inline-flex min-h-9 min-w-9 items-center justify-center rounded-lg p-1.5 transition-colors sm:min-h-0 sm:min-w-0 ${
                 viewMode === "grid"
                   ? "bg-background text-foreground shadow-sm"
                   : "text-muted-foreground hover:text-foreground"
@@ -624,10 +624,10 @@ export default function CoursesPage() {
                             )}
                           </div>
                           <div className="min-w-0">
-                            <p className="truncate font-semibold text-foreground group-hover:text-primary transition-colors">
+                            <p title={course.name} className="truncate font-semibold text-foreground group-hover:text-primary transition-colors">
                               {course.name}
                             </p>
-                            {missingFields(course).length > 0 && <p className="mt-1 text-xs text-amber-700 dark:text-amber-400">Por completar: {missingFields(course).join(", ")}</p>}
+                            {missingFields(course).length > 0 && <p className="mt-1 text-xs text-[var(--warning-foreground)]">Por completar: {missingFields(course).join(", ")}</p>}
                             <p className="mt-0.5 flex items-center gap-1.5 text-xs text-muted-foreground">
                               <span className="font-mono text-[11px] font-medium uppercase tracking-wider text-primary/80">
                                 {course.code}
@@ -635,7 +635,7 @@ export default function CoursesPage() {
                               {course.description && (
                                 <>
                                   <span>•</span>
-                                  <span className="truncate max-w-[280px]">
+                                  <span title={course.description} className="truncate max-w-[280px]">
                                     {course.description}
                                   </span>
                                 </>
@@ -695,9 +695,9 @@ export default function CoursesPage() {
                           type="button"
                           disabled={togglingPublishId === course.id}
                           onClick={() => handleTogglePublish(course)}
-                          className={`inline-flex items-center gap-1.5 rounded-full px-2.5 py-0.5 text-[11px] font-semibold transition-all ${
+                          className={`inline-flex items-center gap-1.5 rounded-full px-2.5 py-0.5 text-[11px] font-semibold transition-colors ${
                             course.isPublished
-                              ? "bg-emerald-500/10 text-emerald-700 hover:bg-emerald-500/20 dark:text-emerald-300"
+                              ? "bg-[var(--success)] text-[var(--success-foreground)] hover:opacity-90"
                               : "bg-muted text-muted-foreground hover:bg-muted/80"
                           }`}
                           title="Clic para cambiar visibilidad pública"
@@ -707,7 +707,7 @@ export default function CoursesPage() {
                           ) : (
                             <span
                               className={`h-1.5 w-1.5 rounded-full ${
-                                course.isPublished ? "bg-emerald-500" : "bg-muted-foreground/60"
+                                course.isPublished ? "bg-[var(--success-foreground)]" : "bg-muted-foreground/60"
                               }`}
                             />
                           )}
@@ -792,7 +792,7 @@ export default function CoursesPage() {
             return (
               <div
                 key={course.id}
-                className="group relative flex flex-col justify-between overflow-hidden rounded-2xl border border-border/60 bg-card p-4 shadow-sm transition-all hover:border-primary/40 hover:shadow-md"
+                className="group relative flex flex-col justify-between overflow-hidden rounded-2xl border border-border/60 bg-card p-4 shadow-sm transition-[border-color,box-shadow] duration-200 hover:border-primary/40 hover:shadow-md"
               >
                 <div>
                   {/* Portada */}
@@ -824,8 +824,8 @@ export default function CoursesPage() {
                         disabled={togglingPublishId === course.id}
                         className={`rounded-full px-2 py-0.5 text-[10px] font-semibold backdrop-blur-md transition-colors ${
                           course.isPublished
-                            ? "bg-emerald-600/90 text-white"
-                            : "bg-black/60 text-white/80"
+                            ? "bg-[var(--success)] text-[var(--success-foreground)]"
+                            : "bg-black/60 text-white/90"
                         }`}
                       >
                         {course.isPublished ? "Publicado" : "Borrador"}
@@ -841,7 +841,7 @@ export default function CoursesPage() {
                     <h3 className="mt-1 font-semibold text-foreground group-hover:text-primary transition-colors">
                       {course.name}
                     </h3>
-                    {missingFields(course).length > 0 && <p className="mt-1 text-xs text-amber-700 dark:text-amber-400">Por completar: {missingFields(course).join(", ")}</p>}
+                    {missingFields(course).length > 0 && <p className="mt-1 text-xs text-[var(--warning-foreground)]">Por completar: {missingFields(course).join(", ")}</p>}
                     {course.description && (
                       <p className="mt-1 line-clamp-2 text-xs text-muted-foreground">
                         {course.description}

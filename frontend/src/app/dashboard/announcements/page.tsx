@@ -254,22 +254,22 @@ export default function AnnouncementsPage() {
   const getTypeIcon = (t: string) => {
     switch (t) {
       case "warning":
-        return <AlertTriangle className="h-5 w-5 text-amber-500" />;
+        return <AlertTriangle className="h-5 w-5 text-[var(--warning-foreground)]" />;
       case "success":
-        return <CheckCircle className="h-5 w-5 text-green-500" />;
+        return <CheckCircle className="h-5 w-5 text-[var(--success-foreground)]" />;
       default:
-        return <Info className="h-5 w-5 text-primary" />;
+        return <Info className="h-5 w-5 text-[var(--info-foreground)]" />;
     }
   };
 
   const getTypeStyle = (t: string) => {
     switch (t) {
       case "warning":
-        return "border-amber-500/20 bg-amber-500/5";
+        return "border-[var(--warning-foreground)]/20 bg-[var(--warning)]/45";
       case "success":
-        return "border-green-500/20 bg-green-500/5";
+        return "border-[var(--success-foreground)]/20 bg-[var(--success)]/45";
       default:
-        return "border-primary/20 bg-primary/5";
+        return "border-[var(--info-foreground)]/20 bg-[var(--info)]/35";
     }
   };
 
@@ -286,9 +286,21 @@ export default function AnnouncementsPage() {
 
   if (loading) {
     return (
-      <div className="flex flex-col items-center justify-center min-h-[60vh] gap-4">
-        <Loader2 className="h-10 w-10 animate-spin text-primary" />
-        <p className="text-muted-foreground animate-pulse">Cargando anuncios...</p>
+      <div role="status" aria-label="Cargando anuncios" aria-busy="true" className="space-y-6">
+        <span className="sr-only">Cargando anuncios...</span>
+        <div aria-hidden="true" className="space-y-2">
+          <div className="shimmer-loading h-7 w-56 rounded-lg" />
+          <div className="shimmer-loading h-4 w-80 rounded-md" />
+        </div>
+        <div aria-hidden="true" className="space-y-4">
+          {Array.from({ length: 3 }, (_, idx) => (
+            <div key={idx} className="space-y-3 rounded-2xl border border-border bg-card p-6">
+              <div className="shimmer-loading h-5 w-1/3 rounded-md" />
+              <div className="shimmer-loading h-4 w-full rounded-md" />
+              <div className="shimmer-loading h-4 w-2/3 rounded-md" />
+            </div>
+          ))}
+        </div>
       </div>
     );
   }
@@ -311,13 +323,13 @@ export default function AnnouncementsPage() {
 
       {/* Alerts */}
       {success && (
-        <div className="flex items-center gap-2 p-4 text-green-600 bg-green-100 rounded-xl dark:bg-green-900/30 dark:text-green-400 animate-in fade-in">
+        <div role="status" className="flex items-center gap-2 rounded-xl border border-[var(--success-foreground)]/20 bg-[var(--success)] p-4 text-[var(--success-foreground)]">
           <CheckCircle2 className="h-5 w-5 shrink-0" />
           <p>{success}</p>
         </div>
       )}
       {error && (
-        <div className="flex items-center gap-2 p-4 text-red-600 bg-red-100 rounded-xl dark:bg-red-900/30 dark:text-red-400 animate-in fade-in">
+        <div role="alert" className="flex items-center gap-2 rounded-xl border border-[var(--error-text)]/20 bg-[var(--error-surface)] p-4 text-[var(--error-text)]">
           <AlertCircle className="h-5 w-5 shrink-0" />
           <p>{error}</p>
         </div>
@@ -547,7 +559,7 @@ export default function AnnouncementsPage() {
           {visibleAnnouncements.map((ann) => (
             <div
               key={ann.id}
-              className={`rounded-2xl border p-5 md:p-6 flex gap-4 transition-all hover:shadow-lg ${getTypeStyle(ann.type)}`}
+              className={`rounded-2xl border p-5 md:p-6 flex gap-4 transition-shadow duration-200 hover:shadow-lg ${getTypeStyle(ann.type)}`}
             >
               <div className="mt-0.5 shrink-0">{getTypeIcon(ann.type)}</div>
               <div className="flex-1 min-w-0">
@@ -609,7 +621,7 @@ export default function AnnouncementsPage() {
                   {ann.showOnLanding && (
                     <>
                       <span>•</span>
-                      <span className="inline-flex items-center gap-1 text-emerald-600 bg-emerald-50 px-2.5 py-0.5 rounded-full dark:bg-emerald-900/30 dark:text-emerald-400 font-semibold">
+                      <span className="inline-flex items-center gap-1 rounded-full bg-[var(--success)] px-2.5 py-0.5 font-semibold text-[var(--success-foreground)]">
                         <Globe className="h-3 w-3" />
                         Landing ({ann.ctaUrl || "/#cursos"})
                       </span>

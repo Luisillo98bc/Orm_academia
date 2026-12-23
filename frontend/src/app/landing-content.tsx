@@ -898,7 +898,7 @@ export default function LandingContent({ initialSettings }: { initialSettings: P
                           onClick={() =>
                             setQuizLevel(lvl.id as "BEGINNER" | "INTERMEDIATE" | "ADVANCED")
                           }
-                          className={`cursor-pointer rounded-xl border px-3.5 py-3 text-xs font-bold transition-all ${
+                          className={`cursor-pointer rounded-xl border px-3.5 py-3 text-xs font-bold transition-colors ${
                             quizLevel === lvl.id
                               ? "border-primary bg-primary text-primary-foreground"
                               : "border-border bg-card text-foreground hover:border-primary/50 hover:bg-muted"
@@ -926,7 +926,7 @@ export default function LandingContent({ initialSettings }: { initialSettings: P
                           aria-pressed={quizInterest === id}
                           type="button"
                           onClick={() => setQuizInterest(id as "DEV" | "DESIGN" | "DATA" | "TECH")}
-                          className={`cursor-pointer flex flex-col items-center gap-2 rounded-xl border p-3.5 text-center text-xs font-bold transition-all ${
+                          className={`cursor-pointer flex flex-col items-center gap-2 rounded-xl border p-3.5 text-center text-xs font-bold transition-colors ${
                             quizInterest === id
                               ? "border-primary bg-primary text-primary-foreground"
                               : "border-border bg-card text-foreground hover:border-primary/50 hover:bg-muted"

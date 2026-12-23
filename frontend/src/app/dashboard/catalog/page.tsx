@@ -112,7 +112,28 @@ export default function CatalogPage() {
   }, [cohorts, level, price, search]);
 
   if (loading) {
-    return <div className="flex justify-center p-12"><Loader2 className="h-8 w-8 animate-spin text-primary" /></div>;
+    return (
+      <div role="status" aria-label="Cargando cursos disponibles" aria-busy="true" className="space-y-6">
+        <span className="sr-only">Cargando cursos disponibles…</span>
+        <div aria-hidden="true" className="space-y-2">
+          <div className="shimmer-loading h-7 w-56 rounded-lg" />
+          <div className="shimmer-loading h-4 w-96 max-w-full rounded-md" />
+        </div>
+        <div aria-hidden="true" className="grid grid-cols-1 gap-6 md:grid-cols-2 lg:grid-cols-3">
+          {Array.from({ length: 3 }, (_, idx) => (
+            <div key={idx} className="overflow-hidden rounded-2xl border border-border bg-card">
+              <div className="shimmer-loading h-44 w-full" />
+              <div className="space-y-3 p-5">
+                <div className="shimmer-loading h-5 w-28 rounded-full" />
+                <div className="shimmer-loading h-5 w-3/4 rounded-md" />
+                <div className="shimmer-loading h-12 rounded-xl" />
+                <div className="shimmer-loading h-10 rounded-xl" />
+              </div>
+            </div>
+          ))}
+        </div>
+      </div>
+    );
   }
 
   return (
@@ -146,7 +167,7 @@ export default function CatalogPage() {
             return (
               <article
                 key={cls.id}
-                className="group relative flex flex-col overflow-hidden rounded-2xl border border-border/75 bg-card shadow-[0_12px_36px_-18px_rgba(15,23,42,0.16)] transition-all duration-300 hover:border-primary/40 hover:shadow-[0_24px_48px_-18px_rgba(15,23,42,0.26)]"
+                className="group relative flex flex-col overflow-hidden rounded-2xl border border-border/75 bg-card shadow-sm transition-[border-color,box-shadow] duration-200 ease-[var(--ease-out)] hover:border-primary/40 hover:shadow-lg"
               >
                 {/* Cover Header */}
                 <div className="relative h-44 overflow-hidden bg-muted">
@@ -184,7 +205,7 @@ export default function CatalogPage() {
                           {meta.code}
                         </span>
                       )}
-                      <span className="truncate rounded-md bg-brand-ink/70 px-2 py-0.5 text-xs lg:text-[0.8125rem] font-medium text-white backdrop-blur-md">
+                      <span title={meta.group} className="truncate rounded-md bg-[var(--hero-surface)]/80 px-2 py-0.5 text-xs lg:text-[0.8125rem] font-medium text-[var(--on-hero)] backdrop-blur-md">
                         {meta.group}
                       </span>
                     </div>
@@ -198,10 +219,10 @@ export default function CatalogPage() {
                 {/* Body */}
                 <div className="flex flex-1 flex-col p-5">
                   <AcademicAreaBadge courseName={cls.course?.name || cls.courseName || cls.name} className="mb-2" />
-                  <h3 className="text-lg font-bold leading-snug tracking-tight text-foreground transition-colors group-hover:text-primary line-clamp-1">
+                  <h3 title={cls.course?.name || cls.name} className="text-lg font-bold leading-snug tracking-tight text-foreground transition-colors group-hover:text-primary line-clamp-1">
                     {cls.course?.name || cls.name}
                   </h3>
-                  <p className="mt-1 truncate text-xs text-muted-foreground">Edición: {cls.name}</p>
+                  <p title={cls.name} className="mt-1 truncate text-xs text-muted-foreground">Edición: {cls.name}</p>
 
                   <div className="mt-4 grid grid-cols-2 gap-2.5 rounded-xl border border-border/60 bg-muted/35 p-2.5">
                     <div className="flex items-center gap-2 min-w-0">
@@ -210,7 +231,7 @@ export default function CatalogPage() {
                       </div>
                       <div className="min-w-0">
                         <p className="text-xs lg:text-[0.8125rem] font-bold uppercase tracking-wider text-muted-foreground">Docente</p>
-                        <p className="truncate text-xs font-semibold text-foreground">{teacherNames}</p>
+                        <p title={teacherNames} className="truncate text-xs font-semibold text-foreground">{teacherNames}</p>
                       </div>
                     </div>
                     <div className="flex items-center gap-2 min-w-0">
@@ -219,19 +240,19 @@ export default function CatalogPage() {
                       </div>
                       <div className="min-w-0">
                         <p className="text-xs lg:text-[0.8125rem] font-bold uppercase tracking-wider text-muted-foreground">Inicio</p>
-                        <p className="truncate text-xs font-semibold text-foreground">
+                        <p title={cls.startDate ? formatCourseDate(cls.startDate) : "Por definir"} className="truncate text-xs font-semibold tabular-nums text-foreground">
                           {cls.startDate ? formatCourseDate(cls.startDate) : "Por definir"}
                         </p>
                       </div>
                     </div>
                   </div>
 
-                  <div className="mt-3 flex items-center justify-between rounded-xl border border-border/40 bg-background/60 px-3 py-2 text-xs text-muted-foreground">
-                    <span className="inline-flex items-center gap-1.5 font-medium text-foreground">
+                  <div className="mt-3 flex items-center justify-between gap-2 rounded-xl border border-border/40 bg-background/60 px-3 py-2 text-xs text-muted-foreground">
+                    <span className="inline-flex shrink-0 items-center gap-1.5 font-medium text-foreground">
                       <MonitorPlay className="h-3.5 w-3.5 text-primary" />
                       {cls.modality === "ONLINE" ? "Clases en vivo" : cls.modality || "Modalidad virtual"}
                     </span>
-                    <span className="truncate">{cls.schedule || "Horario flexible"}</span>
+                    <span title={cls.schedule || "Horario flexible"} className="truncate">{cls.schedule || "Horario flexible"}</span>
                   </div>
                 </div>
 

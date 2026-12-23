@@ -86,9 +86,9 @@ export default function RrhhDashboardPage() {
 
   if (error) {
     return (
-      <div className="flex flex-col items-center justify-center min-h-[60vh] gap-4">
-        <AlertCircle className="h-10 w-10 text-red-500" />
-        <p className="text-red-500">{error}</p>
+      <div role="alert" className="flex flex-col items-center justify-center min-h-[60dvh] gap-4">
+        <AlertCircle className="h-10 w-10 text-[var(--error-text)]" />
+        <p className="text-[var(--error-text)]">{error}</p>
         <Button onClick={loadStats} variant="outline">
           Reintentar
         </Button>
@@ -117,7 +117,7 @@ export default function RrhhDashboardPage() {
             </h3>
             <Users className="h-4 w-4 text-primary" />
           </div>
-          <div className="text-2xl font-bold">{stats?.totalWorkers || 0}</div>
+          <div className="text-2xl font-bold tabular-nums">{stats?.totalWorkers || 0}</div>
           <p className="text-xs text-muted-foreground mt-1">
             {stats?.activeWorkers || 0} activos, {stats?.onVacation || 0} en vacaciones
           </p>
@@ -128,9 +128,9 @@ export default function RrhhDashboardPage() {
             <h3 className="tracking-tight text-sm font-medium text-muted-foreground">
               Nómina Pagada
             </h3>
-            <DollarSign className="h-4 w-4 text-emerald-500" />
+            <DollarSign className="h-4 w-4 text-[var(--success-foreground)]" />
           </div>
-          <div className="text-2xl font-bold">
+          <div className="text-2xl font-bold tabular-nums">
             S/ {moneyToNumber(stats?.totalPayrollPaid).toLocaleString("es-PE", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
           </div>
           <p className="text-xs text-muted-foreground mt-1">
@@ -143,9 +143,9 @@ export default function RrhhDashboardPage() {
             <h3 className="tracking-tight text-sm font-medium text-muted-foreground">
               Nóminas Pendientes
             </h3>
-            <Clock className="h-4 w-4 text-amber-500" />
+            <Clock className="h-4 w-4 text-[var(--warning-foreground)]" />
           </div>
-          <div className="text-2xl font-bold text-amber-500">
+          <div className="text-2xl font-bold tabular-nums text-[var(--warning-foreground)]">
             {stats?.pendingPayrolls || 0}
           </div>
           <p className="text-xs text-muted-foreground mt-1">
@@ -160,7 +160,7 @@ export default function RrhhDashboardPage() {
             </h3>
             <FileText className="h-4 w-4 text-primary" />
           </div>
-          <div className="text-2xl font-bold">
+          <div className="text-2xl font-bold tabular-nums">
               {stats?.activeContracts || 0}
           </div>
           <p className="text-xs text-muted-foreground mt-1">
@@ -175,7 +175,7 @@ export default function RrhhDashboardPage() {
           <div className="border-b p-6 flex flex-row items-center justify-between bg-muted/20">
             <div>
               <h3 className="font-semibold flex items-center gap-2">
-                <AlertCircle className="h-4 w-4 text-amber-500" />
+                <AlertCircle className="h-4 w-4 text-[var(--warning-foreground)]" />
                 Contratos Próximos a Vencer
               </h3>
               <p className="text-sm text-muted-foreground">
@@ -200,7 +200,7 @@ export default function RrhhDashboardPage() {
                       </p>
                     </div>
                     <div className="text-right">
-                      <p className="text-sm font-semibold text-amber-600 dark:text-amber-400">
+                      <p className="text-sm font-semibold tabular-nums text-[var(--warning-foreground)]">
                         {new Date(contract.endDate).toLocaleDateString("es-ES")}
                       </p>
                       <Button 
@@ -217,7 +217,7 @@ export default function RrhhDashboardPage() {
               </div>
             ) : (
               <div className="flex flex-col items-center justify-center p-12 text-center">
-                <CheckCircle2 className="h-10 w-10 text-emerald-500/50 mb-3" />
+                <CheckCircle2 className="h-10 w-10 text-[var(--success-foreground)]/60 mb-3" />
                 <p className="text-muted-foreground font-medium">Todo en orden</p>
                 <p className="text-sm text-muted-foreground">
                   No hay contratos próximos a vencer.

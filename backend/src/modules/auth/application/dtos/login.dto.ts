@@ -25,6 +25,7 @@ export class LoginDto {
   })
   @IsEmail({}, { message: 'El email debe tener un formato válido' })
   @IsNotEmpty({ message: 'El email es requerido' })
+  @MaxLength(255)
   readonly email: string;
 
   @ApiProperty({

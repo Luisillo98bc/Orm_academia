@@ -149,7 +149,7 @@ export default function StudentCoursesPage() {
           return (
             <article
               key={cls.id}
-              className="group relative flex flex-col overflow-hidden rounded-2xl border border-border/75 bg-card shadow-[0_12px_36px_-18px_rgba(15,23,42,0.16)] transition-all duration-300 hover:border-primary/40 hover:shadow-[0_24px_48px_-18px_rgba(15,23,42,0.26)]"
+              className="group relative flex flex-col overflow-hidden rounded-2xl border border-border/75 bg-card shadow-sm transition-[border-color,box-shadow] duration-200 ease-[var(--ease-out)] hover:border-primary/40 hover:shadow-lg"
             >
               {/* Cover Header */}
               <div className="relative h-44 overflow-hidden bg-muted">
@@ -196,7 +196,7 @@ export default function StudentCoursesPage() {
                         {meta.code}
                       </span>
                     )}
-                    <span className="truncate rounded-md bg-brand-ink/60 px-2 py-0.5 text-[11px] font-medium text-slate-200 backdrop-blur-md">
+                    <span title={meta.group} className="truncate rounded-md bg-[var(--hero-surface)]/80 px-2 py-0.5 text-[11px] font-medium text-[var(--on-hero)] backdrop-blur-md">
                       {meta.group}
                     </span>
                   </div>
@@ -210,10 +210,10 @@ export default function StudentCoursesPage() {
               {/* Body */}
               <div className="flex flex-1 flex-col p-5">
                 <AcademicAreaBadge courseName={cls.course?.name || cls.courseName || cls.name} className="mb-2" />
-                <h3 className="text-lg font-bold leading-snug tracking-tight text-foreground transition-colors group-hover:text-primary line-clamp-1">
+                <h3 title={cls.course?.name || cls.name} className="text-lg font-bold leading-snug tracking-tight text-foreground transition-colors group-hover:text-primary line-clamp-1">
                   {cls.course?.name || cls.name}
                 </h3>
-                <p className="mt-1 truncate text-xs text-muted-foreground">Edición: {cls.name}</p>
+                <p title={cls.name} className="mt-1 truncate text-xs text-muted-foreground">Edición: {cls.name}</p>
 
                 {/* Bento Metadata */}
                 <div className="mt-4 grid grid-cols-2 gap-2.5 rounded-xl border border-border/60 bg-muted/35 p-2.5">
@@ -223,7 +223,7 @@ export default function StudentCoursesPage() {
                     </div>
                     <div className="min-w-0">
                       <p className="text-[10px] font-bold uppercase tracking-wider text-muted-foreground">Docente</p>
-                      <p className="truncate text-xs font-semibold text-foreground">{teacherNames}</p>
+                      <p title={teacherNames} className="truncate text-xs font-semibold text-foreground">{teacherNames}</p>
                     </div>
                   </div>
                   <div className="flex items-center gap-2 min-w-0">
@@ -232,7 +232,7 @@ export default function StudentCoursesPage() {
                     </div>
                     <div className="min-w-0">
                       <p className="text-[10px] font-bold uppercase tracking-wider text-muted-foreground">Inicio</p>
-                      <p className="truncate text-xs font-semibold text-foreground">{formatShortDate(cls.startDate)}</p>
+                      <p title={formatShortDate(cls.startDate)} className="truncate text-xs font-semibold tabular-nums text-foreground">{formatShortDate(cls.startDate)}</p>
                     </div>
                   </div>
                 </div>
@@ -241,13 +241,13 @@ export default function StudentCoursesPage() {
                 <div className="mt-4 rounded-xl border border-border/50 bg-background/70 p-3">
                   <div className="mb-1.5 flex items-center justify-between text-xs">
                     <span className="font-semibold text-muted-foreground">Avance de la ruta</span>
-                    <span className="rounded-md bg-primary/10 px-1.5 py-0.5 text-[11px] font-bold text-primary">
+                    <span className="rounded-md bg-primary/10 px-1.5 py-0.5 text-[11px] font-bold tabular-nums text-primary">
                       {progressPct}%
                     </span>
                   </div>
                   <div className="h-2 overflow-hidden rounded-full bg-muted">
                     <div
-                      className="h-full rounded-full bg-primary transition-all duration-500"
+                      className="h-full rounded-full bg-primary transition-[width] duration-500 ease-[var(--ease-out)]"
                       style={{ width: `${Math.max(progressPct, 4)}%` }}
                     />
                   </div>

@@ -953,14 +953,14 @@ export default function ProspectsPage() {
               >
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <StatusBadge tone={crmToneMap[step].tone} icon={crmToneMap[step].icon}>{labels[step]}</StatusBadge>
-                  <span className="text-xs text-muted-foreground">
+                  <span className="text-xs tabular-nums text-muted-foreground">
                     {share}% del total
                   </span>
                 </div>
-                <p className="mt-3 text-2xl font-bold text-foreground">{count}</p>
+                <p className="mt-3 text-2xl font-bold tabular-nums text-foreground">{count}</p>
                 <div className="mt-3 h-1.5 overflow-hidden rounded-full bg-muted">
                   <div
-                    className="h-full rounded-full bg-primary transition-all"
+                    className="h-full rounded-full bg-primary transition-[width] duration-300 ease-[var(--ease-out)]"
                     style={{
                       width: `${share}%`,
                     }}
@@ -1059,8 +1059,26 @@ export default function ProspectsPage() {
       <div className="flex flex-wrap items-center justify-between gap-3"><div className="inline-flex max-w-full flex-wrap rounded-xl border border-border bg-card p-1" role="group" aria-label="Presentación de prospectos"><Button size="sm" variant={view === "list" ? "default" : "ghost"} aria-pressed={view === "list"} onClick={() => setView("list")}>Lista y ficha</Button><Button size="sm" variant={view === "board" ? "default" : "ghost"} aria-pressed={view === "board"} onClick={() => setView("board")}>Tablero por etapas</Button></div><div className="flex flex-wrap items-center gap-4"><label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={onlyDue} onChange={event => filterOverdue(event.target.checked)} />Solo seguimientos vencidos</label><label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={onlyUnassigned} onChange={event => filterUnassigned(event.target.checked)} />Solo nuevas sin responsable</label></div></div>
       {view === "board" && !loading && <section aria-label="Tablero comercial" className="space-y-3"><p className="text-xs text-muted-foreground tabular-nums">Mostrando {visibleItems.length} de los {total} resultados. Los filtros y la paginación también se aplican al tablero.</p><div className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-5">{(Object.keys(labels) as Status[]).map(status => <div key={status} className="min-w-0 rounded-xl border border-border bg-muted/40 p-3"><h2 className="mb-3 flex items-center justify-between !text-sm">{labels[status]}<span className="text-xs tabular-nums text-muted-foreground">{visibleItems.filter(item => item.status === status).length}</span></h2><div className="space-y-2">{visibleItems.filter(item => item.status === status).map(item => <button type="button" key={item.id} onClick={() => openProspect(item.id)} aria-haspopup={isCompact ? "dialog" : undefined} aria-pressed={selectedId === item.id} className={`w-full rounded-xl border bg-card p-3 text-left shadow-sm ${selectedId === item.id ? "border-primary ring-1 ring-primary/20" : "border-border hover:border-primary/40"}`}><p className="text-sm font-semibold">{item.name}</p><p className="mt-1 truncate text-xs text-muted-foreground">{item.cohort?.course.name || "Consulta general"}</p><p className={`mt-3 text-xs tabular-nums ${isDue(item) ? "font-semibold text-[var(--error-text)]" : "text-muted-foreground"}`}>{item.nextFollowUpAt ? `${isDue(item) ? "Vencido · " : "Contacto · "}${new Date(item.nextFollowUpAt).toLocaleDateString("es-PE")}` : "Sin seguimiento programado"}</p></button>)}{!visibleItems.some(item => item.status === status) && <p className="py-5 text-center text-xs text-muted-foreground">Sin registros en esta página</p>}</div></div>)}</div></section>}
       {loading ? (
-        <div className="flex h-64 items-center justify-center">
-          <Loader2 className="h-7 w-7 animate-spin text-primary" />
+        <div role="status" aria-label="Cargando prospectos" aria-busy="true" className="grid min-h-[400px] overflow-hidden rounded-2xl border border-border/70 bg-card shadow-sm lg:grid-cols-[0.85fr_1.15fr]">
+          <span className="sr-only">Cargando prospectos</span>
+          <div aria-hidden="true" className="divide-y divide-border/60 border-b border-border/70 lg:border-b-0 lg:border-r">
+            {Array.from({ length: 5 }, (_, idx) => (
+              <div key={idx} className="space-y-2.5 p-4">
+                <div className="flex items-center justify-between gap-3">
+                  <div className="shimmer-loading h-4 w-40 rounded-md" />
+                  <div className="shimmer-loading h-5 w-20 rounded-full" />
+                </div>
+                <div className="shimmer-loading h-3 w-32 rounded-md" />
+                <div className="shimmer-loading h-3 w-48 rounded-md" />
+              </div>
+            ))}
+          </div>
+          <div aria-hidden="true" className="hidden space-y-4 p-6 lg:block">
+            <div className="shimmer-loading h-6 w-1/2 rounded-lg" />
+            <div className="shimmer-loading h-4 w-1/3 rounded-md" />
+            <div className="shimmer-loading h-28 rounded-xl" />
+            <div className="shimmer-loading h-36 rounded-xl" />
+          </div>
         </div>
       ) : (
         <div className={`grid min-h-[400px] overflow-hidden rounded-2xl border border-border/70 bg-card shadow-sm ${view === "list" ? "lg:grid-cols-[0.85fr_1.15fr]" : ""}`}>
@@ -1083,8 +1101,8 @@ export default function ProspectsPage() {
                 >
                   <div className="flex items-start justify-between gap-3">
                     <div className="min-w-0">
-                      <p className="truncate font-semibold text-foreground">{p.name}</p>
-                      <p className="mt-0.5 truncate text-xs text-muted-foreground">
+                      <p className="truncate font-semibold text-foreground" title={p.name}>{p.name}</p>
+                      <p className="mt-0.5 truncate text-xs text-muted-foreground" title={p.cohort?.course.name || "Consulta general"}>
                         {p.cohort?.course.name || "Consulta general"}
                       </p>
                     </div>
@@ -1115,7 +1133,7 @@ export default function ProspectsPage() {
                       {sourceInfo.label}
                     </span>
                     {p.email && (
-                      <span className="flex items-center gap-1 truncate">
+                      <span className="flex min-w-0 items-center gap-1" title={p.email}>
                         <Mail className="h-3 w-3 shrink-0" />
                         <span className="truncate">{p.email}</span>
                       </span>

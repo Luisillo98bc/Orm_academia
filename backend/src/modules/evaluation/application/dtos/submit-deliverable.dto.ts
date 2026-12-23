@@ -54,5 +54,8 @@ export class SubmitDeliverableDto {
    */
   @IsString({ message: 'El comentario debe ser una cadena de texto' })
   @IsOptional()
+  @MaxLength(2000, {
+    message: 'El comentario no puede exceder 2000 caracteres',
+  })
   readonly comment?: string;
 }

@@ -189,6 +189,8 @@ export class RrhhService {
           select: { role: { select: { name: true } } },
         },
       },
+      orderBy: { firstName: 'asc' },
+      take: 300,
     });
   }
 
@@ -1188,6 +1190,7 @@ export class RrhhService {
       },
       where: { worker: { deletedAt: null } },
       orderBy: [{ period: 'desc' }, { worker: { user: { lastName: 'asc' } } }],
+      take: 5000,
     });
 
     const header =

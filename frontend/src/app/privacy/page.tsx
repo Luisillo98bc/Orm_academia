@@ -34,16 +34,16 @@ export default async function PrivacyPage() {
     ...sections,
   ];
   return (
-    <div className="min-h-screen bg-slate-50 py-16 text-slate-900 dark:bg-brand-ink dark:text-slate-100">
-      <article className="public-content max-w-4xl rounded-2xl border border-slate-200 bg-white p-8 shadow-sm dark:border-slate-800 dark:bg-brand-ink sm:p-12">
+    <div className="min-h-dvh bg-background py-16 text-foreground">
+      <article className="public-content max-w-4xl rounded-2xl border border-border bg-card p-8 shadow-sm sm:p-12">
         <p className="text-sm font-semibold uppercase tracking-[0.16em] text-primary">{academyName}</p>
-        <h1 className="mt-3 text-3xl font-semibold tracking-tight">Política de privacidad</h1>
-        <p className="mt-4 text-sm leading-7 text-slate-600 dark:text-slate-300">Versión vigente: 5 de septiembre de 2026</p>
-        <p className="mt-6 max-w-3xl text-sm leading-7 text-slate-700 dark:text-slate-200">Queremos que sepas qué información usamos, para qué la usamos y qué opciones tienes sobre ella. Este texto debe revisarse con asesoría legal antes de operar en jurisdicciones adicionales o tratar categorías especiales de datos.</p>
-        <div className="mt-8 space-y-7 text-sm leading-7 text-slate-700 dark:text-slate-200">
+        <h1 className="mt-3 text-3xl font-semibold tracking-tight text-foreground">Política de privacidad</h1>
+        <p className="mt-4 text-sm leading-7 text-muted-foreground">Versión vigente: 5 de septiembre de 2026</p>
+        <p className="mt-6 max-w-3xl text-sm leading-7 text-foreground/90">Queremos que sepas qué información usamos, para qué la usamos y qué opciones tienes sobre ella. Este texto debe revisarse con asesoría legal antes de operar en jurisdicciones adicionales o tratar categorías especiales de datos.</p>
+        <div className="mt-8 space-y-7 text-sm leading-7 text-foreground/90">
           {policySections.map(([title, body]) => (
             <section key={title}>
-              <h2 className="text-lg font-semibold text-slate-900 dark:text-white">{title}</h2>
+              <h2 className="text-lg font-semibold text-foreground">{title}</h2>
               <p className="mt-2">{body}</p>
             </section>
           ))}

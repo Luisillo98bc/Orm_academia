@@ -51,6 +51,9 @@ export class CreateEvaluationDto {
    */
   @IsString({ message: 'La descripción debe ser una cadena de texto' })
   @IsOptional()
+  @MaxLength(4000, {
+    message: 'La descripción no puede exceder 4000 caracteres',
+  })
   readonly description?: string;
 
   /**

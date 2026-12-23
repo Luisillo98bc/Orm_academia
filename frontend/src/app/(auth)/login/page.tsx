@@ -149,11 +149,11 @@ function LoginContent() {
   };
 
   if (authLoading || user) {
-    return <div className="flex min-h-[calc(100vh-4rem)] items-center justify-center p-4"><Loader2 className="h-10 w-10 animate-spin text-primary" aria-label="Cargando sesión" /></div>;
+    return <div className="flex min-h-[calc(100dvh-4rem)] items-center justify-center p-4"><Loader2 className="h-10 w-10 animate-spin text-primary" aria-label="Cargando sesión" /></div>;
   }
 
   return (
-    <div className="auth-shell relative flex min-h-[calc(100vh-4rem)] items-center justify-center overflow-hidden bg-muted/10 py-6">
+    <div className="auth-shell relative flex min-h-[calc(100dvh-4rem)] items-center justify-center overflow-hidden bg-muted/10 py-6">
 
       <Card className="public-content glass-card max-w-md overflow-hidden rounded-2xl border-border/80 shadow-lg">
         <CardHeader className="space-y-3 pb-5 pt-8 text-center">
@@ -252,5 +252,5 @@ function LoginContent() {
 }
 
 export default function LoginPage() {
-  return <Suspense fallback={<div className="flex min-h-[calc(100vh-4rem)] items-center justify-center p-4"><Loader2 className="h-10 w-10 animate-spin text-primary" /></div>}><LoginContent /></Suspense>;
+  return <Suspense fallback={<div className="flex min-h-[calc(100dvh-4rem)] items-center justify-center p-4"><Loader2 className="h-10 w-10 animate-spin text-primary" /></div>}><LoginContent /></Suspense>;
 }

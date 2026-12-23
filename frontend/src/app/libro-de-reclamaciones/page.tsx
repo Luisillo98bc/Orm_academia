@@ -117,39 +117,39 @@ export default function LibroDeReclamacionesPage() {
   const academyName = settings?.legalName || settings?.academyName || ACADEMY_NAME;
 
   return (
-    <div className="min-h-screen bg-slate-50 py-12 text-slate-950 dark:bg-brand-ink dark:text-slate-50">
+    <div className="min-h-dvh bg-background py-12 text-foreground">
       <div className="public-content max-w-4xl">
-        <div className="mb-6 flex items-center justify-between print:hidden">
+        <div className="mb-6 flex flex-wrap items-center justify-between gap-2 print:hidden">
           <Link
             href="/"
             className="inline-flex items-center gap-2 text-sm font-semibold text-primary hover:underline"
           >
             <ArrowLeft className="h-4 w-4" /> Volver al inicio
           </Link>
-          <span className="inline-flex items-center gap-1.5 rounded-full border border-primary bg-primary/10 px-3 py-1 text-xs font-semibold text-primary">
+          <span className="inline-flex items-center gap-1.5 rounded-full border border-primary/30 bg-primary/10 px-3 py-1 text-xs font-semibold text-primary">
             <ShieldCheck className="h-3.5 w-3.5" /> Ley N.° 29571 — Código de Protección al Consumidor
           </span>
         </div>
 
-        <div className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm dark:border-slate-800 dark:bg-brand-ink">
-          <div className="border-b border-slate-200 bg-brand-ink px-6 py-8 text-white dark:border-slate-800 sm:px-8">
+        <div className="overflow-hidden rounded-2xl border border-border bg-card shadow-sm">
+          <div className="border-b border-border bg-[var(--hero-surface)] px-6 py-8 text-[var(--on-hero)] sm:px-8">
             <div className="flex flex-col justify-between gap-4 sm:flex-row sm:items-center">
               <div className="flex items-start gap-4">
-                <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-xl bg-white/10 text-amber-300">
+                <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-xl bg-white/10 text-[var(--hero-accent)]">
                   <BookOpenCheck className="h-6 w-6" />
                 </div>
                 <div>
-                  <p className="text-xs font-bold uppercase tracking-[0.18em] text-amber-300">Hoja de Reclamación Virtual</p>
+                  <p className="text-xs font-bold uppercase tracking-[0.18em] text-[var(--hero-accent)]">Hoja de Reclamación Virtual</p>
                   <h1 className="mt-1 text-2xl font-extrabold tracking-tight sm:text-3xl">Libro de Reclamaciones</h1>
-                  <p className="mt-1 text-sm text-slate-300">
+                  <p className="mt-1 text-sm text-[var(--on-hero)]/80">
                     Proveedor: <strong>{academyName}</strong> {settings?.taxId ? `— RUC: ${settings.taxId}` : ""}
                   </p>
                 </div>
               </div>
               {ticketCode && (
                 <div className="rounded-xl border border-white/20 bg-white/10 px-4 py-2.5 text-right">
-                  <span className="block text-[11px] uppercase tracking-wider text-slate-300">Código de Registro</span>
-                  <strong className="text-lg font-extrabold text-amber-300">{ticketCode}</strong>
+                  <span className="block text-[11px] uppercase tracking-wider text-[var(--on-hero)]/80">Código de Registro</span>
+                  <strong className="text-lg font-extrabold text-[var(--hero-accent)]">{ticketCode}</strong>
                 </div>
               )}
             </div>
@@ -157,44 +157,44 @@ export default function LibroDeReclamacionesPage() {
 
           {ticketCode ? (
             <div className="space-y-6 p-6 sm:p-8" role="status" aria-live="polite">
-              <div className="flex items-start gap-4 rounded-2xl border border-emerald-200 bg-emerald-50/80 p-5 text-emerald-950 dark:border-emerald-900/60 dark:bg-emerald-950/30 dark:text-emerald-100">
-                <CheckCircle2 className="mt-0.5 h-6 w-6 shrink-0 text-emerald-600 dark:text-emerald-400" />
+              <div className="flex items-start gap-4 rounded-2xl border border-[var(--success-foreground)]/20 bg-[var(--success)] p-5 text-[var(--success-foreground)]">
+                <CheckCircle2 className="mt-0.5 h-6 w-6 shrink-0" />
                 <div>
                   <h2 className="text-lg font-bold">Hoja de reclamación registrada correctamente</h2>
-                  <p className="mt-1 text-sm leading-6 text-emerald-800 dark:text-emerald-200">
+                  <p className="mt-1 text-sm leading-6 opacity-90">
                     Tu solicitud ha quedado registrada con el código <strong>{ticketCode}</strong> el {submittedAt}. Nuestro equipo de atención al estudiante responderá a tu correo ({form.email}) dentro del plazo legal establecido.
                   </p>
                 </div>
               </div>
 
-              <div className="grid gap-4 rounded-xl border border-slate-200 bg-slate-50 p-5 text-sm dark:border-slate-800 dark:bg-brand-ink sm:grid-cols-2">
+              <div className="grid gap-4 rounded-xl border border-border bg-muted/40 p-5 text-sm sm:grid-cols-2">
                 <div>
-                  <span className="text-xs font-semibold uppercase text-slate-500">Consumidor</span>
+                  <span className="text-xs font-semibold uppercase text-muted-foreground">Consumidor</span>
                   <p className="mt-1 font-semibold">{form.fullName}</p>
-                  <p className="text-xs text-slate-600 dark:text-slate-400">
+                  <p className="text-xs text-muted-foreground">
                     {form.documentType}: {form.documentNumber}
                   </p>
                 </div>
                 <div>
-                  <span className="text-xs font-semibold uppercase text-slate-500">Contacto</span>
-                  <p className="mt-1 font-semibold">{form.email}</p>
-                  <p className="text-xs text-slate-600 dark:text-slate-400">Tel: {form.phone}</p>
+                  <span className="text-xs font-semibold uppercase text-muted-foreground">Contacto</span>
+                  <p className="mt-1 font-semibold [overflow-wrap:anywhere]">{form.email}</p>
+                  <p className="text-xs text-muted-foreground">Tel: {form.phone}</p>
                 </div>
                 <div>
-                  <span className="text-xs font-semibold uppercase text-slate-500">Tipo registrado</span>
+                  <span className="text-xs font-semibold uppercase text-muted-foreground">Tipo registrado</span>
                   <p className="mt-1 font-semibold">{form.claimType}</p>
                 </div>
                 <div>
-                  <span className="text-xs font-semibold uppercase text-slate-500">Fecha de emisión</span>
+                  <span className="text-xs font-semibold uppercase text-muted-foreground">Fecha de emisión</span>
                   <p className="mt-1 font-semibold">{submittedAt}</p>
                 </div>
                 <div className="sm:col-span-2">
-                  <span className="text-xs font-semibold uppercase text-slate-500">Detalle presentado</span>
-                  <p className="mt-1 whitespace-pre-line text-slate-700 dark:text-slate-300">{form.description}</p>
+                  <span className="text-xs font-semibold uppercase text-muted-foreground">Detalle presentado</span>
+                  <p className="mt-1 whitespace-pre-line text-foreground/90">{form.description}</p>
                 </div>
                 <div className="sm:col-span-2">
-                  <span className="text-xs font-semibold uppercase text-slate-500">Pedido del consumidor</span>
-                  <p className="mt-1 whitespace-pre-line text-slate-700 dark:text-slate-300">{form.consumerRequest}</p>
+                  <span className="text-xs font-semibold uppercase text-muted-foreground">Pedido del consumidor</span>
+                  <p className="mt-1 whitespace-pre-line text-foreground/90">{form.consumerRequest}</p>
                 </div>
               </div>
 
@@ -215,7 +215,7 @@ export default function LibroDeReclamacionesPage() {
           ) : (
             <form onSubmit={handleSubmit} className="space-y-8 p-6 sm:p-8">
               <section className="space-y-4">
-                <div className="flex items-center gap-2 border-b border-slate-200 pb-3 dark:border-slate-800">
+                <div className="flex items-center gap-2 border-b border-border pb-3">
                   <Building2 className="h-5 w-5 text-primary" />
                   <h2 className="text-lg font-bold">1. Identificación del Consumidor Reclamante</h2>
                 </div>
@@ -262,6 +262,7 @@ export default function LibroDeReclamacionesPage() {
                       required
                       minLength={6}
                       maxLength={15}
+                      inputMode={form.documentType === "PASAPORTE" ? "text" : "numeric"}
                       value={form.documentNumber}
                       onChange={(e) => setForm((v) => ({ ...v, documentNumber: e.target.value }))}
                       placeholder="Ej. 74698461"
@@ -276,6 +277,7 @@ export default function LibroDeReclamacionesPage() {
                     <Input
                       id="claim-email"
                       type="email"
+                      autoComplete="email"
                       required
                       value={form.email}
                       onChange={(e) => setForm((v) => ({ ...v, email: e.target.value }))}
@@ -290,6 +292,9 @@ export default function LibroDeReclamacionesPage() {
                     </label>
                     <Input
                       id="claim-phone"
+                      type="tel"
+                      autoComplete="tel"
+                      inputMode="tel"
                       required
                       minLength={8}
                       value={form.phone}
@@ -319,7 +324,7 @@ export default function LibroDeReclamacionesPage() {
                         type="checkbox"
                         checked={form.isMinor}
                         onChange={(e) => setForm((v) => ({ ...v, isMinor: e.target.checked }))}
-                        className="cursor-pointer h-4 w-4 rounded border-slate-300 text-primary accent-primary focus:ring-ring"
+                        className="cursor-pointer h-4 w-4 rounded border-input text-primary accent-primary focus:ring-ring"
                       />
                       <span>El estudiante es menor de edad (requiere datos del padre, madre o apoderado)</span>
                     </label>
@@ -344,7 +349,7 @@ export default function LibroDeReclamacionesPage() {
               </section>
 
               <section className="space-y-4">
-                <div className="flex items-center gap-2 border-b border-slate-200 pb-3 dark:border-slate-800">
+                <div className="flex items-center gap-2 border-b border-border pb-3">
                   <FileCheck2 className="h-5 w-5 text-primary" />
                   <h2 className="text-lg font-bold">2. Identificación del Bien Contratado</h2>
                 </div>
@@ -391,6 +396,7 @@ export default function LibroDeReclamacionesPage() {
                     <Input
                       id="claim-amount"
                       type="number"
+                      inputMode="decimal"
                       min="0"
                       step="0.01"
                       value={form.claimedAmount}
@@ -403,7 +409,7 @@ export default function LibroDeReclamacionesPage() {
               </section>
 
               <section className="space-y-4">
-                <div className="flex items-center gap-2 border-b border-slate-200 pb-3 dark:border-slate-800">
+                <div className="flex items-center gap-2 border-b border-border pb-3">
                   <Info className="h-5 w-5 text-primary" />
                   <h2 className="text-lg font-bold">3. Detalle de la Reclamación y Pedido del Consumidor</h2>
                 </div>
@@ -413,7 +419,7 @@ export default function LibroDeReclamacionesPage() {
                     className={`cursor-pointer flex flex-col rounded-xl border p-4 transition-colors ${
                       form.claimType === "RECLAMO"
                         ? "border-primary bg-primary/10"
-                        : "border-slate-200 hover:bg-slate-50 dark:border-slate-800 dark:hover:bg-brand-ink"
+                        : "border-border hover:bg-muted/60"
                     }`}
                   >
                     <span className="flex items-center gap-2 font-bold">
@@ -427,7 +433,7 @@ export default function LibroDeReclamacionesPage() {
                       />
                       Reclamo
                     </span>
-                    <span className="mt-1.5 text-xs leading-5 text-slate-600 dark:text-slate-400">
+                    <span className="mt-1.5 text-xs leading-5 text-muted-foreground">
                       Disconformidad directamente relacionada con los servicios educativos, acceso al campus o certificaciones.
                     </span>
                   </label>
@@ -436,7 +442,7 @@ export default function LibroDeReclamacionesPage() {
                     className={`cursor-pointer flex flex-col rounded-xl border p-4 transition-colors ${
                       form.claimType === "QUEJA"
                         ? "border-primary bg-primary/10"
-                        : "border-slate-200 hover:bg-slate-50 dark:border-slate-800 dark:hover:bg-brand-ink"
+                        : "border-border hover:bg-muted/60"
                     }`}
                   >
                     <span className="flex items-center gap-2 font-bold">
@@ -450,7 +456,7 @@ export default function LibroDeReclamacionesPage() {
                       />
                       Queja
                     </span>
-                    <span className="mt-1.5 text-xs leading-5 text-slate-600 dark:text-slate-400">
+                    <span className="mt-1.5 text-xs leading-5 text-muted-foreground">
                       Malestar o descontento respecto a la atención recibida que no guarda relación directa con el servicio contratado.
                     </span>
                   </label>
@@ -489,17 +495,17 @@ export default function LibroDeReclamacionesPage() {
                 </div>
               </section>
 
-              <div className="space-y-4 rounded-xl border border-slate-200 bg-slate-50 p-4 text-xs leading-5 text-slate-600 dark:border-slate-800 dark:bg-brand-ink dark:text-slate-400">
+              <div className="space-y-4 rounded-xl border border-border bg-muted/40 p-4 text-xs leading-5 text-muted-foreground">
                 <p>
                   <strong>Nota legal:</strong> La formulación del reclamo no impide acudir a otras vías de solución de controversias ni es requisito previo para interponer una denuncia ante el INDECOPI. El proveedor deberá dar respuesta al reclamo o queja en un plazo no mayor a quince (15) días hábiles, el cual es improrrogable.
                 </p>
-                <label className="cursor-pointer flex items-start gap-2.5 font-medium text-slate-800 dark:text-slate-200">
+                <label className="cursor-pointer flex items-start gap-2.5 font-medium text-foreground">
                   <input
                     required
                     type="checkbox"
                     checked={form.privacyConsent}
                     onChange={(e) => setForm((v) => ({ ...v, privacyConsent: e.target.checked }))}
-                    className="cursor-pointer mt-0.5 h-4 w-4 rounded border-slate-300 text-primary accent-primary focus:ring-ring"
+                    className="cursor-pointer mt-0.5 h-4 w-4 rounded border-input text-primary accent-primary focus:ring-ring"
                   />
                   <span>
                     Declaro que los datos consignados son verdaderos y autorizo el tratamiento de mis datos personales conforme a la{" "}
@@ -512,7 +518,7 @@ export default function LibroDeReclamacionesPage() {
               </div>
 
               {error && (
-                <div role="alert" className="flex items-center gap-2 rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-800 dark:border-red-900/60 dark:bg-red-950/40 dark:text-red-200">
+                <div role="alert" className="flex items-center gap-2 rounded-xl border border-[var(--error-text)]/25 bg-[var(--error-surface)] px-4 py-3 text-sm text-[var(--error-text)]">
                   <AlertCircle className="h-4 w-4 shrink-0" />
                   <span>{error}</span>
                 </div>

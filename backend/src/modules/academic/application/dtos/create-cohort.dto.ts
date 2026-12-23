@@ -11,6 +11,7 @@ import {
   IsUUID,
   Matches,
   Max,
+  MaxLength,
   Min,
   ValidateIf,
 } from 'class-validator';
@@ -34,14 +35,17 @@ export class CreateCohortDto {
 
   @IsString()
   @IsNotEmpty()
+  @MaxLength(160)
   name: string;
 
   @IsString()
   @IsOptional()
+  @MaxLength(40)
   modality?: string;
 
   @IsString()
   @IsOptional()
+  @MaxLength(255)
   schedule?: string;
 
   @IsInt()
@@ -84,5 +88,6 @@ export class CreateCohortDto {
 
   @IsString()
   @IsOptional()
+  @MaxLength(500)
   imageUrl?: string;
 }

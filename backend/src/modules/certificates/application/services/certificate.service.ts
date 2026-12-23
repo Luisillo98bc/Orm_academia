@@ -505,6 +505,7 @@ export class CertificateService {
         },
       },
       orderBy: { issueDate: 'desc' },
+      take: 100,
     });
   }
 
@@ -596,6 +597,7 @@ export class CertificateService {
         issuer: { select: { id: true, firstName: true, lastName: true } },
       },
       orderBy: { issueDate: 'desc' },
+      take: 500,
     });
   }
 
@@ -622,7 +624,7 @@ export class CertificateService {
         },
       },
       orderBy: limit ? { id: 'asc' } : { completedAt: 'desc' },
-      ...(limit ? { take: limit } : {}),
+      take: Math.min(limit ?? 500, 500),
     });
   }
 

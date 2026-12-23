@@ -6,6 +6,7 @@ import {
   IsString,
   IsUUID,
   Matches,
+  MaxLength,
 } from 'class-validator';
 import { normalizeMoneyInput } from './money-input';
 
@@ -18,31 +19,39 @@ export class CreateWorkerDto {
 
   @IsEmail()
   @IsOptional()
+  @MaxLength(255)
   email?: string;
 
   @IsString()
   @IsOptional()
+  @MaxLength(100)
   firstName?: string;
 
   @IsString()
   @IsOptional()
+  @MaxLength(100)
   lastName?: string;
 
   @IsString()
   @IsOptional()
+  @MaxLength(72)
   password?: string;
 
   @IsString()
   @IsOptional()
+  @MaxLength(40)
   roleName?: string;
 
   @IsString()
+  @MaxLength(32)
   dni: string;
 
   @IsString()
+  @MaxLength(120)
   position: string;
 
   @IsString()
+  @MaxLength(120)
   department: string;
 
   @Transform(normalizeMoneyInput)
@@ -56,9 +65,11 @@ export class CreateWorkerDto {
 
   @IsString()
   @IsOptional()
+  @MaxLength(40)
   status?: string;
 
   @IsString()
   @IsOptional()
+  @MaxLength(30)
   personalPhone?: string;
 }

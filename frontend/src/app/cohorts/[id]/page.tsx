@@ -257,7 +257,7 @@ export default function CohortLandingPage() {
               {audience && <span className="font-semibold text-foreground">{audience}</span>}
               {cohort.course?.level && <span>{LEVEL_LABELS[cohort.course.level] || cohort.course.level}</span>}
               {isSoldOut ? (
-                <span className="inline-flex items-center rounded-full border border-amber-500/30 bg-amber-500/10 px-2.5 py-0.5 text-xs font-semibold text-[var(--warning-foreground)]">Cupos agotados</span>
+                <span className="inline-flex items-center rounded-full border border-[var(--warning-foreground)]/25 bg-[var(--warning)] px-2.5 py-0.5 text-xs font-semibold text-[var(--warning-foreground)]">Cupos agotados</span>
               ) : remainingSeats !== null && remainingSeats <= 10 ? (
                 <span className="font-semibold text-[var(--warning-foreground)]">{remainingSeats} {remainingSeats === 1 ? "vacante" : "vacantes"}</span>
               ) : null}
@@ -380,7 +380,7 @@ export default function CohortLandingPage() {
             </div>
           </div>
           <div className="flex items-center gap-3">
-            <div className="flex h-12 w-12 items-center justify-center rounded-2xl bg-amber-500/10 text-amber-700 dark:text-amber-300">
+            <div className="flex h-12 w-12 items-center justify-center rounded-2xl bg-[var(--warning)] text-[var(--warning-foreground)]">
               <Users className="h-6 w-6" />
             </div>
             <div>
@@ -389,7 +389,7 @@ export default function CohortLandingPage() {
             </div>
           </div>
           <div className="flex items-center gap-3">
-            <div className="flex h-12 w-12 items-center justify-center rounded-2xl bg-amber-500/10 text-amber-600 dark:text-amber-300">
+            <div className="flex h-12 w-12 items-center justify-center rounded-2xl bg-[var(--warning)] text-[var(--warning-foreground)]">
               <Calendar className="h-6 w-6" />
             </div>
             <div>
@@ -467,7 +467,7 @@ export default function CohortLandingPage() {
                 modules.map((mod: SyllabusModule, idx: number) => (
                   <div
                     key={mod.id}
-                    className={`rounded-2xl border transition-all duration-200 ${
+                    className={`rounded-2xl border transition-[border-color,box-shadow] duration-200 ease-[var(--ease-out)] ${
                       expandedModules[mod.id]
                         ? "border-primary/30 bg-card shadow-md"
                         : "border-border/60 bg-card hover:border-primary/40"
@@ -654,7 +654,7 @@ export default function CohortLandingPage() {
                 />
 
                 <div className="mt-4 flex items-center justify-center gap-2 text-xs font-medium text-muted-foreground">
-                  <Shield className="h-4 w-4 text-emerald-500" /> Matrícula protegida y verificada
+                  <Shield className="h-4 w-4 text-[var(--success-foreground)]" /> Matrícula protegida y verificada
                 </div>
 
                 {/* Medios de pago aceptados */}
@@ -723,7 +723,7 @@ export default function CohortLandingPage() {
                 <Link
                   href={`/cohorts/${c.id}`}
                   key={c.id}
-                  className="group flex flex-col overflow-hidden rounded-2xl border border-border bg-card transition-all hover:shadow-xl hover:shadow-slate-950/10"
+                  className="group flex flex-col overflow-hidden rounded-2xl border border-border bg-card transition-shadow duration-200 ease-[var(--ease-out)] hover:shadow-xl"
                 >
                   <div className="relative aspect-[16/8] overflow-hidden bg-muted">
                     {imageUrl ? (

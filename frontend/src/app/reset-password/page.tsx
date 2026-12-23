@@ -55,8 +55,8 @@ function ResetPasswordForm() {
   if (!token) {
     return (
       <div className="text-center space-y-4">
-        <div className="inline-flex p-3 rounded-full bg-red-500/10 mb-2">
-          <XCircle className="h-8 w-8 text-red-500" />
+        <div className="inline-flex p-3 rounded-full bg-[var(--error-surface)] mb-2">
+          <XCircle className="h-8 w-8 text-[var(--error-text)]" />
         </div>
         <h2 className="text-xl font-bold">Token Inválido</h2>
         <p className="text-muted-foreground text-sm">
@@ -74,8 +74,8 @@ function ResetPasswordForm() {
 
   return success ? (
     <div className="text-center space-y-4">
-      <div className="inline-flex p-3 rounded-full bg-emerald-500/10 mb-2">
-        <CheckCircle2 className="h-8 w-8 text-emerald-500" />
+      <div className="inline-flex p-3 rounded-full bg-[var(--success)] mb-2">
+        <CheckCircle2 className="h-8 w-8 text-[var(--success-foreground)]" />
       </div>
       <h2 className="text-xl font-bold">¡Contraseña Actualizada!</h2>
       <p className="text-muted-foreground text-sm">
@@ -112,7 +112,7 @@ function ResetPasswordForm() {
               placeholder="••••••••"
               required
               minLength={6}
-              className="w-full pl-10 pr-4 py-2.5 rounded-lg border border-border bg-background text-sm focus:outline-none focus:ring-2 focus:ring-primary/50 transition-all"
+              className="w-full pl-10 pr-4 py-2.5 rounded-lg border border-border bg-background text-base sm:text-sm focus:outline-none focus:ring-2 focus:ring-primary/50 transition-[border-color,box-shadow] duration-150"
             />
           </div>
         </div>
@@ -131,13 +131,13 @@ function ResetPasswordForm() {
               placeholder="••••••••"
               required
               minLength={6}
-              className="w-full pl-10 pr-4 py-2.5 rounded-lg border border-border bg-background text-sm focus:outline-none focus:ring-2 focus:ring-primary/50 transition-all"
+              className="w-full pl-10 pr-4 py-2.5 rounded-lg border border-border bg-background text-base sm:text-sm focus:outline-none focus:ring-2 focus:ring-primary/50 transition-[border-color,box-shadow] duration-150"
             />
           </div>
         </div>
 
         {error && (
-          <p className="text-sm text-red-500 bg-red-500/10 px-3 py-2 rounded-lg">{error}</p>
+          <p role="alert" className="text-sm text-[var(--error-text)] bg-[var(--error-surface)] px-3 py-2 rounded-lg">{error}</p>
         )}
 
         <button

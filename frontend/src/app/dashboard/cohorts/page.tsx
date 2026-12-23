@@ -294,8 +294,21 @@ export default function CohortsPage() {
 
   if (loading) {
     return (
-      <div className="flex justify-center p-12">
-        <Loader2 className="h-8 w-8 animate-spin text-primary" />
+      <div role="status" aria-label="Cargando ediciones" aria-busy="true" className="space-y-6">
+        <span className="sr-only">Cargando ediciones...</span>
+        <div aria-hidden="true" className="space-y-2">
+          <div className="shimmer-loading h-7 w-64 rounded-lg" />
+          <div className="shimmer-loading h-4 w-96 max-w-full rounded-md" />
+        </div>
+        <div aria-hidden="true" className="rounded-xl border border-border bg-card overflow-hidden">
+          {Array.from({ length: 5 }, (_, idx) => (
+            <div key={idx} className="flex items-center justify-between gap-4 border-b border-border/50 p-4 last:border-0">
+              <div className="shimmer-loading h-4 w-48 rounded-md" />
+              <div className="shimmer-loading h-4 w-32 rounded-md" />
+              <div className="shimmer-loading h-6 w-20 rounded-full" />
+            </div>
+          ))}
+        </div>
       </div>
     );
   }
@@ -311,17 +324,17 @@ export default function CohortsPage() {
         </Button>} />
 
       {error && (
-        <div className="flex items-center gap-2 p-4 text-red-600 bg-red-100 rounded-xl dark:bg-red-900/30 dark:text-red-400">
+        <div role="alert" className="flex items-center gap-2 rounded-xl border border-[var(--error-text)]/20 bg-[var(--error-surface)] p-4 text-[var(--error-text)]">
           <AlertCircle className="h-5 w-5" />
           <p className="text-sm">{error}</p>
-          <button onClick={() => setError("")} className="ml-auto">
+          <button onClick={() => setError("")} aria-label="Cerrar error" className="ml-auto">
             <X className="h-4 w-4" />
           </button>
         </div>
       )}
 
       {success && (
-        <div className="flex flex-wrap items-center gap-3 p-4 text-green-700 bg-green-100 rounded-xl dark:bg-green-900/30 dark:text-green-300 border border-green-500/20">
+        <div role="status" className="flex flex-wrap items-center gap-3 rounded-xl border border-[var(--success-foreground)]/20 bg-[var(--success)] p-4 text-[var(--success-foreground)]">
           <CheckCircle2 className="h-5 w-5 shrink-0" />
           <p className="text-sm font-medium">{success}</p>
           {recentClonedIds[0] && cohorts.some((c) => c.id === recentClonedIds[0]) && (
@@ -497,7 +510,7 @@ export default function CohortsPage() {
                         <Button
                           size="sm"
                           variant="ghost"
-                          className="text-red-500 hover:text-red-600 hover:bg-red-50 dark:hover:bg-red-900/20 rounded-lg"
+                          className="text-destructive hover:bg-destructive/10 hover:text-destructive rounded-lg"
                           onClick={() => handleDelete(cohort.id)}
                           title="Eliminar edición"
                         >
@@ -518,7 +531,7 @@ export default function CohortsPage() {
       {/* Modal de Edición de Cohorte y Asignación de Profesores */}
       {editing && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-sm p-4 overflow-y-auto">
-          <div className="bg-card rounded-2xl border border-border p-6 w-full max-w-lg shadow-2xl relative max-h-[90vh] overflow-y-auto">
+          <div className="bg-card rounded-2xl border border-border p-6 w-full max-w-lg shadow-2xl relative max-h-[90dvh] overflow-y-auto">
             <button
               onClick={() => setEditing(null)}
               className="absolute right-4 top-4 text-muted-foreground hover:text-foreground p-1 rounded-lg hover:bg-muted"
@@ -574,7 +587,7 @@ export default function CohortsPage() {
                               type="checkbox"
                               checked={isAssigned}
                               onChange={() => toggleEditTeacher(teacher.id)}
-                              className="rounded border-gray-300 accent-primary"
+                              className="rounded border-input accent-primary"
                             />
                             <span>
                               {teacher.firstName} {teacher.lastName}
@@ -673,7 +686,7 @@ export default function CohortsPage() {
 
               <div className="grid grid-cols-2 gap-3 pt-2 border-t border-border/50">
                 <div>
-                  <label className="font-bold text-amber-500 block mb-1">Dscto (%)</label>
+                  <label className="font-bold text-[var(--warning-foreground)] block mb-1">Dscto (%)</label>
                   <input
                     type="number"
                     min={0}
@@ -685,7 +698,7 @@ export default function CohortsPage() {
                   />
                 </div>
                 <div>
-                  <label className="font-bold text-amber-500 block mb-1">Fin Oferta</label>
+                  <label className="font-bold text-[var(--warning-foreground)] block mb-1">Fin Oferta</label>
                   <input
                     type="datetime-local"
                     className="w-full rounded-xl border border-input bg-background px-3 py-2 text-sm focus:ring-2 focus:ring-primary/40 outline-none"

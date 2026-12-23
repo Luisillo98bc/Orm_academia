@@ -143,7 +143,7 @@ export function GradesSummaryModal({
         }
       `}</style>
 
-      <Card className="w-full max-w-5xl bg-card border-border shadow-2xl relative rounded-2xl max-h-[90vh] flex flex-col">
+      <Card className="w-full max-w-5xl bg-card border-border shadow-2xl relative rounded-2xl max-h-[90dvh] flex flex-col">
         <button aria-label="Cerrar ventana"
           onClick={onClose}
           className="absolute right-4 top-4 text-muted-foreground hover:text-foreground p-1 rounded-lg hover:bg-muted no-print"
@@ -216,26 +216,26 @@ export function GradesSummaryModal({
                   <p className="text-xs text-muted-foreground font-semibold">
                     Total Alumnos
                   </p>
-                  <p className="text-2xl font-black text-foreground">
+                  <p className="text-2xl font-black tabular-nums text-foreground">
                     {data.studentsSummary.length}
                   </p>
                 </div>
-                <div className="p-3.5 rounded-xl border border-emerald-500/30 bg-emerald-500/5">
-                  <p className="text-xs text-emerald-600 dark:text-emerald-400 font-semibold">
+                <div className="p-3.5 rounded-xl border border-[var(--success-foreground)]/20 bg-[var(--success)]">
+                  <p className="text-xs font-semibold text-[var(--success-foreground)]">
                     Aprobados (≥13)
                   </p>
-                  <p className="text-2xl font-black text-emerald-600 dark:text-emerald-400">
+                  <p className="text-2xl font-black tabular-nums text-[var(--success-foreground)]">
                     {
                       data.studentsSummary.filter((student) => student.isPassed)
                         .length
                     }
                   </p>
                 </div>
-                <div className="p-3.5 rounded-xl border border-red-500/30 bg-red-500/5">
-                  <p className="text-xs text-red-600 dark:text-red-400 font-semibold">
+                <div className="p-3.5 rounded-xl border border-[var(--error-text)]/20 bg-[var(--error-surface)]">
+                  <p className="text-xs font-semibold text-[var(--error-text)]">
                     Desaprobados (&lt;13)
                   </p>
-                  <p className="text-2xl font-black text-red-600 dark:text-red-400">
+                  <p className="text-2xl font-black tabular-nums text-[var(--error-text)]">
                     {
                       data.studentsSummary.filter(
                          (student) => data.evaluations.length > 0 && student.missingGrades === 0 && !student.isPassed,
@@ -247,7 +247,7 @@ export function GradesSummaryModal({
                   <p className="text-xs text-muted-foreground font-semibold">
                     Tareas Publicadas
                   </p>
-                  <p className="text-2xl font-black text-foreground">
+                  <p className="text-2xl font-black tabular-nums text-foreground">
                     {data.evaluations.length}
                   </p>
                 </div>
@@ -298,12 +298,12 @@ export function GradesSummaryModal({
                           </td>
                           <td data-label="Asistencia" className="p-3 text-center font-semibold">
                             <span
-                              className={`px-2 py-0.5 rounded-full text-[11px] ${
+                              className={`px-2 py-0.5 rounded-full text-[11px] tabular-nums ${
                                 item.attendanceRate === null
                                   ? "bg-muted text-muted-foreground"
                                   : item.attendanceRate >= 80
-                                  ? "bg-emerald-500/10 text-emerald-600 dark:text-emerald-400"
-                                  : "bg-amber-500/10 text-amber-600 dark:text-amber-400"
+                                  ? "bg-[var(--success)] text-[var(--success-foreground)]"
+                                  : "bg-[var(--warning)] text-[var(--warning-foreground)]"
                               }`}
                             >
                               {item.attendanceRate === null ? "Sin registro" : `${item.attendanceRate}%`}
@@ -317,14 +317,14 @@ export function GradesSummaryModal({
                             return (
                               <td data-label={ev.title}
                                 key={ev.id}
-                                className="p-3 text-center font-medium"
+                                className="p-3 text-center font-medium tabular-nums"
                               >
                                 {score !== null && score !== undefined ? (
                                   <span className="font-bold text-foreground">
                                     {score} / {ev.maxScore || 20}
                                   </span>
                                 ) : gradeInfo?.status === "PENDING_GRADE" ? (
-                                  <span className="text-amber-500 italic text-[11px]">
+                                  <span className="text-[var(--warning-foreground)] italic text-[11px]">
                                     Por calificar
                                   </span>
                                 ) : (
@@ -336,7 +336,7 @@ export function GradesSummaryModal({
                             );
                           })}
 
-                          <td data-label="Promedio final" className="p-3 text-center bg-primary/5 font-black text-sm text-primary">
+                          <td data-label="Promedio final" className="p-3 text-center bg-primary/5 font-black text-sm tabular-nums text-primary">
                             {data.evaluations.length === 0 ? "—" : `${item.finalGrade} / 20`}
                             {item.missingGrades > 0 && <span className="block text-xs font-medium text-muted-foreground">Provisional</span>}
                           </td>
@@ -347,11 +347,11 @@ export function GradesSummaryModal({
                                 {item.missingGrades > 0 ? "Notas pendientes" : "Sin evaluaciones"}
                               </span>
                             ) : item.isPassed ? (
-                              <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-emerald-500/10 text-emerald-600 dark:text-emerald-400">
+                              <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-[var(--success)] text-[var(--success-foreground)]">
                                 <CheckCircle2 className="h-3 w-3" /> Aprobado
                               </span>
                             ) : (
-                              <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-red-500/10 text-red-600 dark:text-red-400">
+                              <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-[var(--error-surface)] text-[var(--error-text)]">
                                 <XCircle className="h-3 w-3" /> Desaprobado
                               </span>
                             )}

@@ -21,19 +21,19 @@ type TicketDetail = Ticket & { messages: Array<{ id: string; body: string; inter
 
 const statusLabel: Record<string, string> = { OPEN: "Abierto", IN_PROGRESS: "En atención", WAITING_USER: "Esperando respuesta", RESOLVED: "Resuelto", CLOSED: "Cerrado" };
 const statusBadgeClass: Record<string, string> = {
-  OPEN: "bg-primary/10 text-primary border-primary/20",
-  IN_PROGRESS: "bg-amber-500/10 text-amber-700 dark:text-amber-300 border-amber-500/20",
-  WAITING_USER: "bg-primary/10 text-primary border-primary/20",
-  RESOLVED: "bg-emerald-500/10 text-emerald-700 dark:text-emerald-300 border-emerald-500/20",
+  OPEN: "bg-[var(--info)] text-[var(--info-foreground)] border-[var(--info-foreground)]/20",
+  IN_PROGRESS: "bg-[var(--warning)] text-[var(--warning-foreground)] border-[var(--warning-foreground)]/20",
+  WAITING_USER: "bg-[var(--info)] text-[var(--info-foreground)] border-[var(--info-foreground)]/20",
+  RESOLVED: "bg-[var(--success)] text-[var(--success-foreground)] border-[var(--success-foreground)]/20",
   CLOSED: "bg-muted text-muted-foreground border-border",
 };
 const priorityLabel: Record<string, string> = { LOW: "Baja", NORMAL: "Media", MEDIUM: "Media", HIGH: "Alta", URGENT: "Urgente" };
 const priorityBadgeClass: Record<string, string> = {
-  LOW: "bg-slate-500/10 text-slate-700 dark:text-slate-300",
-  NORMAL: "bg-primary/10 text-primary",
-  MEDIUM: "bg-primary/10 text-primary",
-  HIGH: "bg-amber-500/10 text-amber-700 dark:text-amber-300",
-  URGENT: "bg-red-500/10 text-red-700 dark:text-red-300",
+  LOW: "bg-muted text-muted-foreground",
+  NORMAL: "bg-[var(--info)] text-[var(--info-foreground)]",
+  MEDIUM: "bg-[var(--info)] text-[var(--info-foreground)]",
+  HIGH: "bg-[var(--warning)] text-[var(--warning-foreground)]",
+  URGENT: "bg-[var(--error-surface)] text-[var(--error-text)]",
 };
 
 const supportMobileQuery = "(max-width: 63.999rem)";

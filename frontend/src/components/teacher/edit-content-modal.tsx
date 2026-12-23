@@ -179,7 +179,7 @@ export function EditContentModal({ content, focusRecording = false, onClose, onS
   return (
     <Modal title={focusRecording ? "Publicar grabación" : "Editar contenido"} initialFocus={focusRecording ? recordingInput : undefined} onClose={() => { if (!saving) onClose(); }}>
       <Card
-        className="w-full max-w-xl max-h-[min(760px,calc(100vh-2rem))] overflow-y-auto border-border/80 bg-card shadow-2xl"
+        className="w-full max-w-xl max-h-[min(760px,calc(100dvh-2rem))] overflow-y-auto border-border/80 bg-card shadow-2xl"
       >
         <CardHeader className="relative border-b border-border/60 pb-5">
           <div className="flex items-start gap-3 pr-8">

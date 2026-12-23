@@ -1,9 +1,16 @@
 import { Transform } from 'class-transformer';
-import { IsDateString, IsOptional, IsString, Matches } from 'class-validator';
+import {
+  IsDateString,
+  IsOptional,
+  IsString,
+  Matches,
+  MaxLength,
+} from 'class-validator';
 import { normalizeMoneyInput } from './money-input';
 
 export class CreateContractDto {
   @IsString()
+  @MaxLength(40)
   type: string;
 
   @IsDateString()
@@ -21,9 +28,11 @@ export class CreateContractDto {
 
   @IsString()
   @IsOptional()
+  @MaxLength(500)
   documentUrl?: string;
 
   @IsString()
   @IsOptional()
+  @MaxLength(3000)
   observations?: string;
 }

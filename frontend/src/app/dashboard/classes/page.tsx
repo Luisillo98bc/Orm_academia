@@ -124,7 +124,7 @@ export default function TeacherClassesPage() {
           return (
             <article
               key={cls.id}
-              className="group flex flex-col overflow-hidden rounded-xl border border-border/60 bg-card shadow-sm transition-all hover:border-primary/40 hover:shadow-md"
+              className="group flex flex-col overflow-hidden rounded-xl border border-border/60 bg-card shadow-sm transition-[border-color,box-shadow] duration-200 hover:border-primary/40 hover:shadow-md"
             >
               <div className="relative h-36 overflow-hidden bg-muted">
                 {getCohortImageUrl(cls) ? (
@@ -142,10 +142,10 @@ export default function TeacherClassesPage() {
                   </div>
                 )}
                 <div className="pointer-events-none absolute inset-x-0 bottom-0 h-14 bg-gradient-to-t from-black/55 to-transparent" />
-                <span className="absolute left-4 top-4 rounded-md bg-white/95 px-2.5 py-1 text-[11px] font-semibold uppercase tracking-wide text-slate-900">
+                <span className="absolute left-4 top-4 rounded-md bg-card/95 px-2.5 py-1 text-[11px] font-semibold uppercase tracking-wide text-foreground">
                   {(cls.course?.level && LEVEL_LABELS[cls.course.level]) || cls.course?.level || "Programa"}
                 </span>
-                <span className="absolute bottom-3 left-4 right-4 truncate text-sm font-medium text-white">
+                <span title={cls.name} className="absolute bottom-3 left-4 right-4 truncate text-sm font-medium text-white">
                   {cls.name}
                 </span>
               </div>
@@ -190,7 +190,7 @@ export default function TeacherClassesPage() {
                   </div>
                   <div className="mt-1.5 h-1.5 w-full overflow-hidden rounded-full bg-muted">
                     <div
-                      className="h-full rounded-full bg-primary transition-all"
+                      className="h-full rounded-full bg-primary transition-[width] duration-300 ease-[var(--ease-out)]"
                       style={{ width: `${occupancyPct}%` }}
                     />
                   </div>

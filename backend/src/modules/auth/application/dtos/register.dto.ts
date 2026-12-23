@@ -14,6 +14,7 @@ export class RegisterDto {
   })
   @IsEmail({}, { message: 'El correo electrónico debe ser válido' })
   @IsNotEmpty({ message: 'El correo electrónico es obligatorio' })
+  @MaxLength(255)
   email: string;
 
   @ApiProperty({
@@ -31,6 +32,7 @@ export class RegisterDto {
   })
   @IsString()
   @IsNotEmpty({ message: 'El nombre es obligatorio' })
+  @MaxLength(100)
   firstName: string;
 
   @ApiProperty({
@@ -39,5 +41,6 @@ export class RegisterDto {
   })
   @IsString()
   @IsNotEmpty({ message: 'El apellido es obligatorio' })
+  @MaxLength(100)
   lastName: string;
 }

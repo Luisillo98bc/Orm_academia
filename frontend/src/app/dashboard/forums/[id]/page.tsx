@@ -269,7 +269,7 @@ export default function ForumDetailPage() {
   }
 
   return (
-    <div className="flex flex-col h-[calc(100vh-8rem)] relative">
+    <div className="flex flex-col h-[calc(100dvh-8rem)] relative">
       {/* Header */}
       <div className="flex items-center gap-3 pb-6 border-b border-border/50 shrink-0">
         <Button
@@ -380,7 +380,7 @@ export default function ForumDetailPage() {
                   }
                 }}
                 rows={1}
-                className="w-full rounded-xl border border-input bg-background px-4 py-3 text-sm resize-none focus:outline-none focus:ring-2 focus:ring-primary/50 min-h-[48px] max-h-[120px] shadow-sm transition-all"
+                className="w-full rounded-xl border border-input bg-background px-4 py-3 text-base sm:text-sm resize-none focus:outline-none focus:ring-2 focus:ring-primary/50 min-h-[48px] max-h-[120px] shadow-sm transition-[border-color,box-shadow] duration-150"
                 style={{ height: "auto", overflow: "hidden" }}
                 onInput={(e) => {
                   const target = e.target as HTMLTextAreaElement;

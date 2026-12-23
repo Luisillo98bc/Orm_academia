@@ -28,8 +28,8 @@ export default function PrintCertificatePage() {
 
   if (verification.status === "loading") {
     return (
-      <div className="min-h-screen flex items-center justify-center">
-        <Loader2 className="h-12 w-12 animate-spin text-primary" />
+      <div className="min-h-dvh flex items-center justify-center">
+        <Loader2 className="h-12 w-12 animate-spin text-primary" aria-label="Cargando certificado" />
       </div>
     );
   }
@@ -37,7 +37,7 @@ export default function PrintCertificatePage() {
   if (verification.status !== "verified") {
     const unavailable = verification.status === "unavailable";
     return (
-      <div className="flex min-h-[60vh] flex-col items-center justify-center gap-4 p-5 text-center">
+      <div className="flex min-h-[60dvh] flex-col items-center justify-center gap-4 p-5 text-center">
         <h1 className="text-xl font-semibold">{unavailable ? "No pudimos verificar el certificado" : "Certificado no encontrado"}</h1>
         {unavailable ? <Button onClick={retry}>Reintentar</Button> : <Button asChild variant="outline"><Link href={`/verify/${encodeURIComponent(code)}`}>Volver a verificación</Link></Button>}
       </div>
@@ -61,7 +61,7 @@ export default function PrintCertificatePage() {
         }
       `}</style>
 
-      <div className="min-h-screen flex flex-col items-center justify-center bg-white p-4">
+      <div className="min-h-dvh flex flex-col items-center justify-center bg-white p-4">
         {/* Print button (hidden on print) */}
         <div className="no-print mb-4 flex gap-3">
           <button

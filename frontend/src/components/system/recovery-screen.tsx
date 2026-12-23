@@ -1,4 +1,8 @@
+"use client";
+
+import { useState } from "react";
 import Link from "next/link";
+import { Check, Copy } from "lucide-react";
 import { Button } from "@/components/ui/button";
 
 type RecoveryScreenProps = {
@@ -21,6 +25,18 @@ export function RecoveryScreen({
   kind, onRetry, reference, standalone = false, compact = false, classroom = false,
 }: RecoveryScreenProps) {
   const isError = kind === "error";
+  const [copied, setCopied] = useState(false);
+
+  const copyReference = async () => {
+    if (!reference) return;
+    try {
+      await navigator.clipboard.writeText(reference);
+      setCopied(true);
+      window.setTimeout(() => setCopied(false), 2000);
+    } catch {
+      setCopied(false);
+    }
+  };
 
   if (isError && classroom) {
     return <section className="mx-auto max-w-xl space-y-4 rounded-xl border bg-card p-5 sm:p-7" aria-labelledby="classroom-recovery-title">
@@ -30,7 +46,15 @@ export function RecoveryScreen({
         <Button type="button" onClick={onRetry ?? (() => window.location.reload())}>Reintentar</Button>
         <Button asChild variant="outline"><Link href="/dashboard/calendar">Volver al calendario</Link></Button>
       </div>
-      {reference && <p className="text-xs text-muted-foreground">Referencia {reference}</p>}
+      {reference && (
+        <div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
+          <span>Referencia <code className="font-mono text-foreground">{reference}</code></span>
+          <Button type="button" size="sm" variant="ghost" className="h-7 gap-1 px-2 text-xs" onClick={copyReference}>
+            {copied ? <Check className="h-3.5 w-3.5 text-[var(--success-foreground)]" /> : <Copy className="h-3.5 w-3.5" />}
+            {copied ? "Copiado" : "Copiar código"}
+          </Button>
+        </div>
+      )}
     </section>;
   }
 
@@ -50,7 +74,15 @@ export function RecoveryScreen({
         <Button asChild variant={onRetry ? "outline" : "default"}><Link href="/dashboard">Volver a mi aula</Link></Button>
         {!onRetry && <Button asChild variant="outline"><Link href="/">Ir al inicio</Link></Button>}
       </div>
-      {reference && <p className="mt-4 text-sm text-muted-foreground">Código de referencia <code>{reference}</code></p>}
+      {reference && (
+        <div className="mt-4 flex flex-wrap items-center gap-2 text-sm text-muted-foreground">
+          <span>Código de referencia <code className="font-mono text-foreground">{reference}</code></span>
+          <Button type="button" size="sm" variant="ghost" className="h-8 gap-1.5 px-2.5 text-xs" onClick={copyReference}>
+            {copied ? <Check className="h-3.5 w-3.5 text-[var(--success-foreground)]" /> : <Copy className="h-3.5 w-3.5" />}
+            {copied ? "Copiado" : "Copiar código"}
+          </Button>
+        </div>
+      )}
       <nav aria-label="Accesos del campus" className="mt-8 flex flex-wrap gap-x-5 border-t border-border pt-3">
         {campusLinks.map(link => <Link key={link.href} href={link.href}
           className="inline-flex min-h-11 items-center text-sm font-medium text-primary underline underline-offset-4">

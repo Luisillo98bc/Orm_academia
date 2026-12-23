@@ -103,7 +103,7 @@ export default function MyCertificatesPage() {
       </div>
 
       {error && (
-        <div className="flex items-center gap-2 p-4 text-red-600 bg-red-100 rounded-lg dark:bg-red-900/30 dark:text-red-400">
+        <div role="alert" className="flex items-center gap-2 p-4 text-[var(--error-text)] bg-[var(--error-surface)] rounded-lg border border-[var(--error-text)]/20">
           <AlertCircle className="h-5 w-5" />
           <p>{error}</p>
         </div>
@@ -127,7 +127,7 @@ export default function MyCertificatesPage() {
           {certificates.map((cert) => (
             <div
               key={cert.id}
-              className="group relative rounded-2xl border border-border/50 bg-card glass overflow-hidden hover:shadow-xl transition-all duration-300"
+              className="group relative rounded-2xl border border-border/50 bg-card glass overflow-hidden hover:shadow-xl transition-shadow duration-200"
             >
               {/* Top decorative accent */}
               <div className="absolute top-0 inset-x-0 h-1.5 bg-primary" />

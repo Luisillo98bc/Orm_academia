@@ -1,7 +1,7 @@
 "use client";
 
 import { isValidElement, useId, useRef, useState } from "react";
-import { Search, ChevronLeft, ChevronRight, Loader2, Filter } from "lucide-react";
+import { Search, ChevronLeft, ChevronRight, Filter } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { usePanelDismissal } from "@/lib/use-panel-dismissal";
 
@@ -213,8 +213,36 @@ export function DataTable<T extends object>({
 
       {/* Table */}
       {loading ? (
-        <div role="status" aria-label="Cargando registros" className="dashboard-panel flex min-h-52 items-center justify-center py-12">
-          <Loader2 className="h-8 w-8 animate-spin text-primary" />
+        <div role="status" aria-label="Cargando registros" aria-busy="true" className="dashboard-panel overflow-hidden">
+          <span className="sr-only">Cargando registros</span>
+          <div className="overflow-x-auto">
+            <table className="w-full text-sm">
+              <thead>
+                <tr className="border-b border-border/70 bg-muted/30">
+                  {columns.map((col) => (
+                    <th
+                      key={col.key}
+                      scope="col"
+                      className={cn("px-4 py-3 text-left text-[0.68rem] font-bold uppercase tracking-[0.12em] text-muted-foreground", col.className)}
+                    >
+                      {col.header}
+                    </th>
+                  ))}
+                </tr>
+              </thead>
+              <tbody>
+                {Array.from({ length: 5 }, (_, rowIdx) => (
+                  <tr key={rowIdx} aria-hidden="true" className="border-b border-border/50 last:border-0">
+                    {columns.map((col, colIdx) => (
+                      <td key={col.key} className="px-4 py-3.5">
+                        <div className={cn("shimmer-loading h-4 rounded-md", colIdx === 0 ? "w-3/4" : colIdx === columns.length - 1 ? "ml-auto w-16" : "w-2/3")} />
+                      </td>
+                    ))}
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
         </div>
       ) : paginatedData.length === 0 ? (
         <div className="empty-state">

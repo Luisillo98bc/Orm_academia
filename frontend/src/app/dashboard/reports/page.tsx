@@ -285,12 +285,12 @@ export default function ReportsPage() {
   };
 
   const kpis = summary ? [
-    { label: "Ingresos Totales", value: `S/ ${formatMoney(summary.totalRevenue)}`, icon: DollarSign, color: "text-emerald-600 dark:text-emerald-400", bg: "bg-emerald-500/10" },
+    { label: "Ingresos Totales", value: `S/ ${formatMoney(summary.totalRevenue)}`, icon: DollarSign, color: "text-[var(--success-foreground)]", bg: "bg-[var(--success)]" },
     { label: "Matrículas", value: summary.totalEnrollments, icon: Users, color: "text-primary", bg: "bg-primary/10" },
     { label: "Cursos Activos", value: summary.totalCourses, icon: BookOpen, color: "text-primary", bg: "bg-primary/10" },
     { label: "Ediciones en Curso", value: summary.activeCohorts, icon: Calendar, color: "text-[var(--hero-accent)]", bg: "bg-[var(--hero-accent)]/10" },
     { label: "Usuarios Reg.", value: summary.totalUsers, icon: Activity, color: "text-primary", bg: "bg-primary/10" },
-    { label: "Pagos Pendientes", value: summary.pendingPayments, icon: TrendingUp, color: "text-amber-600 dark:text-amber-400", bg: "bg-amber-500/10" },
+    { label: "Pagos Pendientes", value: summary.pendingPayments, icon: TrendingUp, color: "text-[var(--warning-foreground)]", bg: "bg-[var(--warning)]" },
   ] : [];
 
   // Custom tooltip formating
@@ -674,7 +674,7 @@ export default function ReportsPage() {
                   <div className="flex flex-wrap items-center gap-2 text-sm font-semibold">
                     <span>{testimonial.cohort.course.name}</span>
                     <span className="text-muted-foreground">· {testimonial.cohort.name}</span>
-                    <span className="inline-flex items-center gap-1 text-amber-500"><Star className="h-4 w-4 fill-current" /> {testimonial.score}/5</span>
+                    <span className="inline-flex items-center gap-1 text-[var(--hero-accent)]"><Star className="h-4 w-4 fill-current" /> {testimonial.score}/5</span>
                   </div>
                   <p className="mt-1 text-sm text-muted-foreground">{testimonial.comment || "Sin comentario"}</p>
                   <p className="mt-2 text-xs text-muted-foreground">{testimonial.student.firstName} {testimonial.student.lastName} · {testimonial.student.email}</p>

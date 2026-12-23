@@ -10,6 +10,7 @@ import {
   HttpCode,
   HttpStatus,
 } from '@nestjs/common';
+import { Throttle } from '@nestjs/throttler';
 import { CertificateService } from '../../application/services/certificate.service';
 import { JwtAuthGuard } from '../../../auth/infrastructure/guards/jwt-auth.guard';
 import { RolesGuard } from '../../../auth/infrastructure/guards/roles.guard';
@@ -172,10 +173,11 @@ export class CertificateController {
       code,
       user,
     );
+    const safeCode = code.replace(/[^a-zA-Z0-9._-]/g, '_');
 
     res.set({
       'Content-Type': 'application/pdf',
-      'Content-Disposition': `attachment; filename="certificado-${code}.pdf"`,
+      'Content-Disposition': `attachment; filename="certificado-${safeCode}.pdf"`,
       'Content-Length': pdfBuffer.length,
     });
 
@@ -186,6 +188,7 @@ export class CertificateController {
    * Ruta PÚBLICA para verificar la validez de un certificado
    */
   @Get('verify/:code')
+  @Throttle({ default: { limit: 30, ttl: 60000 } })
   async verifyCertificate(@Param('code') code: string) {
     const result = await this.certificateService.verifyCertificate(code);
     return {
@@ -196,6 +199,7 @@ export class CertificateController {
   }
 
   @Get('verify/:code/qr')
+  @Throttle({ default: { limit: 30, ttl: 60000 } })
   async verifyCertificateQr(@Param('code') code: string, @Res() res: Response) {
     const qr = await this.certificateService.generateVerificationQr(code);
     res.set({
@@ -206,15 +210,17 @@ export class CertificateController {
   }
 
   @Get('verify/:code/pdf')
+  @Throttle({ default: { limit: 15, ttl: 60000 } })
   async verifyCertificatePdf(
     @Param('code') code: string,
     @Res() res: Response,
   ) {
     const pdfBuffer =
       await this.certificateService.generateCertificatePdf(code);
+    const safeCode = code.replace(/[^a-zA-Z0-9._-]/g, '_');
     res.set({
       'Content-Type': 'application/pdf',
-      'Content-Disposition': `attachment; filename="certificado-${code}.pdf"`,
+      'Content-Disposition': `attachment; filename="certificado-${safeCode}.pdf"`,
       'Content-Length': pdfBuffer.length,
     });
     res.end(pdfBuffer);

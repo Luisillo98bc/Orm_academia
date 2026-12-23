@@ -171,24 +171,48 @@ export default function UsersPage() {
       </div>
 
       {error && (
-        <div className="flex items-center gap-2 p-4 text-red-600 bg-red-100 rounded-lg dark:bg-red-900/30 dark:text-red-400">
+        <div role="alert" className="flex items-center gap-2 rounded-lg border border-[var(--error-text)]/20 bg-[var(--error-surface)] p-4 text-[var(--error-text)]">
           <AlertCircle className="h-5 w-5" />
           <p>{error}</p>
-          <button onClick={() => setError("")} className="ml-auto"><X className="h-4 w-4" /></button>
+          <button onClick={() => setError("")} aria-label="Cerrar error" className="ml-auto"><X className="h-4 w-4" /></button>
         </div>
       )}
 
       {success && (
-        <div className="flex items-center gap-2 p-4 text-green-600 bg-green-100 rounded-lg dark:bg-green-900/30 dark:text-green-400">
+        <div role="status" className="flex items-center gap-2 rounded-lg border border-[var(--success-foreground)]/20 bg-[var(--success)] p-4 text-[var(--success-foreground)]">
           <CheckCircle2 className="h-5 w-5" />
           <p>{success}</p>
-          <button onClick={() => setSuccess("")} className="ml-auto"><X className="h-4 w-4" /></button>
+          <button onClick={() => setSuccess("")} aria-label="Cerrar aviso" className="ml-auto"><X className="h-4 w-4" /></button>
         </div>
       )}
 
       <div className="bg-card rounded-xl border border-border/50 overflow-x-auto">
         {loading ? (
-           <div className="flex justify-center p-8"><Loader2 className="h-6 w-6 animate-spin text-primary" /></div>
+          <div role="status" aria-label="Cargando usuarios" aria-busy="true">
+            <span className="sr-only">Cargando usuarios</span>
+            <table className="w-full text-sm text-left">
+              <thead className="text-xs text-muted-foreground uppercase bg-muted/50 border-b border-border/50">
+                <tr>
+                  <th className="px-6 py-4 font-medium">Nombre Completo</th>
+                  <th className="px-6 py-4 font-medium">Correo Electrónico</th>
+                  <th className="px-6 py-4 font-medium">Rol Principal</th>
+                  <th className="px-6 py-4 font-medium">Estado</th>
+                  <th className="px-6 py-4 font-medium text-right">Acciones</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-border/50">
+                {Array.from({ length: 5 }, (_, idx) => (
+                  <tr key={idx} aria-hidden="true">
+                    <td className="px-6 py-4"><div className="shimmer-loading h-4 w-36 rounded-md" /></td>
+                    <td className="px-6 py-4"><div className="shimmer-loading h-4 w-44 rounded-md" /></td>
+                    <td className="px-6 py-4"><div className="shimmer-loading h-5 w-24 rounded-full" /></td>
+                    <td className="px-6 py-4"><div className="shimmer-loading h-5 w-16 rounded-full" /></td>
+                    <td className="px-6 py-4"><div className="shimmer-loading ml-auto h-7 w-16 rounded-md" /></td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
         ) : (
           <table data-mobile-records className="w-full text-sm text-left">
             <thead className="text-xs text-muted-foreground uppercase bg-muted/50 border-b border-border/50">
@@ -236,7 +260,7 @@ export default function UsersPage() {
                     </td>
                     <td data-label="Estado" className="px-6 py-4">
                       <button onClick={() => handleToggleActive(u)} className="flex items-center gap-2 cursor-pointer hover:opacity-80 transition-opacity">
-                        <span className={`w-2 h-2 rounded-full ${u.isActive ? 'bg-green-500' : 'bg-red-500'}`}></span>
+                        <span className={`w-2 h-2 rounded-full ${u.isActive ? "bg-[var(--success-foreground)]" : "bg-[var(--error-text)]"}`}></span>
                         <span>{u.isActive ? "Activo" : "Inactivo"}</span>
                       </button>
                     </td>
@@ -245,7 +269,7 @@ export default function UsersPage() {
                         <Button size="sm" variant="ghost" onClick={() => handleEdit(u)} title="Editar">
                           <Pencil className="h-4 w-4" />
                         </Button>
-                        <Button size="sm" variant="ghost" className="text-red-500 hover:text-red-600 hover:bg-red-50 dark:hover:bg-red-900/20" onClick={() => handleDelete(u.id)} title="Eliminar">
+                        <Button size="sm" variant="ghost" className="text-destructive hover:bg-destructive/10 hover:text-destructive" onClick={() => handleDelete(u.id)} title="Eliminar">
                           <Trash2 className="h-4 w-4" />
                         </Button>
                       </div>

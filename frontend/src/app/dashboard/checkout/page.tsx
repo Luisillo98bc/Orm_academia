@@ -399,8 +399,19 @@ export default function CheckoutPage() {
   // ─── Loading ──────────────────────────────────────────────────────────
   if (loading) {
     return (
-      <div className="flex justify-center items-center min-h-[60vh]">
-        <Loader2 className="h-10 w-10 animate-spin text-primary" />
+      <div role="status" aria-label="Cargando inscripción" aria-busy="true" className="mx-auto grid min-h-[60dvh] max-w-4xl gap-6 py-4 md:grid-cols-[1.2fr_0.8fr]">
+        <span className="sr-only">Cargando opciones de matrícula…</span>
+        <div aria-hidden="true" className="space-y-4 rounded-2xl border border-border bg-card p-6">
+          <div className="shimmer-loading h-6 w-2/3 rounded-md" />
+          <div className="shimmer-loading h-4 w-1/2 rounded-md" />
+          <div className="shimmer-loading h-32 rounded-xl" />
+          <div className="shimmer-loading h-12 rounded-xl" />
+        </div>
+        <div aria-hidden="true" className="space-y-3 rounded-2xl border border-border bg-card p-6">
+          <div className="shimmer-loading h-5 w-1/2 rounded-md" />
+          <div className="shimmer-loading h-20 rounded-xl" />
+          <div className="shimmer-loading h-10 rounded-xl" />
+        </div>
       </div>
     );
   }
@@ -512,11 +523,11 @@ export default function CheckoutPage() {
     return (
       <div className="flex flex-col items-center justify-center min-h-[70vh] text-center py-4 sm:py-8">
         <div className="bg-card p-4 sm:p-8 rounded-3xl shadow-xl border border-border max-w-2xl w-full space-y-5">
-          <div className="w-20 h-20 bg-yellow-100 dark:bg-yellow-900/30 text-yellow-600 dark:text-yellow-400 rounded-full flex items-center justify-center mx-auto">
+          <div className="w-20 h-20 bg-[var(--warning)] text-[var(--warning-foreground)] rounded-full flex items-center justify-center mx-auto">
             <Clock3 className="w-10 h-10" />
           </div>
           <div>
-            <span className="inline-flex items-center gap-1.5 rounded-full bg-amber-500/10 px-3 py-1 text-xs font-bold uppercase tracking-wider text-amber-700 dark:text-amber-300 mb-3">
+            <span className="inline-flex items-center gap-1.5 rounded-full bg-[var(--warning)] px-3 py-1 text-xs font-bold uppercase tracking-wider text-[var(--warning-foreground)] mb-3">
               Reserva {checkoutState.operationNumber}
             </span>
             <h1 className="text-3xl sm:text-4xl font-extrabold text-foreground">
@@ -564,9 +575,9 @@ export default function CheckoutPage() {
   // ─── Vista: Error ─────────────────────────────────────────────────────
   if (checkoutState.step === "error") {
     return (
-      <div className="flex flex-col items-center justify-center min-h-[70vh] text-center px-4">
+      <div className="flex flex-col items-center justify-center min-h-[70dvh] text-center px-4">
         <div className="bg-card p-12 rounded-3xl shadow-xl border border-border max-w-xl w-full">
-          <div className="w-24 h-24 bg-red-100 dark:bg-red-900/30 text-red-600 dark:text-red-400 rounded-full flex items-center justify-center mx-auto mb-8">
+          <div className="w-24 h-24 bg-[var(--error-surface)] text-[var(--error-text)] rounded-full flex items-center justify-center mx-auto mb-8">
             <AlertCircle className="w-12 h-12" />
           </div>
           <h1 className="text-4xl font-extrabold text-foreground mb-4">Error en el Pago</h1>

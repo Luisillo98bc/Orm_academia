@@ -15,15 +15,18 @@ export class AdminCreateUserDto {
   @ApiProperty()
   @IsString()
   @IsNotEmpty()
+  @MaxLength(100)
   firstName: string;
 
   @ApiProperty()
   @IsString()
   @IsNotEmpty()
+  @MaxLength(100)
   lastName: string;
 
   @ApiProperty()
   @IsEmail()
+  @MaxLength(255)
   email: string;
 
   @ApiProperty()
@@ -37,6 +40,7 @@ export class AdminCreateUserDto {
   @ArrayMinSize(1)
   @IsIn(['ADMIN', 'RRHH', 'DOCENTE', 'ESTUDIANTE'], { each: true })
   @IsString({ each: true })
+  @MaxLength(40, { each: true })
   @IsOptional()
   roles?: string[];
 }

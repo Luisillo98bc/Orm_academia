@@ -640,7 +640,7 @@ function ClassroomDetail({ cohortId }: { cohortId: string }) {
                     key={mod.id}
                     type="button"
                     onClick={() => setSelectedModule(mod)}
-                    className={`group w-full text-left rounded-xl border p-3 transition-all cursor-pointer ${
+                    className={`group w-full text-left rounded-xl border p-3 transition-colors cursor-pointer ${
                       isActive
                         ? "border-primary bg-primary text-primary-foreground"
                         : "border-border/60 bg-background/60 hover:border-primary/40 hover:bg-muted/50 text-foreground"
@@ -658,7 +658,7 @@ function ClassroomDetail({ cohortId }: { cohortId: string }) {
                       </span>
                       <span
                         className={`text-[11px] font-medium ${
-                          isActive ? "text-slate-300" : "text-muted-foreground"
+                          isActive ? "text-primary-foreground/80" : "text-muted-foreground"
                         }`}
                       >
                         {sessionsLen} {sessionsLen === 1 ? "clase" : "clases"} ·{" "}
@@ -700,7 +700,7 @@ function ClassroomDetail({ cohortId }: { cohortId: string }) {
             <button
               type="button"
               onClick={() => setSelectedModule(null)}
-              className={`w-full flex items-center justify-between rounded-xl border p-3 text-left text-xs font-bold transition-all cursor-pointer ${
+              className={`w-full flex items-center justify-between rounded-xl border p-3 text-left text-xs font-bold transition-colors cursor-pointer ${
                 selectedModule === null
                   ? "border-primary bg-primary text-primary-foreground"
                   : "border-border/60 bg-background/60 text-foreground hover:bg-muted/50"
@@ -726,7 +726,7 @@ function ClassroomDetail({ cohortId }: { cohortId: string }) {
             <button
               type="button"
               onClick={() => setSelectedModule("students")}
-              className={`w-full flex items-center justify-between rounded-xl border p-3 text-left text-xs font-bold transition-all cursor-pointer ${
+              className={`w-full flex items-center justify-between rounded-xl border p-3 text-left text-xs font-bold transition-colors cursor-pointer ${
                 selectedModule === "students"
                   ? "border-primary bg-primary text-primary-foreground"
                   : "border-border/60 bg-background/60 text-foreground hover:bg-muted/50"
@@ -868,7 +868,7 @@ function ClassroomDetail({ cohortId }: { cohortId: string }) {
                       </span>
                       {selectedModule.title !==
                         cleanAcademicTitle(selectedModule.title, cohort) && (
-                        <span className="text-[11px] font-mono text-muted-foreground truncate max-w-xs">
+                        <span title={selectedModule.title} className="text-[11px] font-mono text-muted-foreground truncate max-w-xs">
                           {selectedModule.title}
                         </span>
                       )}
@@ -1102,7 +1102,7 @@ function ClassroomDetail({ cohortId }: { cohortId: string }) {
                               <FileText className="h-5 w-5" />
                             </div>
                             <div className="min-w-0">
-                              <p className="font-bold text-sm text-foreground truncate group-hover:text-primary transition-colors">
+                              <p title={mat.title} className="font-bold text-sm text-foreground truncate group-hover:text-primary transition-colors">
                                 {mat.title}
                               </p>
                               <div className="mt-1 flex items-center gap-2">
@@ -1278,10 +1278,10 @@ function ClassroomDetail({ cohortId }: { cohortId: string }) {
                                     className="flex items-center justify-between gap-2 rounded-xl border border-border/60 bg-background/60 p-3"
                                   >
                                     <div className="min-w-0">
-                                      <p className="text-xs font-bold text-foreground truncate">
+                                      <p title={`${student.firstName} ${student.lastName}`} className="text-xs font-bold text-foreground truncate">
                                         {student.firstName} {student.lastName}
                                       </p>
-                                      <p className="text-[11px] text-muted-foreground truncate">
+                                      <p title={student.email} className="text-[11px] text-muted-foreground truncate">
                                         {student.email}
                                       </p>
                                     </div>

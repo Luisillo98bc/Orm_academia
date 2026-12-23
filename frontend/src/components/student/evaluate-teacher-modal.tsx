@@ -10,11 +10,11 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Loader2, X, Star, CheckCircle2, UserCheck, AlertCircle, Heart } from "lucide-react";
 
 const RATING_LABELS: Record<number, { title: string; color: string }> = {
-  1: { title: "Deficiente", color: "text-red-500" },
-  2: { title: "Regular", color: "text-amber-500" },
+  1: { title: "Deficiente", color: "text-[var(--error-text)]" },
+  2: { title: "Regular", color: "text-[var(--warning-foreground)]" },
   3: { title: "Bueno", color: "text-primary" },
   4: { title: "Muy bueno", color: "text-primary" },
-  5: { title: "Excelente", color: "text-emerald-500 font-black" },
+  5: { title: "Excelente", color: "text-[var(--success-foreground)] font-black" },
 };
 
 export function EvaluateTeacherModal({
@@ -123,7 +123,7 @@ export function EvaluateTeacherModal({
           </div>
 
           {error && (
-            <div className="flex items-center gap-2 p-3 text-sm text-red-600 bg-red-100 rounded-xl dark:bg-red-900/30 dark:text-red-400">
+            <div role="alert" className="flex items-center gap-2 rounded-xl border border-[var(--error-text)]/20 bg-[var(--error-surface)] p-3 text-sm text-[var(--error-text)]">
               <AlertCircle className="h-4 w-4 shrink-0" />
               <span>{error}</span>
             </div>
@@ -131,7 +131,7 @@ export function EvaluateTeacherModal({
 
           {success ? (
             <div className="text-center py-10 space-y-4 animate-in fade-in">
-              <div className="w-20 h-20 bg-emerald-500/10 text-emerald-500 rounded-full flex items-center justify-center mx-auto shadow-inner border border-emerald-500/20">
+              <div className="mx-auto flex h-20 w-20 items-center justify-center rounded-full border border-[var(--success-foreground)]/20 bg-[var(--success)] text-[var(--success-foreground)] shadow-inner">
                 <CheckCircle2 className="h-10 w-10" />
               </div>
               <h3 className="text-2xl font-black text-foreground">¡Evaluación Registrada!</h3>
@@ -165,12 +165,12 @@ export function EvaluateTeacherModal({
                       onMouseEnter={() => setHoverScore(val)}
                       onMouseLeave={() => setHoverScore(null)}
                       onClick={() => setScore(val)}
-                      className="p-1.5 transition-all duration-200 hover:scale-125 focus:outline-none"
+                      className="p-1.5 transition-transform duration-200 ease-[var(--ease-out)] hover:scale-125 active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring rounded-lg"
                     >
                       <Star
                         className={`h-9 w-9 transition-colors ${
                           displayScore >= val
-                            ? "text-amber-400 fill-amber-400 drop-shadow-md"
+                            ? "text-[var(--hero-accent)] fill-[var(--hero-accent)] drop-shadow-sm"
                             : "text-muted-foreground/30"
                         }`}
                       />
@@ -179,7 +179,7 @@ export function EvaluateTeacherModal({
                 </div>
 
                 <div className="h-6 flex items-center justify-center">
-                  <span className={`text-sm font-bold transition-all ${RATING_LABELS[displayScore]?.color}`}>
+                  <span className={`text-sm font-bold transition-colors ${RATING_LABELS[displayScore]?.color}`}>
                     {RATING_LABELS[displayScore]?.title}
                   </span>
                 </div>
@@ -194,7 +194,7 @@ export function EvaluateTeacherModal({
  id="student-evaluate-teacher-modal-0"                  value={comment}
                   onChange={(e) => setComment(e.target.value)}
                   rows={3}
-                  className="w-full rounded-xl border border-input bg-background/60 focus:bg-background px-4 py-3 text-sm placeholder:text-muted-foreground/50 focus:outline-none focus:ring-2 focus:ring-primary/40 transition-all resize-none"
+                  className="w-full rounded-xl border border-input bg-background/60 focus:bg-background px-4 py-3 text-base sm:text-sm placeholder:text-muted-foreground/50 focus:outline-none focus:ring-2 focus:ring-primary/40 transition-[border-color,box-shadow,background-color] duration-150 resize-none"
                   placeholder="¿Qué aspectos destacarías del profesor o qué sugerencias tienes para las clases?"
                 />
               </div>

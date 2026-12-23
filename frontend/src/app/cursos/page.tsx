@@ -228,7 +228,7 @@ function PublicCoursesPage() {
               </a>
             )}
           </div>
-          <p className="mt-2 max-w-2xl text-sm leading-6 text-slate-300 sm:text-base">Programación, robótica, datos y diseño con docentes en vivo.</p>
+          <p className="mt-2 max-w-2xl text-sm leading-6 text-[var(--on-hero)]/80 sm:text-base">Programación, robótica, datos y diseño con docentes en vivo.</p>
 
           <form ref={filterPanel} onSubmit={(event) => event.preventDefault()} role="search" aria-label="Buscar y filtrar programas" className="mt-4 grid grid-cols-[minmax(0,1fr)_auto] gap-2 rounded-xl border border-border/80 bg-card p-2 sm:mt-6 sm:grid-cols-3 sm:p-3 xl:grid-cols-[1.45fr_repeat(5,minmax(0,1fr))]">
             <div className="relative min-w-0">
@@ -258,9 +258,9 @@ function PublicCoursesPage() {
 
       {loadError && (
         <section className="pt-8" aria-label="Estado del catálogo">
-          <div role="alert" className="public-content flex flex-col gap-3 rounded-xl border border-amber-500/30 bg-amber-500/10 px-4 py-4 text-sm text-amber-900 dark:text-amber-200 sm:flex-row sm:items-center sm:justify-between">
+          <div role="alert" className="public-content flex flex-col gap-3 rounded-xl border border-[var(--warning-foreground)]/25 bg-[var(--warning)] px-4 py-4 text-sm text-[var(--warning-foreground)] sm:flex-row sm:items-center sm:justify-between">
             <span>{loadError}</span>
-            <Button type="button" variant="outline" onClick={() => window.location.reload()} className="shrink-0 border-amber-500/40 bg-amber-500/10 text-amber-900 hover:bg-amber-500/20 dark:text-amber-200">Reintentar</Button>
+            <Button type="button" variant="outline" onClick={() => window.location.reload()} className="shrink-0 border-[var(--warning-foreground)]/30 bg-background/40 text-[var(--warning-foreground)] hover:bg-background/70">Reintentar</Button>
           </div>
         </section>
       )}
@@ -362,10 +362,10 @@ function PublicCoursesPage() {
           <div className="mb-10 max-w-2xl">
             <p className="text-xs font-bold uppercase tracking-[0.2em] text-[var(--hero-accent)]">Ediciones disponibles</p>
             <h2 className="mt-2 text-3xl font-extrabold tracking-tight text-white sm:text-4xl">Fechas y cupos disponibles</h2>
-            <p className="mt-3 text-base leading-7 text-slate-300">Compara cuándo empieza cada grupo en vivo, cuántas vacantes quedan y la inversión o cuotas.</p>
+            <p className="mt-3 text-base leading-7 text-[var(--on-hero)]/80">Compara cuándo empieza cada grupo en vivo, cuántas vacantes quedan y la inversión o cuotas.</p>
           </div>
           {listedCohorts.length === 0 ? (
-            <div className="rounded-2xl border border-white/15 bg-white/5 p-8 text-center text-slate-300">
+            <div className="rounded-2xl border border-white/15 bg-white/5 p-8 text-center text-[var(--on-hero)]/80">
               <CalendarDays className="mx-auto h-9 w-9 text-[var(--hero-accent)]" aria-hidden="true" />
               <p className="mt-4 font-semibold text-white">{hasFilters ? "No hay ediciones que coincidan con los filtros." : "Pronto anunciaremos nuevas fechas."}</p>
               {!hasFilters && <p className="mt-1 text-sm">Déjanos tus datos en la página principal y te avisaremos cuando se abra una nueva edición.</p>}
@@ -402,7 +402,7 @@ function PublicCoursesPage() {
 
                   <div className="mt-5">
                     <div className="flex justify-between text-[11px] font-medium text-muted-foreground public-desktop:text-xs"><span>Ocupación</span><span>{enrolled}/{capacity || "—"} cupos</span></div>
-                    <div className="mt-2 h-1.5 overflow-hidden rounded-full bg-muted"><div className="h-full rounded-full bg-primary transition-all" style={{ width: `${occupancy}%` }} /></div>
+                    <div className="mt-2 h-1.5 overflow-hidden rounded-full bg-muted"><div className="h-full rounded-full bg-primary transition-[width] duration-300 ease-[var(--ease-out)]" style={{ width: `${occupancy}%` }} /></div>
                   </div>
 
                   <Button asChild className="mt-5 w-full gap-2 rounded-xl bg-primary font-semibold text-primary-foreground hover:bg-primary/90"><Link href={courseCampaignHref(`/cohorts/${cohort.id}`, campaignSource, true)} aria-label={`Ver edición ${cohort.name}`}>{campaignSource ? "Ver edición" : "Ver edición y matricularme"} <ArrowRight className="h-4 w-4" aria-hidden="true" /></Link></Button>
@@ -412,7 +412,7 @@ function PublicCoursesPage() {
             </div>
             {listedCohorts.length > 6 && (
               <div className="mt-8 flex flex-col items-center justify-between gap-3 rounded-2xl border border-white/15 bg-white/5 px-5 py-4 text-center sm:flex-row sm:text-left">
-                <p className="text-sm text-slate-300">{showAllCohorts ? "Estás viendo todas las ediciones disponibles." : `Hay ${listedCohorts.length - 6} ediciones más para comparar.`}</p>
+                <p className="text-sm text-[var(--on-hero)]/80">{showAllCohorts ? "Estás viendo todas las ediciones disponibles." : `Hay ${listedCohorts.length - 6} ediciones más para comparar.`}</p>
                 <Button type="button" variant="outline" onClick={() => setShowAllCohorts((value) => !value)} className="border-white/25 bg-white/10 text-white hover:bg-white/20 hover:text-white">
                   {showAllCohorts ? "Mostrar menos" : "Ver todas las ediciones"}
                 </Button>

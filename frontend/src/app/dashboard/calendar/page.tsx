@@ -190,7 +190,7 @@ export default function CalendarPage() {
                   aria-label={`${day} de ${MONTH_NAMES[month]}, ${dayEvents.length} eventos`}
                   aria-pressed={selected}
                   onClick={() => setSelectedDay(day)}
-                  className={`relative p-2 rounded-lg text-sm transition-all min-h-[52px] flex flex-col items-center ${
+                  className={`relative p-2 rounded-lg text-sm transition-colors min-h-[52px] flex flex-col items-center ${
                     selected
                       ? "bg-primary text-primary-foreground ring-2 ring-primary/30"
                       : isToday(day)
@@ -202,10 +202,10 @@ export default function CalendarPage() {
                   {(hasClass || hasEval) && (
                     <div className="flex gap-0.5 mt-1">
                       {hasClass && (
-                        <span className={`w-1.5 h-1.5 rounded-full ${selected ? "bg-white" : "bg-primary"}`} />
+                        <span className={`w-1.5 h-1.5 rounded-full ${selected ? "bg-primary-foreground" : "bg-primary"}`} />
                       )}
                       {hasEval && (
-                        <span className={`w-1.5 h-1.5 rounded-full ${selected ? "bg-white" : "bg-amber-500"}`} />
+                        <span className={`w-1.5 h-1.5 rounded-full ${selected ? "bg-primary-foreground" : "bg-[var(--hero-accent)]"}`} />
                       )}
                     </div>
                   )}
@@ -216,7 +216,7 @@ export default function CalendarPage() {
 
           <div className="flex items-center gap-4 mt-4 pt-4 border-t border-border/30 text-xs text-muted-foreground">
             <span className="flex items-center gap-1.5"><span className="w-2 h-2 rounded-full bg-primary" /> Clase</span>
-            <span className="flex items-center gap-1.5"><span className="w-2 h-2 rounded-full bg-amber-500" /> Evaluación</span>
+            <span className="flex items-center gap-1.5"><span className="w-2 h-2 rounded-full bg-[var(--hero-accent)]" /> Evaluación</span>
           </div>
         </div>
 

@@ -18,7 +18,6 @@ import { fetchCatalogApi } from "@/lib/catalog-cache";
 import { cohortInquiryHref, courseCampaignHref } from "@/lib/course-campaign";
 import { subscribeLiveSync } from "@/lib/live-sync";
 import { getMediaUrl } from "@/lib/media";
-import { academicColors, getAcademicArea } from "@/lib/academic-colors";
 import { courseAudienceLabel } from "@/lib/course-audience";
 import { formatCourseDate } from "@/lib/course-date";
 import { cohortModalityLabel } from "@/lib/cohort-modality";
@@ -135,7 +134,6 @@ function ProgramDetails() {
 
   const project = getProgramProject(course.code);
   const imageUrl = getMediaUrl(course.imageUrl || cohorts[0]?.imageUrl || project?.imageUrl);
-  const area = getAcademicArea(course.name);
   const durationLabel = course.durationHours > 0 ? `${course.durationHours} horas` : "Duración por definir";
   const levelLabel = LEVEL_LABELS[course.level] || course.level;
   const audience = courseAudienceLabel(course.targetAudience);
@@ -199,7 +197,7 @@ function ProgramDetails() {
               </div>
             </div>
             {imageUrl && (
-              <div className={`relative aspect-video overflow-hidden rounded-2xl border border-border/60 bg-muted shadow-sm ${area ? `border-t-4 ${academicColors[area.tone].edge}` : ""}`}>
+              <div className="relative aspect-video overflow-hidden rounded-2xl border border-border/60 bg-muted shadow-sm">
                 <Image unoptimized={!imageUrl.startsWith("/course-images/")} fill sizes="(min-width: 1024px) 45vw, 100vw" src={imageUrl} alt={course.name} className="object-cover" />
               </div>
             )}
@@ -207,7 +205,7 @@ function ProgramDetails() {
         </div>
       </section>
 
-      {error && <div role="alert" className="public-content mt-6 rounded-xl border border-amber-500/30 bg-amber-500/10 px-4 py-3 text-sm text-amber-900 dark:text-amber-200">{error}</div>}
+      {error && <div role="alert" className="public-content mt-6 rounded-xl border border-[var(--warning-foreground)]/25 bg-[var(--warning)] px-4 py-3 text-sm text-[var(--warning-foreground)]">{error}</div>}
 
       <section className="public-content grid gap-8 py-8 lg:grid-cols-[minmax(0,1fr)_minmax(20rem,26.25rem)] lg:gap-10 lg:py-12">
         <aside id="ediciones-del-programa" className="h-fit min-w-0 scroll-mt-24 rounded-2xl border border-border/60 bg-card p-4 shadow-sm sm:p-5 lg:sticky lg:top-24 lg:col-start-2 lg:row-start-1">

@@ -196,11 +196,23 @@ export default function ForumsPage() {
 
   if (loading) {
     return (
-      <div className="flex flex-col items-center justify-center min-h-[60vh] gap-4">
-        <Loader2 className="h-10 w-10 animate-spin text-primary" />
-        <p className="text-muted-foreground animate-pulse">
-          Cargando foros...
-        </p>
+      <div role="status" aria-label="Cargando foros" aria-busy="true" className="space-y-8">
+        <span className="sr-only">Cargando foros...</span>
+        <div aria-hidden="true" className="space-y-2">
+          <div className="shimmer-loading h-7 w-56 rounded-lg" />
+          <div className="shimmer-loading h-4 w-96 max-w-full rounded-md" />
+        </div>
+        <div aria-hidden="true" className="grid grid-cols-1 gap-6 lg:grid-cols-[280px_minmax(0,1fr)] lg:gap-8">
+          <div className="space-y-2">
+            <div className="shimmer-loading h-10 rounded-xl" />
+            <div className="shimmer-loading h-10 rounded-xl" />
+            <div className="shimmer-loading h-10 rounded-xl" />
+          </div>
+          <div className="space-y-3">
+            <div className="shimmer-loading h-28 rounded-xl" />
+            <div className="shimmer-loading h-28 rounded-xl" />
+          </div>
+        </div>
       </div>
     );
   }
@@ -212,13 +224,13 @@ export default function ForumsPage() {
 
       {/* Alerts */}
       {success && (
-        <div className="flex items-center gap-2 p-4 text-green-600 bg-green-100 rounded-lg dark:bg-green-900/30 dark:text-green-400">
+        <div role="status" className="flex items-center gap-2 rounded-lg border border-[var(--success-foreground)]/20 bg-[var(--success)] p-4 text-[var(--success-foreground)]">
           <CheckCircle2 className="h-5 w-5" />
           <p>{success}</p>
         </div>
       )}
       {error && (
-        <div className="flex items-center gap-2 p-4 text-red-600 bg-red-100 rounded-lg dark:bg-red-900/30 dark:text-red-400">
+        <div role="alert" className="flex items-center gap-2 rounded-lg border border-[var(--error-text)]/20 bg-[var(--error-surface)] p-4 text-[var(--error-text)]">
           <AlertCircle className="h-5 w-5" />
           <p>{error}</p>
         </div>
@@ -246,7 +258,7 @@ export default function ForumsPage() {
                 <button
                   key={cohort.id ? `cohort-${cohort.id}-${index}` : `cohort-idx-${index}`}
                   onClick={() => setSelectedCohort(cohort.id)}
-                  className={`w-full text-left px-4 py-3 rounded-xl transition-all text-sm ${
+                  className={`w-full text-left px-4 py-3 rounded-xl transition-colors text-sm ${
                     selectedCohort === cohort.id
                       ? "bg-primary/10 text-primary font-semibold border border-primary/20"
                       : "hover:bg-muted text-foreground border border-transparent"
@@ -374,7 +386,7 @@ export default function ForumsPage() {
                         router.push(`/dashboard/forums/${forum.id}`);
                       }
                     }}
-                    className="w-full text-left rounded-xl border border-border/50 bg-card glass p-5 hover:shadow-lg hover:-translate-y-0.5 transition-all duration-200 group"
+                    className="w-full text-left rounded-xl border border-border/50 bg-card glass p-5 hover:shadow-lg hover:-translate-y-0.5 transition-[transform,box-shadow] duration-200 ease-[var(--ease-out)] group"
                   >
                     <div className="flex items-start justify-between">
                       <div className="flex items-start gap-4 min-w-0">
@@ -383,7 +395,7 @@ export default function ForumsPage() {
                         </div>
                         <div className="min-w-0 space-y-2">
                           <div>
-                            <h4 className="font-semibold text-foreground group-hover:text-primary transition-colors truncate">
+                            <h4 title={forum.title} className="font-semibold text-foreground group-hover:text-primary transition-colors truncate">
                               {forum.title}
                             </h4>
                             {forum.author && (

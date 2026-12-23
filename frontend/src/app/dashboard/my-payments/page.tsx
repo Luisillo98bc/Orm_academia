@@ -467,8 +467,14 @@ export default function MyPaymentsPage() {
           </div>
 
           {loadingTeacher ? (
-            <div className="flex h-56 items-center justify-center">
-              <Loader2 className="h-7 w-7 animate-spin text-primary" />
+            <div role="status" aria-label="Cargando pagos docentes" aria-busy="true" className="space-y-3">
+              <span className="sr-only">Cargando pagos docentes…</span>
+              {Array.from({ length: 3 }, (_, idx) => (
+                <div key={idx} aria-hidden="true" className="space-y-2.5 rounded-2xl border border-border bg-card p-5">
+                  <div className="shimmer-loading h-5 w-44 rounded-md" />
+                  <div className="shimmer-loading h-4 w-64 rounded-md" />
+                </div>
+              ))}
             </div>
           ) : teacherError ? (
             <div className="flex items-center gap-2 rounded-xl border border-destructive/20 bg-destructive/10 p-4 text-sm text-destructive">
@@ -586,8 +592,18 @@ export default function MyPaymentsPage() {
           )}
 
           {loadingStudent ? (
-            <div className="flex h-56 items-center justify-center">
-              <Loader2 className="h-7 w-7 animate-spin text-primary" />
+            <div role="status" aria-label="Cargando mis pagos" aria-busy="true" className="space-y-4">
+              <span className="sr-only">Cargando pagos…</span>
+              {Array.from({ length: 3 }, (_, idx) => (
+                <div key={idx} aria-hidden="true" className="space-y-3 rounded-2xl border border-border bg-card p-5">
+                  <div className="flex items-center gap-2">
+                    <div className="shimmer-loading h-5 w-28 rounded-full" />
+                    <div className="shimmer-loading h-5 w-24 rounded-full" />
+                  </div>
+                  <div className="shimmer-loading h-5 w-2/3 rounded-md" />
+                  <div className="shimmer-loading h-4 w-1/2 rounded-md" />
+                </div>
+              ))}
             </div>
           ) : !payments.length ? (
             <EmptyState
@@ -670,9 +686,9 @@ export default function MyPaymentsPage() {
                               Método: <strong>{METHOD_LABELS[payment.method] || payment.method}</strong>
                             </span>
                           </div>
-                          <h3 className="text-base font-bold text-foreground truncate">{courseName}</h3>
+                          <h3 title={courseName} className="text-base font-bold text-foreground truncate">{courseName}</h3>
                           {cohort?.name && cohort.name !== courseName && (
-                            <p className="text-xs text-muted-foreground truncate">Edición: {cohort.name}</p>
+                            <p title={cohort.name} className="text-xs text-muted-foreground truncate">Edición: {cohort.name}</p>
                           )}
                           <p className="text-xs text-muted-foreground">
                             Operación:{" "}

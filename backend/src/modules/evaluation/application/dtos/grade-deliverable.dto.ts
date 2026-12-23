@@ -9,6 +9,7 @@ import {
   IsString,
   IsUUID,
   Max,
+  MaxLength,
   Min,
 } from 'class-validator';
 
@@ -46,5 +47,6 @@ export class GradeDeliverableDto {
    */
   @IsString({ message: 'El feedback debe ser una cadena de texto' })
   @IsOptional()
+  @MaxLength(2000, { message: 'El feedback no puede exceder 2000 caracteres' })
   readonly feedback?: string;
 }

@@ -139,8 +139,8 @@ export function StudentView() {
               <h2 className="mt-2 text-2xl font-semibold tracking-tight">Continúa con {nextCourse.cohort.course?.name || nextCourse.cohort.name}</h2>
               <p className="mt-2 text-sm text-muted-foreground">Retoma tu aprendizaje en {nextCourse.cohort.name} y mantén tu avance.</p>
               <div className="mt-5 max-w-xl">
-                <div className="mb-1.5 flex justify-between text-xs font-medium"><span>Progreso del curso</span><span>{nextCourse.progress?.progressPercent || 0}%</span></div>
-                <div className="h-2 overflow-hidden rounded-full bg-primary/15"><div className="h-full rounded-full bg-primary transition-all" style={{ width: `${nextCourse.progress?.progressPercent || 0}%` }} /></div>
+                <div className="mb-1.5 flex justify-between text-xs font-medium"><span>Progreso del curso</span><span className="tabular-nums">{nextCourse.progress?.progressPercent || 0}%</span></div>
+                <div className="h-2 overflow-hidden rounded-full bg-primary/15"><div className="h-full rounded-full bg-primary transition-[width] duration-300 ease-[var(--ease-out)]" style={{ width: `${nextCourse.progress?.progressPercent || 0}%` }} /></div>
               </div>
             </div>
             <Button asChild className="w-full gap-2 sm:w-auto"><Link href={`/dashboard/my-courses/${nextCourse.cohort.id}?resume=1`}>Continuar curso <ArrowRight className="h-4 w-4" /></Link></Button>
@@ -270,12 +270,12 @@ export function StudentView() {
                     {/* Bottom Cover Cohort Label */}
                     <div className="absolute bottom-3 left-3.5 right-3.5 flex flex-wrap items-center justify-between gap-2">
                       <div className="min-w-0">
-                        <span className="inline-block truncate rounded-md bg-brand-ink/70 px-2 py-0.5 text-[11px] font-medium text-white backdrop-blur-md">
+                        <span title={`${meta.code ? `${meta.code} · ` : ""}${meta.group}`} className="inline-block truncate rounded-md bg-[var(--hero-surface)]/80 px-2 py-0.5 text-[11px] font-medium text-[var(--on-hero)] backdrop-blur-md">
                           {meta.code ? `${meta.code} · ` : ""}{meta.group}
                         </span>
                       </div>
                       {cohort.modality && (
-                        <span className="inline-flex items-center gap-1 text-[11px] font-medium text-slate-200">
+                        <span className="inline-flex items-center gap-1 text-[11px] font-medium text-[var(--on-hero)]/85">
                           <MonitorPlay className="h-3 w-3" />
                           {cohort.modality === "ONLINE" ? "En vivo" : cohort.modality}
                         </span>
@@ -286,21 +286,21 @@ export function StudentView() {
                   {/* Card Body */}
                   <div className="flex flex-1 flex-col p-5">
                     <AcademicAreaBadge courseName={cohort.course?.name || cohort.courseName || cohort.name} className="mb-2" />
-                    <h4 className="text-lg font-bold leading-snug tracking-tight text-foreground transition-colors group-hover:text-primary line-clamp-1">
+                    <h4 title={cohort.course?.name || cohort.name} className="text-lg font-bold leading-snug tracking-tight text-foreground transition-colors group-hover:text-primary line-clamp-1">
                       {cohort.course?.name || cohort.name}
                     </h4>
-                    <p className="mt-1 truncate text-xs text-muted-foreground">
+                    <p title={cohort.name} className="mt-1 truncate text-xs text-muted-foreground">
                       {cohort.name}
                     </p>
 
                     <div className="mt-4 grid grid-cols-2 gap-3 border-t border-border/50 pt-3.5 text-xs">
                       <div className="min-w-0">
                         <p className="text-[11px] text-muted-foreground">Inicio</p>
-                        <p className="mt-0.5 truncate font-semibold tabular-nums text-foreground">{formatShortDate(cohort.startDate)}</p>
+                        <p title={formatShortDate(cohort.startDate)} className="mt-0.5 truncate font-semibold tabular-nums text-foreground">{formatShortDate(cohort.startDate)}</p>
                       </div>
                       <div className="min-w-0">
                         <p className="text-[11px] text-muted-foreground">Finalización</p>
-                        <p className="mt-0.5 truncate font-semibold tabular-nums text-foreground">
+                        <p title={cohort.endDate ? formatShortDate(cohort.endDate) : "En curso"} className="mt-0.5 truncate font-semibold tabular-nums text-foreground">
                           {cohort.endDate ? formatShortDate(cohort.endDate) : "En curso"}
                         </p>
                       </div>
@@ -411,10 +411,10 @@ export function StudentView() {
 
                     {/* Bottom Cover Label */}
                     <div className="absolute bottom-3 left-3.5 right-3.5 flex items-center justify-between gap-2">
-                      <span className="truncate rounded-md bg-brand-ink/70 px-2 py-0.5 text-[11px] font-medium text-white backdrop-blur-md">
+                      <span title={`${meta.code ? `${meta.code} · ` : ""}${meta.group}`} className="truncate rounded-md bg-[var(--hero-surface)]/80 px-2 py-0.5 text-[11px] font-medium text-[var(--on-hero)] backdrop-blur-md">
                         {meta.code ? `${meta.code} · ` : ""}{meta.group}
                       </span>
-                      <span className="inline-flex items-center gap-1 text-[11px] font-semibold tabular-nums text-emerald-300">
+                      <span className="inline-flex items-center gap-1 text-[11px] font-semibold tabular-nums text-[var(--hero-accent)]">
                         <Users className="h-3 w-3" />
                         {isFull ? "Agotado" : `${seatsLeft} libres`}
                       </span>
@@ -423,21 +423,21 @@ export function StudentView() {
 
                   {/* Body */}
                   <div className="flex flex-1 flex-col p-5">
-                    <h4 className="text-lg font-bold leading-snug tracking-tight text-foreground transition-colors group-hover:text-primary line-clamp-1">
+                    <h4 title={cohort.course?.name || cohort.name} className="text-lg font-bold leading-snug tracking-tight text-foreground transition-colors group-hover:text-primary line-clamp-1">
                       {cohort.course?.name || cohort.name}
                     </h4>
-                    <p className="mt-1 truncate text-xs text-muted-foreground">
+                    <p title={cohort.name} className="mt-1 truncate text-xs text-muted-foreground">
                       {cohort.name}
                     </p>
 
                     <div className="mt-4 grid grid-cols-2 gap-3 border-t border-border/50 pt-3.5 text-xs">
                       <div className="min-w-0">
                         <p className="text-[11px] text-muted-foreground">Inicio</p>
-                        <p className="mt-0.5 truncate font-semibold tabular-nums text-foreground">{formatShortDate(cohort.startDate)}</p>
+                        <p title={formatShortDate(cohort.startDate)} className="mt-0.5 truncate font-semibold tabular-nums text-foreground">{formatShortDate(cohort.startDate)}</p>
                       </div>
                       <div className="min-w-0">
                         <p className="text-[11px] text-muted-foreground">Modalidad</p>
-                        <p className="mt-0.5 truncate font-semibold text-foreground">
+                        <p title={cohort.modality === "ONLINE" ? "Clases en vivo" : cohort.modality || "En línea"} className="mt-0.5 truncate font-semibold text-foreground">
                           {cohort.modality === "ONLINE" ? "Clases en vivo" : cohort.modality || "En línea"}
                         </p>
                       </div>

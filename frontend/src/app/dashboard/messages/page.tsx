@@ -341,10 +341,10 @@ export default function MessagesPage() {
                     )}
                   </div>
                   <div className="min-w-0 flex-1">
-                    <p className="text-sm font-medium truncate">
+                    <p title={`${contact.firstName} ${contact.lastName}`} className="text-sm font-medium truncate">
                       {contact.firstName} {contact.lastName}
                     </p>
-                    <p className="text-xs text-muted-foreground truncate">{contact.email}</p>
+                    <p title={contact.email} className="text-xs text-muted-foreground truncate">{contact.email}</p>
                   </div>
                   {unread[contact.id] > 0 && <span className="rounded-full bg-primary px-2 py-0.5 text-xs font-bold text-primary-foreground" aria-label={`${unread[contact.id]} mensajes sin leer`}>{unread[contact.id]}</span>}
                   <span className="text-[10px] px-1.5 py-0.5 rounded bg-muted text-muted-foreground font-medium shrink-0">

@@ -23,9 +23,15 @@ export default function LegacyCheckoutRedirect() {
   }, [isLoading, params.id, router, user]);
 
   return (
-    <div className="flex min-h-[60vh] items-center justify-center gap-3 text-muted-foreground">
-      <Loader2 className="h-6 w-6 animate-spin text-primary" />
-      Preparando tu inscripción…
+    <div role="status" aria-busy="true" className="mx-auto max-w-2xl space-y-4 px-4 py-12">
+      <div className="flex items-center gap-3 text-sm text-muted-foreground">
+        <Loader2 className="h-5 w-5 animate-spin text-primary" aria-hidden="true" />
+        Preparando tu inscripción…
+      </div>
+      <div aria-hidden="true" className="space-y-3 rounded-2xl border border-border bg-card p-6">
+        <div className="shimmer-loading h-5 w-1/2 rounded-md" />
+        <div className="shimmer-loading h-20 rounded-xl" />
+      </div>
     </div>
   );
 }

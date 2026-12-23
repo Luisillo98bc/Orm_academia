@@ -15,7 +15,7 @@ export function MobileNavigation() {
   return <nav aria-label="Accesos rápidos del campus" className="mobile-campus-nav grid shrink-0 grid-cols-4 border-t border-border bg-card px-2 pt-1 md:hidden">
     {links.map(({ href, name, icon: Icon }) => {
       const active = href === "/dashboard" ? pathname === href : pathname.startsWith(href) || (href === "/dashboard/my-courses" && pathname.startsWith("/dashboard/aula/"));
-      return <Link key={href} href={href} aria-current={active ? "page" : undefined} className={`focus-ring flex min-h-14 min-w-0 flex-col items-center justify-center gap-1 rounded-lg px-1 text-[11px] ${active ? "bg-accent font-semibold text-accent-foreground" : "text-muted-foreground"}`}><Icon aria-hidden="true" className="h-5 w-5" /><span>{name}</span></Link>;
+      return <Link key={href} href={href} aria-current={active ? "page" : undefined} className={`focus-ring flex min-h-14 min-w-0 flex-col items-center justify-center gap-1 rounded-lg px-1 text-[11px] transition-[transform,background-color,color] duration-150 ease-[var(--ease-out)] active:scale-[0.97] ${active ? "bg-accent font-semibold text-accent-foreground" : "text-muted-foreground"}`}><Icon aria-hidden="true" className="h-5 w-5 shrink-0" /><span className="max-w-full truncate">{name}</span></Link>;
     })}
   </nav>;
 }

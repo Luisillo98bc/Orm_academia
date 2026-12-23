@@ -170,11 +170,11 @@ export default function CertificatesAdminPage() {
           </div>
         </div>
         <div className="p-5 rounded-xl border border-border/50 bg-card glass flex items-center gap-4">
-          <div className="p-3 rounded-full bg-amber-500/10">
-            <Users className="h-5 w-5 text-amber-500" />
+          <div className="p-3 rounded-full bg-[var(--warning)]">
+            <Users className="h-5 w-5 text-[var(--warning-foreground)]" />
           </div>
           <div>
-            <p className="text-2xl font-bold">{pending.length}</p>
+            <p className="text-2xl font-bold tabular-nums">{pending.length}</p>
             <p className="text-xs text-muted-foreground uppercase tracking-wider font-semibold">
               Pendientes
             </p>
@@ -206,13 +206,13 @@ export default function CertificatesAdminPage() {
 
       {/* Alerts */}
       {success && (
-        <div className="flex items-center gap-2 p-4 text-green-600 bg-green-100 rounded-lg dark:bg-green-900/30 dark:text-green-400">
+        <div role="status" className="flex items-center gap-2 p-4 text-[var(--success-foreground)] bg-[var(--success)] rounded-lg border border-[var(--success-foreground)]/20">
           <CheckCircle2 className="h-5 w-5" />
           <p>{success}</p>
         </div>
       )}
       {error && (
-        <div className="flex items-center gap-2 p-4 text-red-600 bg-red-100 rounded-lg dark:bg-red-900/30 dark:text-red-400">
+        <div role="alert" className="flex items-center gap-2 p-4 text-[var(--error-text)] bg-[var(--error-surface)] rounded-lg border border-[var(--error-text)]/20">
           <AlertCircle className="h-5 w-5" />
           <p>{error}</p>
         </div>
@@ -409,7 +409,7 @@ export default function CertificatesAdminPage() {
                           <Button
                             variant="ghost"
                             size="sm"
-                            className="gap-1 text-emerald-600"
+                            className="gap-1 text-[var(--success-foreground)]"
                             onClick={() =>
                               void downloadApiFile(
                                 `/certificates/${cert.code}/pdf`,

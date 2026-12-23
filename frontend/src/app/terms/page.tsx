@@ -29,16 +29,16 @@ const sections = [
 
 export default function TermsPage() {
   return (
-    <div className="min-h-screen bg-slate-50 py-16 text-slate-900 dark:bg-brand-ink dark:text-slate-100">
-      <article className="public-content max-w-4xl rounded-2xl border border-slate-200 bg-white p-8 shadow-sm dark:border-slate-800 dark:bg-brand-ink sm:p-12">
+    <div className="min-h-dvh bg-background py-16 text-foreground">
+      <article className="public-content max-w-4xl rounded-2xl border border-border bg-card p-8 shadow-sm sm:p-12">
         <p className="text-sm font-semibold uppercase tracking-[0.16em] text-primary">{ACADEMY_NAME}</p>
-        <h1 className="mt-3 text-3xl font-semibold tracking-tight">Términos de uso</h1>
-        <p className="mt-4 text-sm leading-7 text-slate-600 dark:text-slate-300">Versión vigente: 5 de septiembre de 2026</p>
-        <p className="mt-6 text-sm leading-7 text-slate-700 dark:text-slate-200">Estos términos establecen las reglas básicas para utilizar la plataforma educativa, sus cursos, comunicaciones, materiales y servicios asociados.</p>
-        <div className="mt-8 space-y-7 text-sm leading-7 text-slate-700 dark:text-slate-200">
+        <h1 className="mt-3 text-3xl font-semibold tracking-tight text-foreground">Términos de uso</h1>
+        <p className="mt-4 text-sm leading-7 text-muted-foreground">Versión vigente: 5 de septiembre de 2026</p>
+        <p className="mt-6 text-sm leading-7 text-foreground/90">Estos términos establecen las reglas básicas para utilizar la plataforma educativa, sus cursos, comunicaciones, materiales y servicios asociados.</p>
+        <div className="mt-8 space-y-7 text-sm leading-7 text-foreground/90">
           {sections.map(([title, body]) => (
             <section key={title}>
-              <h2 className="text-lg font-semibold text-slate-900 dark:text-white">{title}</h2>
+              <h2 className="text-lg font-semibold text-foreground">{title}</h2>
               <p className="mt-2">{body}</p>
             </section>
           ))}
