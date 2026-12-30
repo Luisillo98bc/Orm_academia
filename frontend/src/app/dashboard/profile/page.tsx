@@ -155,7 +155,7 @@ export default function ProfilePage() {
               <div className="mt-4 inline-flex items-center rounded-full border px-2.5 py-0.5 text-xs font-semibold text-primary bg-primary/10 border-transparent">
                 {user.roles[0]}
               </div>
-              {!user.profileComplete && <p className="mt-4 rounded-lg bg-amber-500/10 px-3 py-2 text-center text-xs text-amber-700">Completa tus datos para mantener tu ficha académica actualizada.</p>}
+              {!user.profileComplete && <p className="mt-4 rounded-lg border border-[var(--warning)]/30 bg-[var(--warning)]/12 px-3 py-2 text-center text-xs font-medium text-[var(--warning-foreground)]">Completa tus datos para mantener tu ficha académica actualizada.</p>}
             </CardContent>
           </Card>
         </div>

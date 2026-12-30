@@ -11,8 +11,8 @@ export default async function manifest(): Promise<MetadataRoute.Manifest> {
     description: settings?.description || "Campus virtual para aprender, enseñar y gestionar programas.",
     start_url: "/dashboard",
     display: "standalone",
-    background_color: "#f5f8fb",
-    theme_color: "#10243a",
+    background_color: "#f7f9fc",
+    theme_color: "#0c1424",
     lang: "es",
     icons: [
       { src: VALECODE_ASSETS.icon192, sizes: "192x192", type: "image/png", purpose: "any" },

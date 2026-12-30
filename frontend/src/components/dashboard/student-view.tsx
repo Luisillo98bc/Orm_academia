@@ -2,12 +2,13 @@
 
 import type { Cohort, Enrollment } from "@/types/domain";
 
+import { useAuth } from "@/components/auth-provider";
 import { useRemoteData } from "@/lib/use-remote-data";
 import { DataSection } from "@/components/dashboard/data-section";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { AcademicAreaBadge } from "@/components/ui/academic-accent";
-import { BookOpen, CheckCircle2, Library, ArrowRight, TrendingUp, Flame, Trophy, GraduationCap, MonitorPlay, Users } from "lucide-react";
+import { Award, BookOpen, CheckCircle2, Library, ArrowRight, TrendingUp, Flame, Trophy, GraduationCap, MonitorPlay, Sparkles, Users } from "lucide-react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
 import Image from "next/image";
@@ -64,6 +65,8 @@ type LearningOverviewWithEngagement = LearningOverview & {
 };
 
 export function StudentView() {
+  const { user } = useAuth();
+  const firstName = user?.firstName?.trim();
   const catalog = useRemoteData<Cohort[]>("/academic/public/cohorts");
   const enrollmentResource = useRemoteData<Enrollment[] | { data: Enrollment[] }>("/academic/enrollments/me");
   const learning = useRemoteData<LearningOverviewWithEngagement>("/academic/student/learning-overview?includeEngagement=true");
@@ -103,11 +106,25 @@ export function StudentView() {
     .filter((item) => item.cohort.enrollment?.status === "ACTIVE" && item.progress && item.progress.progressPercent < 100)
     .sort((a, b) => (b.progress?.progressPercent || 0) - (a.progress?.progressPercent || 0))[0];
 
+  const greetingEyebrow = firstName
+    ? hasClassToday
+      ? `¡Hola, ${firstName}! Hoy tienes sesión en vivo`
+      : nextClass
+        ? `¡Hola, ${firstName}! Tu próxima clase te espera`
+        : `¡Hola, ${firstName}! Qué gusto verte por aquí`
+    : undefined;
+
+  const campusDescription =
+    engagement && engagement.streak > 1
+      ? `Llevas ${engagement.streak} días seguidos avanzando. Revisa tus clases y próximas entregas.`
+      : "Consulta tus clases en vivo, materiales y próximas entregas.";
+
   return (
     <div className="space-y-8">
       <PageHeader
+        eyebrow={greetingEyebrow}
         title="Tu campus de aprendizaje"
-        description="Consulta tus clases y próximas entregas."
+        description={campusDescription}
       />
 
       <DataSection {...learning} label="tus clases">
@@ -157,20 +174,73 @@ export function StudentView() {
 
 
       {engagement && (
-        <section className="grid gap-4 lg:grid-cols-[1.1fr_1fr]" aria-labelledby="engagement-title">
+        <section className="grid gap-4 lg:grid-cols-[1.15fr_1fr]" aria-labelledby="engagement-title">
           <Card className="border-border">
-            <CardHeader className="pb-3"><CardDescription className="font-semibold text-muted-foreground">Tu ritmo</CardDescription><CardTitle id="engagement-title" className="flex items-center gap-2"><Trophy className="h-5 w-5 text-[var(--hero-accent)]" /> {engagement.points} puntos de aprendizaje</CardTitle></CardHeader>
-            <CardContent className="grid grid-cols-2 gap-3"><div className="rounded-xl border border-border/60 bg-background p-3"><p className="flex items-center gap-2 text-xs text-muted-foreground"><Flame className="h-4 w-4 text-[var(--enrollment)]" /> Racha actual</p><p className="mt-1 text-2xl font-bold">{engagement.streak} <span className="text-sm font-medium">días</span></p></div><div className="rounded-xl border border-border/60 bg-background p-3"><p className="text-xs text-muted-foreground">Logros desbloqueados</p><p className="mt-1 text-2xl font-bold">{engagement.badges.length}</p></div></CardContent>
+            <CardHeader className="pb-3">
+              <CardDescription className="font-semibold text-muted-foreground">Tu ritmo semanal</CardDescription>
+              <CardTitle id="engagement-title" className="flex items-center gap-2 font-display">
+                <Trophy className="h-5 w-5 text-[var(--hero-accent)]" />
+                <span className="tabular-nums">{engagement.points}</span> puntos de aprendizaje
+              </CardTitle>
+            </CardHeader>
+            <CardContent className="space-y-3">
+              <div className="grid grid-cols-2 gap-3">
+                <div className="rounded-xl border border-border/60 bg-background p-3.5">
+                  <p className="flex items-center gap-2 text-xs font-medium text-muted-foreground">
+                    <Flame className="h-4 w-4 text-[var(--enrollment)]" /> Racha actual
+                  </p>
+                  <p className="mt-1 text-2xl font-bold tabular-nums">
+                    {engagement.streak}{" "}
+                    <span className="text-sm font-medium text-muted-foreground">
+                      {engagement.streak === 1 ? "día" : "días"}
+                    </span>
+                  </p>
+                </div>
+                <div className="rounded-xl border border-border/60 bg-background p-3.5">
+                  <p className="flex items-center gap-2 text-xs font-medium text-muted-foreground">
+                    <Award className="h-4 w-4 text-primary" /> Logros obtenidos
+                  </p>
+                  <p className="mt-1 text-2xl font-bold tabular-nums">{engagement.badges.length}</p>
+                </div>
+              </div>
+              {engagement.badges.length > 0 ? (
+                <div className="flex flex-wrap gap-2 pt-1">
+                  {engagement.badges.slice(0, 4).map((badge) => (
+                    <span
+                      key={badge.key}
+                      title={badge.description}
+                      className="inline-flex items-center gap-1.5 rounded-full border border-[var(--hero-accent)]/35 bg-[var(--hero-accent)]/12 px-2.5 py-1 text-xs font-semibold text-foreground"
+                    >
+                      <Sparkles className="h-3.5 w-3.5 text-[var(--enrollment)] dark:text-[var(--hero-accent)]" aria-hidden="true" />
+                      {badge.label}
+                    </span>
+                  ))}
+                </div>
+              ) : (
+                <p className="text-xs leading-5 text-muted-foreground">
+                  Completa tu siguiente actividad o sesión en vivo para desbloquear tu primer logro.
+                </p>
+              )}
+            </CardContent>
           </Card>
           <Card>
-            <CardHeader className="pb-3"><CardTitle className="text-lg">Siguiente actividad</CardTitle></CardHeader>
+            <CardHeader className="pb-3"><CardTitle className="font-display text-lg">Siguiente actividad</CardTitle></CardHeader>
             <CardContent>
               {nextActivity && nextActivityHref ? (
-                <Link href={nextActivityHref} className="flex items-center justify-between rounded-xl border border-primary/25 bg-primary/5 p-4 hover:border-primary/60">
-                  <div><p className="text-xs font-semibold uppercase tracking-wider text-primary">{nextActivity.type === "evaluation" ? "Evaluación" : "Ruta de aprendizaje"}</p><p className="mt-1 font-semibold">{nextActivity.title}</p></div>
-                  <ArrowRight aria-hidden="true" className="size-5 text-primary" />
+                <Link href={nextActivityHref} className="group flex items-center justify-between rounded-xl border border-primary/25 bg-primary/5 p-4 transition-colors hover:border-primary/60 hover:bg-primary/10">
+                  <div>
+                    <p className="text-xs font-semibold uppercase tracking-wider text-primary">
+                      {nextActivity.type === "evaluation" ? "Evaluación pendiente" : "Retoma tu avance"}
+                    </p>
+                    <p className="mt-1 font-semibold text-foreground">{nextActivity.title}</p>
+                  </div>
+                  <ArrowRight aria-hidden="true" className="size-5 shrink-0 text-primary transition-transform group-hover:translate-x-0.5" />
                 </Link>
-              ) : <p className="text-sm text-muted-foreground">Vas al día. No tienes actividades pendientes.</p>}
+              ) : (
+                <p className="text-sm leading-6 text-muted-foreground">
+                  Vas al día con tu programa. Cuando tu docente publique una nueva actividad, aparecerá aquí.
+                </p>
+              )}
             </CardContent>
           </Card>
         </section>
@@ -182,7 +252,7 @@ export function StudentView() {
       <div className="grid gap-4 sm:grid-cols-2 md:grid-cols-3">
         <MetricCard label="Cursos activos" value={activeCourses.length} detail="Matrículas vigentes" icon={Library} />
         <MetricCard label="Completados" value={completedCourses.length} detail="Cursos finalizados" icon={CheckCircle2} tone="success" />
-        <MetricCard label="Disponibles" value={catalog.error || catalog.loading ? "—" : availableCohorts.length} detail="Oportunidades de aprendizaje" icon={TrendingUp} tone="warning" />
+        <MetricCard label="Disponibles" value={catalog.error || catalog.loading ? "—" : availableCohorts.length} detail="Programas listos para ti" icon={TrendingUp} tone="warning" />
       </div>
 
       {pendingCourses.length > 0 && (
@@ -400,11 +470,11 @@ export function StudentView() {
 
                     {/* Top Badges */}
                     <div className="absolute left-3.5 right-3.5 top-3.5 flex items-center justify-between gap-2">
-                      <span className="inline-flex items-center gap-1.5 rounded-full border border-white/20 bg-slate-900/70 px-2.5 py-1 text-[11px] font-semibold text-white backdrop-blur-md">
-                        <MonitorPlay className="h-3 w-3 text-amber-300" />
+                      <span className="inline-flex items-center gap-1.5 rounded-full border border-white/20 bg-brand-ink/80 px-2.5 py-1 text-[11px] font-semibold text-white backdrop-blur-md">
+                        <MonitorPlay className="h-3 w-3 text-[var(--hero-accent)]" />
                         {levelText}
                       </span>
-                      <span className="rounded-full bg-white/95 px-3 py-1 text-xs font-extrabold text-slate-900 shadow-sm">
+                      <span className="rounded-full bg-white/95 px-3 py-1 text-xs font-extrabold text-[#0C1424] shadow-sm">
                         {priceAmount > 0 ? `S/ ${priceAmount.toFixed(2)}` : "Gratis"}
                       </span>
                     </div>

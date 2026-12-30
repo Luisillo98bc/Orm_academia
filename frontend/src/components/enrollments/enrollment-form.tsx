@@ -29,7 +29,7 @@ function ConfirmEnrollment({ student, cohort, onComplete }: { student: Candidate
     <p className="mt-2 text-sm">{cohort.course?.name || cohort.courseName} · {cohort.name}</p>
     <p className="mt-2 text-xs text-muted-foreground">La matrícula administrativa activa el acceso. Los pagos se gestionan por separado.</p>
     <DataSection loading={existing.loading} error={existing.error} reload={existing.reload} label="validación de matrícula">
-      {record ? <p role="status" className="mt-4 rounded-xl border border-amber-500/30 bg-amber-500/10 p-4 text-sm">Ya existe una matrícula: <strong>{statusLabels[record.status] || record.status}</strong>. Revisa su estado antes de registrar otra. {record.payment && <Link href={`/dashboard/payments?search=${record.payment.id}`} className="font-semibold underline">Revisar pago</Link>}</p> : <form className="mt-4 space-y-4" onSubmit={async event => {
+      {record ? <p role="status" className="mt-4 rounded-xl border border-[var(--warning)]/35 bg-[var(--warning)]/12 p-4 text-sm text-[var(--warning-foreground)]">Ya existe una matrícula: <strong>{statusLabels[record.status] || record.status}</strong>. Revisa su estado antes de registrar otra. {record.payment && <Link href={`/dashboard/payments?search=${record.payment.id}`} className="font-semibold underline">Revisar pago</Link>}</p> : <form className="mt-4 space-y-4" onSubmit={async event => {
         event.preventDefault(); if (submitting || !availability(cohort).eligible) return;
         setSubmitting(true); setError("");
         try {

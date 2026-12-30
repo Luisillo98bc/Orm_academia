@@ -10,6 +10,7 @@ export async function generateMetadata(): Promise<Metadata> {
     title: { absolute: `Política de Privacidad y Protección de Datos | ${academyName}` },
     description: `Política de privacidad y tratamiento de datos personales de ${academyName}.`,
     alternates: { canonical: absoluteSiteUrl("/privacy") },
+    robots: { index: false, follow: true },
   };
 }
 

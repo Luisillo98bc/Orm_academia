@@ -4,7 +4,7 @@ import { useState, useEffect } from "react";
 import { fetchApi } from "@/lib/api";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
-import { Loader2, BookOpen, Calendar, AlertCircle, CheckCircle2, PlusCircle, Users, BarChart3, TrendingUp, Download, ContactRound, ArrowRight } from "lucide-react";
+import { Loader2, BookOpen, Calendar, AlertCircle, CheckCircle2, PlusCircle, Users, BarChart3, TrendingUp, Download, ContactRound, ArrowRight, Eye } from "lucide-react";
 import { CreateUserModal } from "@/components/admin/create-user-modal";
 import { CreateCourseModal } from "@/components/admin/create-course-modal";
 import { CreateCohortModal } from "@/components/admin/create-cohort-modal";
@@ -41,6 +41,12 @@ interface OperationalData {
 
 interface DataQualityData { score: number; counts: { courses: number; cohorts: number; users: number; payments: number } }
 
+interface ConversionOverview {
+  days: number;
+  funnel: Array<{ event: string; count: number }>;
+  whatsappClicks: number;
+}
+
 export function AdminView() {
   const [error, setError] = useState("");
   const [success, setSuccess] = useState("");
@@ -62,8 +68,11 @@ export function AdminView() {
   const firstPendingEnrollment = enrollmentsResource.data?.data?.[0];
   const cohortsResource = useRemoteData<Cohort[]>("/academic/cohorts");
   const qualityResource = useRemoteData<DataQualityData>("/academic/data-quality");
+  const conversionResource = useRemoteData<ConversionOverview>("/analytics/conversion?days=30");
   const metrics = metricsResource.data;
   const quality = qualityResource.data;
+  const webVisits30d = conversionResource.data?.funnel?.find((item) => item.event === "LANDING_VIEW")?.count ?? 0;
+  const programViews30d = conversionResource.data?.funnel?.find((item) => item.event === "PROGRAM_VIEW")?.count ?? 0;
   const byStatus = prospectsResource.data?.byStatus || {};
   const operationalCohorts = (cohortsResource.data || []).filter((cohort) => cohort.isActive && new Date(cohort.endDate) >= new Date());
   const operations: OperationalData = {
@@ -74,7 +83,7 @@ export function AdminView() {
     lowOccupancy: operationalCohorts.map((cohort) => ({ ...cohort, occupancy: cohort.maxStudents ? Math.round(((cohort.enrollmentCount || 0) / cohort.maxStudents) * 100) : 0 })).filter((cohort) => cohort.occupancy < 35).sort((a, b) => a.occupancy - b.occupancy),
     fullCohorts: operationalCohorts.filter((cohort) => (cohort.enrollmentCount || 0) >= cohort.maxStudents),
   };
-  const loadData = () => { void metricsResource.reload(); void prospectsResource.reload(); void paymentsResource.reload(); void cohortsResource.reload(); void qualityResource.reload(); void enrollmentsResource.reload(); void calendarResource.reload(); };
+  const loadData = () => { void metricsResource.reload(); void prospectsResource.reload(); void paymentsResource.reload(); void cohortsResource.reload(); void qualityResource.reload(); void enrollmentsResource.reload(); void calendarResource.reload(); void conversionResource.reload(); };
   const operationsState = {
     loading: prospectsResource.loading || paymentsResource.loading || cohortsResource.loading,
     error: [prospectsResource.error, paymentsResource.error, cohortsResource.error].filter(Boolean).join(" "),
@@ -112,6 +121,7 @@ export function AdminView() {
     { label: "Ingresos totales", value: `S/ ${formatMoney(metrics?.totalRevenue)}`, icon: TrendingUp, tone: "success" as const, detail: "Matrículas completadas" },
     { label: "Alumnos matriculados", value: metrics?.totalStudents || 0, icon: Users, tone: "info" as const, detail: "Estudiantes activos" },
     { label: "Ediciones activas", value: metrics?.activeCohorts || 0, icon: Calendar, tone: "primary" as const, detail: "Clases en operación" },
+    { label: "Visitas web (30 días)", value: webVisits30d, icon: Eye, tone: "warning" as const, detail: `${programViews30d} vistas a programas` },
   ];
   const recentRevenue = metrics?.revenueByMonth || [];
   const lastRevenue = recentRevenue.at(-1);
@@ -168,7 +178,7 @@ export function AdminView() {
           <h2 id="admin-today" className="text-xl font-semibold">Requiere atención</h2>
           <Button asChild variant="outline" size="sm"><Link href="/dashboard/admissions">Bandeja de Admisión</Link></Button>
         </div>
-        <div className="grid grid-cols-2 gap-2 sm:gap-3 xl:grid-cols-4">
+        <div className="grid grid-cols-1 gap-2 min-[420px]:grid-cols-2 sm:gap-3 xl:grid-cols-4">
           <div className="space-y-2 rounded-xl border bg-card p-4">
             <h3 className="font-semibold">Prospectos por contactar</h3>
             <p className="text-sm text-muted-foreground tabular-nums">
@@ -199,6 +209,7 @@ export function AdminView() {
         <div className="flex flex-wrap items-center justify-between gap-2">
           <h2 id="admin-metrics" className="text-xl font-semibold">Indicadores</h2>
           <div className="flex flex-wrap gap-2">
+            <Button asChild variant="outline" size="sm"><Link href="/dashboard/reports">Ver tráfico y reportes</Link></Button>
             <Button variant="outline" size="sm" onClick={loadData}>Actualizar indicadores</Button>
             <Button onClick={handleExportExcel} disabled={isExporting} variant="outline" size="sm" className="gap-2">
               {isExporting ? <Loader2 className="h-4 w-4 animate-spin" /> : <Download className="h-4 w-4" />}
@@ -207,7 +218,7 @@ export function AdminView() {
           </div>
         </div>
         <DataSection {...metricsResource} label="indicadores administrativos">
-          <div className="grid grid-cols-2 gap-2 sm:grid-cols-3 sm:gap-3">
+          <div className="grid grid-cols-1 gap-2 min-[420px]:grid-cols-2 sm:gap-3 xl:grid-cols-4">
             {statCards.map((stat) => <MetricCard key={stat.label} {...stat} compact />)}
           </div>
         </DataSection>

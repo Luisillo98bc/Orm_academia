@@ -4,14 +4,11 @@ import { Suspense, useEffect, useMemo, useRef, useState, useSyncExternalStore } 
 import { useSearchParams } from "next/navigation";
 import { CourseComparison } from "@/components/course-comparison";
 import { SectionSkeleton } from "@/components/dashboard/data-section";
-import Image from "next/image";
-import Link from "next/link";
-import { ArrowRight, BookOpen, CalendarDays, Search, SlidersHorizontal, Users, X } from "lucide-react";
-import { PublicProgramFacts } from "@/components/public-program-facts";
+import { CalendarDays, Search, SlidersHorizontal, X } from "lucide-react";
+import { ProgramCard, getCohortSeats, isCohortStartingSoon } from "@/components/program-card";
 import { usePublicBrand } from "@/components/brand-logo";
 import { WhatsAppLogo } from "@/components/whatsapp-logo";
 import { Button } from "@/components/ui/button";
-import { AcademicAreaBadge } from "@/components/ui/academic-accent";
 import { Input } from "@/components/ui/input";
 import { fetchCatalogApi } from "@/lib/catalog-cache";
 import { courseCampaignHref, getSocialSourceLabel } from "@/lib/course-campaign";
@@ -20,7 +17,7 @@ import { getCohortPricing } from "@/lib/money";
 import { admissionsWhatsAppNumber } from "@/lib/admissions-whatsapp";
 import { trackConversion } from "@/lib/analytics";
 import { courseAudienceLabel } from "@/lib/course-audience";
-import { cohortModalityLabel, normalizeCohortModality } from "@/lib/cohort-modality";
+import { normalizeCohortModality } from "@/lib/cohort-modality";
 import { getMediaUrl } from "@/lib/media";
 import { getProgramProject } from "@/lib/program-projects";
 import { getAcademicArea } from "@/lib/academic-colors";
@@ -92,6 +89,10 @@ function PublicCoursesPage() {
   };
   const [showAllCohorts, setShowAllCohorts] = useState(false);
   const [today] = useState(() => Date.now());
+
+  useEffect(() => {
+    trackConversion("LANDING_VIEW", { metadata: { source: "catalog" } });
+  }, []);
 
   useEffect(() => {
     let mounted = true;
@@ -216,7 +217,8 @@ function PublicCoursesPage() {
 
   return (
     <div className="programs-page min-h-screen bg-[var(--public-warm-surface)] pb-20">
-      <section className="border-b border-border bg-brand-ink py-5 text-white sm:py-10">
+      <section className="relative border-b border-border bg-brand-ink py-5 text-white sm:py-10">
+        <div aria-hidden="true" className="pointer-events-none absolute inset-x-0 top-0 h-[2px] bg-[var(--signal)]/80" />
         <div className="public-content">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <h1 className="text-3xl font-semibold tracking-tight text-white sm:text-4xl lg:text-[2.75rem] lg:leading-[1.1]">
@@ -296,61 +298,81 @@ function PublicCoursesPage() {
             </div>
           ) : (
             <div className="grid gap-6 md:grid-cols-2 xl:grid-cols-3">
-              {courseItems.map(({ course, nextCohort }, index) => {
-                const project = getProgramProject(course.code);
-                const imageUrl = getMediaUrl(course.imageUrl || nextCohort?.imageUrl || project?.imageUrl);
-                const audience = courseAudienceLabel(course.targetAudience || nextCohort?.course?.targetAudience);
-                const isSelected = selectedIds.includes(course.id);
-                return (
-                  <article key={course.id} className="public-program-card group flex flex-col overflow-hidden rounded-2xl border border-border bg-card shadow-xs transition-colors hover:border-primary/40">
-                    <div className="relative aspect-video overflow-hidden bg-muted">
-                      {imageUrl ? (
-                        <Image
-                          unoptimized={!imageUrl.startsWith("/course-images/")}
-                          fill
-                          loading={index === 0 ? "eager" : "lazy"}
-                          sizes="(min-width: 1280px) 33vw, (min-width: 768px) 50vw, 100vw"
-                          src={imageUrl}
-                          alt={course.name}
-                          className="object-cover"
-                        />
-                      ) : (
-                        <div className="absolute inset-0 grid place-items-center" aria-hidden="true"><BookOpen className="size-10 text-primary" /></div>
-                      )}
-                    </div>
+              {(() => {
+                const hasNaturalUrgency = courseItems.some(({ nextCohort }) => {
+                  if (!nextCohort) return false;
+                  const p = getCohortPricing(nextCohort);
+                  const s = getCohortSeats(nextCohort);
+                  return p.discountActive || (s !== null && s > 0 && s <= 5) || isCohortStartingSoon(nextCohort);
+                });
 
-                    <div className="flex flex-1 flex-col p-4 sm:p-5">
-                      <AcademicAreaBadge courseName={course.name} className="mb-2" />
-                      <h2 className="text-xl font-semibold leading-snug text-brand-ink dark:text-foreground">
-                        {course.name}
-                      </h2>
-                      {(project || course.description) && <p className="mt-2 line-clamp-2 text-sm leading-relaxed text-muted-foreground public-desktop:text-base">{project?.summary || course.description}</p>}
+                return courseItems.map(({ course, nextCohort }, index) => {
+                  const project = getProgramProject(course.code);
+                  const imageUrl = getMediaUrl(course.imageUrl || nextCohort?.imageUrl || project?.imageUrl);
+                  const audience = courseAudienceLabel(course.targetAudience || nextCohort?.course?.targetAudience);
+                  const isSelected = selectedIds.includes(course.id);
+                  const pricing = nextCohort ? getCohortPricing(nextCohort) : null;
+                  const seats = getCohortSeats(nextCohort);
+                  const isLowSeats = seats !== null && seats > 0 && seats <= 5;
+                  const startsSoon = isCohortStartingSoon(nextCohort);
+                  const fallbackFeatured =
+                    !hasNaturalUrgency &&
+                    nextCohort !== undefined &&
+                    ((courseItems.length >= 3 && index === 1) || (courseItems.length < 3 && index === 0));
+                  const isCardHighlighted = Boolean(pricing?.discountActive || isLowSeats || startsSoon || fallbackFeatured);
 
-                      <div className="mt-auto pt-4">
-                        <PublicProgramFacts audience={audience} level={levelLabel(course.level)} cohort={nextCohort} project={project?.title} />
-                      </div>
-                      <div className="mt-3 flex items-center justify-between gap-2">
-                        <label className="inline-flex min-h-10 cursor-pointer items-center gap-2 rounded-lg px-2 py-1 text-xs font-semibold text-muted-foreground transition hover:bg-muted hover:text-foreground">
-                          <input
-                            type="checkbox"
-                            aria-label={`Comparar ${course.name}`}
-                            className="h-4 w-4 rounded border-input accent-primary"
-                            checked={isSelected}
-                            disabled={!isSelected && selectedIds.length >= 3}
-                            onChange={(event) => changeParams({ compare: (event.target.checked ? [...selectedIds, course.id] : selectedIds.filter((id) => id !== course.id)).join(",") })}
-                          />
-                          <span>Comparar</span>
-                        </label>
-                        <Button asChild className="min-h-11 rounded-xl">
-                          <Link href={courseCampaignHref(`/programas/${course.id}`, campaignSource)}>
-                            Ver programa <ArrowRight className="size-4" aria-hidden="true" />
-                          </Link>
-                        </Button>
-                      </div>
-                    </div>
-                  </article>
-                );
-              })}
+                  return (
+                    <ProgramCard
+                      key={course.id}
+                      course={course}
+                      cohort={nextCohort}
+                      title={course.name}
+                      description={project?.summary || course.description}
+                      imageUrl={imageUrl}
+                      imagePriority={index === 0}
+                      stackLine={
+                        course.whatYouWillLearn
+                          ? undefined
+                          : [project?.title, audience, levelLabel(course.level)].filter(Boolean).join(" · ") || undefined
+                      }
+                      statusBadge={fallbackFeatured ? "Inicio próximo" : undefined}
+                      highlighted={isCardHighlighted}
+                      headingAs="h2"
+                      audienceLabel={audience}
+                      levelLabel={levelLabel(course.level)}
+                      href={courseCampaignHref(`/programas/${course.id}`, campaignSource)}
+                      ctaLabel="Ver programa"
+                      ctaShowArrow={isCardHighlighted}
+                      utilityRow={
+                        <>
+                          <label className="inline-flex min-h-8 cursor-pointer items-center gap-2 rounded-lg px-1.5 py-0.5 text-xs font-semibold text-muted-foreground transition hover:bg-muted hover:text-foreground">
+                            <input
+                              type="checkbox"
+                              aria-label={`Comparar ${course.name}`}
+                              className="h-4 w-4 rounded border-input accent-[var(--signal)]"
+                              checked={isSelected}
+                              disabled={!isSelected && selectedIds.length >= 3}
+                              onChange={(event) =>
+                                changeParams({
+                                  compare: (
+                                    event.target.checked
+                                      ? [...selectedIds, course.id]
+                                      : selectedIds.filter((id) => id !== course.id)
+                                  ).join(","),
+                                })
+                              }
+                            />
+                            <span>Comparar</span>
+                          </label>
+                          <span className="truncate text-xs font-medium text-muted-foreground">
+                            {audience || levelLabel(course.level)}
+                          </span>
+                        </>
+                      }
+                    />
+                  );
+                });
+              })()}
             </div>
           )}
           {comparisonItems.length === 0 && <div className="mt-4"><CourseComparison items={comparisonItems} clear={() => changeParams({ compare: "" })} /></div>}
@@ -372,41 +394,44 @@ function PublicCoursesPage() {
             </div>
           ) : (
             <>
-            <div className="grid gap-5 md:grid-cols-2 xl:grid-cols-3">
+            <div className="grid gap-6 md:grid-cols-2 xl:grid-cols-3">
             {visibleCohorts.map((cohort) => {
               const capacity = cohort.maxCapacity || cohort.maxStudents;
               const enrolled = cohort.enrolledCount ?? cohort.enrollmentCount ?? 0;
-              const seats = capacity ? Math.max(capacity - enrolled, 0) : null;
               const occupancy = capacity ? Math.min((enrolled / capacity) * 100, 100) : 18;
               const course = cohort.course ?? courses.find(item => item.id === cohort.courseId);
+              const project = getProgramProject(course?.code);
+              const imageUrl = getMediaUrl(cohort.imageUrl || course?.imageUrl || project?.imageUrl);
 
               return (
-                <article key={cohort.id} className="group flex flex-col rounded-2xl border border-border bg-card p-5 text-foreground transition-colors hover:border-primary/40">
-                  <div className="flex items-start justify-between gap-4">
-                    <div className="min-w-0">
-                      <p className="text-[11px] font-bold uppercase tracking-[0.14em] text-primary public-desktop:text-xs">Matrícula abierta</p>
-                      <AcademicAreaBadge courseName={cohort.course?.name || cohort.courseName || cohort.name} className="mt-2" />
-                      <p className="mt-2 line-clamp-1 text-sm font-semibold text-muted-foreground">{cohort.course?.name || "Programa académico"}</p>
-                      <h3 className="mt-1 line-clamp-2 text-lg font-bold leading-6 text-foreground">{cohort.name}</h3>
+                <ProgramCard
+                  key={cohort.id}
+                  course={course}
+                  cohort={cohort}
+                  title={cohort.course?.name || cohort.name}
+                  description={`Edición ${cohort.name}${project?.summary ? ` — ${project.summary}` : ""}`}
+                  imageUrl={imageUrl}
+                  audienceLabel={courseAudienceLabel(course?.targetAudience)}
+                  levelLabel={levelLabel(course?.level)}
+                  href={courseCampaignHref(`/cohorts/${cohort.id}`, campaignSource, true)}
+                  ctaLabel={campaignSource ? "Ver edición" : "Inscribirme"}
+                  ctaAriaLabel={`Ver edición ${cohort.name}`}
+                  ctaShowArrow
+                  utilityRow={
+                    <div className="w-full">
+                      <div className="flex justify-between text-[11px] font-medium text-muted-foreground">
+                        <span>Ocupación</span>
+                        <span className="font-mono tabular-nums">{enrolled}/{capacity || "—"} cupos</span>
+                      </div>
+                      <div className="mt-1.5 h-1.5 overflow-hidden rounded-full bg-muted">
+                        <div
+                          className="h-full rounded-full bg-[var(--signal)] transition-[width] duration-300 ease-[var(--ease-out)]"
+                          style={{ width: `${occupancy}%` }}
+                        />
+                      </div>
                     </div>
-                  </div>
-
-                  <div className="mt-4">
-                    <PublicProgramFacts cohort={cohort} audience={courseAudienceLabel(course?.targetAudience)} level={levelLabel(course?.level)} project={getProgramProject(course?.code)?.title} />
-                  </div>
-                  <div className="mt-3 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted-foreground">
-                    <span className="flex items-center gap-1.5"><Users className="h-4 w-4 text-primary" />{seats === null ? "Cupos limitados" : `${seats} cupos libres`}</span>
-                    <span>{cohortModalityLabel(cohort.modality)}</span>
-                    {course?.durationHours ? <span>{course.durationHours} h</span> : null}
-                  </div>
-
-                  <div className="mt-5">
-                    <div className="flex justify-between text-[11px] font-medium text-muted-foreground public-desktop:text-xs"><span>Ocupación</span><span>{enrolled}/{capacity || "—"} cupos</span></div>
-                    <div className="mt-2 h-1.5 overflow-hidden rounded-full bg-muted"><div className="h-full rounded-full bg-primary transition-[width] duration-300 ease-[var(--ease-out)]" style={{ width: `${occupancy}%` }} /></div>
-                  </div>
-
-                  <Button asChild className="mt-5 w-full gap-2 rounded-xl bg-primary font-semibold text-primary-foreground hover:bg-primary/90"><Link href={courseCampaignHref(`/cohorts/${cohort.id}`, campaignSource, true)} aria-label={`Ver edición ${cohort.name}`}>{campaignSource ? "Ver edición" : "Ver edición y matricularme"} <ArrowRight className="h-4 w-4" aria-hidden="true" /></Link></Button>
-                </article>
+                  }
+                />
               );
             })}
             </div>

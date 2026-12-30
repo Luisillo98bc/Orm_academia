@@ -3,11 +3,13 @@
 import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import Image from "next/image";
-import { Award, Building2, Globe2, KeyRound, Loader2, Megaphone, Save, ShieldCheck, Wallet } from "lucide-react";
+import { Award, Building2, Globe2, ImagePlus, KeyRound, Loader2, Megaphone, Save, ShieldCheck, Wallet, X } from "lucide-react";
 import { toast } from "sonner";
 import { fetchApi, getErrorMessage } from "@/lib/api";
+import { getMediaUrl } from "@/lib/media";
 import { invalidateCatalogCache } from "@/lib/catalog-cache";
 import { BRANDING_CHANGED } from "@/components/brand-logo";
+import { CertificateDiploma } from "@/components/certificate-diploma";
 import { LogoField } from "@/components/dashboard/logo-field";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -28,7 +30,7 @@ const emptySettings = {
   logoUrl: String(VALECODE_ASSETS.light),
   darkLogoUrl: String(VALECODE_ASSETS.dark),
   faviconUrl: String(VALECODE_ASSETS.icon192),
-  primaryColor: "#064883",
+  primaryColor: "#0C1424",
   whatsappNumber: "",
   yapeNumber: "",
   yapeHolder: "",
@@ -51,21 +53,34 @@ const emptySettings = {
 };
 
 const defaultCertificateTemplate: CertificateTemplateSettings = {
-  version: "v1",
+  version: "v2",
   primaryColor: "#064883",
   academyLabel: ACADEMY_NAME,
   completionTitle: "CERTIFICADO DE FINALIZACIÓN",
   gradesTitle: "CERTIFICADO DE NOTAS",
-  signatureLabel: "Dirección Académica",
+  signerName: "",
+  signatureLabel: "Director Académico",
+  signatureImageUrl: "",
+  signatureScale: 135,
+  autoIssueEnabled: false,
 };
 
 const logoKeys = ["logoUrl", "darkLogoUrl"] as const;
 type LogoKey = (typeof logoKeys)[number];
+const maxSignatureBytes = 2 * 1024 * 1024;
+const signatureMimeToExt: Record<string, string> = {
+  "image/png": "png",
+  "image/jpeg": "jpg",
+};
 
 export default function SettingsPage() {
   const router = useRouter();
   const [settings, setSettings] = useState(emptySettings);
   const [logoFiles, setLogoFiles] = useState<Partial<Record<LogoKey, File>>>({});
+  const [signatureFile, setSignatureFile] = useState<File | null>(null);
+  const [signaturePreview, setSignaturePreview] = useState<{ file: File; url: string } | null>(null);
+  const [signatureError, setSignatureError] = useState("");
+  const [initialTab, setInitialTab] = useState<string>("institution");
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [twoFactorEnabled, setTwoFactorEnabled] = useState(false);
@@ -73,21 +88,37 @@ export default function SettingsPage() {
   const [twoFactorCode, setTwoFactorCode] = useState("");
   const [twoFactorBusy, setTwoFactorBusy] = useState(false);
   const [certificateTemplate, setCertificateTemplate] = useState<CertificateTemplateSettings>(defaultCertificateTemplate);
+  const [previewCertType, setPreviewCertType] = useState<"COMPLETION" | "GRADES">("COMPLETION");
   const [saved, setSaved] = useState("");
   const current = JSON.stringify({ settings, certificateTemplate });
-  const dirty = !!saved && (current !== saved || logoKeys.some((key) => logoFiles[key]));
+  const dirty = !!saved && (current !== saved || logoKeys.some((key) => logoFiles[key]) || Boolean(signatureFile));
   useUnsavedChanges(dirty, { title: "¿Salir sin guardar la configuración?", description: "Los cambios de esta pantalla se perderán. Guarda la configuración antes de salir para aplicarlos." });
+
+  useEffect(() => {
+    if (!signatureFile) return;
+    const url = URL.createObjectURL(signatureFile);
+    const frame = window.requestAnimationFrame(() => setSignaturePreview({ file: signatureFile, url }));
+    return () => {
+      window.cancelAnimationFrame(frame);
+      URL.revokeObjectURL(url);
+    };
+  }, [signatureFile]);
 
   useEffect(() => {
     fetchApi("/settings")
       .then((data: PlatformSettings) => {
+        const requestedTab = new URLSearchParams(window.location.search).get("tab");
+        if (requestedTab && ["institution", "certificates", "security", "website", "contact", "payments"].includes(requestedTab)) {
+          setInitialTab(requestedTab);
+        }
         const values = { ...emptySettings };
         for (const key of Object.keys(values) as Array<keyof typeof values>) {
           values[key] = String(data?.[key] || values[key] || "");
         }
         setSettings(values);
-        setCertificateTemplate({ ...defaultCertificateTemplate, ...(data?.certificateTemplate ?? {}) });
-        setSaved(JSON.stringify({ settings: values, certificateTemplate: { ...defaultCertificateTemplate, ...(data?.certificateTemplate ?? {}) } }));
+        const mergedTemplate = { ...defaultCertificateTemplate, ...(data?.certificateTemplate ?? {}) };
+        setCertificateTemplate(mergedTemplate);
+        setSaved(JSON.stringify({ settings: values, certificateTemplate: mergedTemplate }));
       })
       .catch(() => toast.error("No se pudo cargar la configuración"))
       .finally(() => setLoading(false));
@@ -105,24 +136,67 @@ export default function SettingsPage() {
     update(key, "");
     setLogoFiles((previous) => ({ ...previous, [key]: file }));
   };
-  const updateCertificateTemplate = (key: keyof CertificateTemplateSettings, value: string) => setCertificateTemplate((current) => ({ ...current, [key]: value }));
+  const updateCertificateTemplate = <K extends keyof CertificateTemplateSettings>(
+    key: K,
+    value: CertificateTemplateSettings[K],
+  ) => setCertificateTemplate((current) => ({ ...current, [key]: value }));
+
+  const chooseSignatureFile = (file: File) => {
+    const validMime = Object.hasOwn(signatureMimeToExt, file.type);
+    const genericMime = !file.type || file.type === "application/octet-stream";
+    if (!/\.(?:png|jpe?g)$/i.test(file.name) || (!validMime && !genericMime)) {
+      setSignatureError("La firma debe ser una imagen PNG (recomendado con fondo transparente) o JPG.");
+      return;
+    }
+    if (!file.size || file.size > maxSignatureBytes) {
+      setSignatureError("La imagen de la firma debe pesar menos de 2 MB.");
+      return;
+    }
+    setSignatureError("");
+    setSignatureFile(file);
+  };
+
+  const clearSignature = () => {
+    setSignatureError("");
+    setSignatureFile(null);
+    setSignaturePreview(null);
+    updateCertificateTemplate("signatureImageUrl", "");
+  };
+
+  const activeSignaturePreviewSrc = signatureFile
+    ? signaturePreview?.file === signatureFile
+      ? signaturePreview.url
+      : null
+    : certificateTemplate.signatureImageUrl?.trim()
+      ? getMediaUrl(certificateTemplate.signatureImageUrl.trim())
+      : null;
 
   const save = async () => {
     setSaving(true);
     try {
       const payload = { ...settings, certificateTemplate };
-      if (logoKeys.some((key) => logoFiles[key])) {
+      if (logoKeys.some((key) => logoFiles[key]) || signatureFile) {
         const form = new FormData();
         form.set("settings", JSON.stringify(payload));
         for (const key of logoKeys) {
           const file = logoFiles[key];
           if (file) form.set(key, file);
         }
+        if (signatureFile) {
+          form.set("signatureImage", signatureFile);
+        }
         const updated = (await fetchApi("/settings/with-logos", { method: "PATCH", body: form })) as PlatformSettings;
         const logos = { logoUrl: updated.logoUrl ?? "", darkLogoUrl: updated.darkLogoUrl ?? "" };
+        const nextTemplate: CertificateTemplateSettings = {
+          ...certificateTemplate,
+          ...(updated.certificateTemplate ?? {}),
+        };
         setSettings((previous) => ({ ...previous, ...logos }));
+        setCertificateTemplate(nextTemplate);
         setLogoFiles({});
-        setSaved(JSON.stringify({ settings: { ...settings, ...logos }, certificateTemplate }));
+        setSignatureFile(null);
+        setSignaturePreview(null);
+        setSaved(JSON.stringify({ settings: { ...settings, ...logos }, certificateTemplate: nextTemplate }));
       } else {
         await fetchApi("/settings", { method: "PATCH", body: JSON.stringify(payload) });
         setSaved(current);
@@ -195,9 +269,9 @@ export default function SettingsPage() {
           {saving ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <Save className="mr-2 h-4 w-4" />}
           Guardar cambios
         </Button>} />
-      <p role="status" className={`text-xs ${dirty ? "font-semibold text-amber-700 dark:text-amber-400" : "text-muted-foreground"}`}>{dirty ? "Tienes cambios sin guardar" : "Configuración guardada"}</p>
+      <p role="status" className={`text-xs ${dirty ? "font-semibold text-[var(--warning-foreground)]" : "text-muted-foreground"}`}>{dirty ? "Tienes cambios sin guardar" : "Configuración guardada"}</p>
 
-      <WorkspaceTabs label="Secciones de configuración" tabs={[
+      <WorkspaceTabs label="Secciones de configuración" defaultValue={initialTab} tabs={[
         { id: "institution", label: "Institución", content: <section className="dashboard-panel p-6"><div className="mb-6 flex items-center gap-3"><Building2 className="h-5 w-5 text-primary" /><div><h2 className="font-semibold">Identidad institucional</h2><p className="text-sm text-muted-foreground">Información corporativa y recursos de marca.</p></div></div>
         <div className="grid gap-5 md:grid-cols-2">
           {field("academyName", "Nombre comercial", ACADEMY_NAME)}
@@ -209,34 +283,178 @@ export default function SettingsPage() {
           <LogoField id="darkLogoUrl" label="Logo para modo oscuro" dark value={settings.darkLogoUrl} file={logoFiles.darkLogoUrl} disabled={saving}
             onUrlChange={(value) => setLogoUrl("darkLogoUrl", value)} onFileChange={(file) => setLogoFile("darkLogoUrl", file)} />
           {field("faviconUrl", "URL del favicon", "https://...")}
-          <div className="space-y-2"><Label htmlFor="primaryColor">Color principal</Label><div className="flex gap-3"><Input id="primaryColor" type="color" value={settings.primaryColor || "#145d51"} onChange={(event) => update("primaryColor", event.target.value)} className="w-16 p-1" /><Input value={settings.primaryColor} onChange={(event) => update("primaryColor", event.target.value)} /></div></div>
+          <div className="space-y-2"><Label htmlFor="primaryColor">Color principal</Label><div className="flex gap-3"><Input id="primaryColor" type="color" value={settings.primaryColor || "#0C1424"} onChange={(event) => update("primaryColor", event.target.value)} className="w-16 p-1" /><Input value={settings.primaryColor} onChange={(event) => update("primaryColor", event.target.value)} /></div></div>
           <div className="space-y-2 md:col-span-2"><Label htmlFor="description">Descripción institucional</Label><textarea id="description" value={settings.description} onChange={(event) => update("description", event.target.value)} rows={4} className="w-full rounded-md border bg-background px-3 py-2 text-sm" placeholder="Describe brevemente la academia y su propósito." /></div>
           <aside aria-label="Vista previa de identidad" className="rounded-xl border bg-background p-5 md:col-span-2" style={{ borderTop: `4px solid ${settings.primaryColor}` }}><p className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">Vista previa de identidad</p><h3 className="mt-3">{settings.academyName}</h3><p className="mt-1 text-sm text-muted-foreground">{settings.tagline || "Tu propuesta de formación"}</p><p className="mt-3 max-w-2xl text-sm leading-6 text-muted-foreground">{settings.description || "La descripción institucional aparecerá aquí."}</p></aside>
         </div>
       </section> },
         { id: "certificates", label: "Certificados", content: <section className="dashboard-panel p-6"><div className="mb-6 flex items-center gap-3"><Award className="h-5 w-5 text-primary" /><div><h2 className="font-semibold">Plantilla de certificados</h2><p className="text-sm text-muted-foreground">Personaliza el contenido visual que se usa en los certificados PDF.</p></div></div>
-        <div className="grid gap-5 lg:grid-cols-[1fr_1.1fr]">
+        <div className="grid gap-6 xl:grid-cols-[0.9fr_1.35fr] xl:items-start">
           <div className="grid gap-4 md:grid-cols-2">
-            <div className="space-y-2"><Label htmlFor="certificatePrimaryColor">Color del certificado</Label><Input id="certificatePrimaryColor" type="color" value={certificateTemplate.primaryColor} onChange={(event) => updateCertificateTemplate("primaryColor", event.target.value)} className="h-11 w-full p-1" /></div>
+            <div className="space-y-2"><Label htmlFor="certificatePrimaryColor">Color del certificado</Label><div className="flex gap-2"><Input id="certificatePrimaryColor" type="color" value={certificateTemplate.primaryColor} onChange={(event) => updateCertificateTemplate("primaryColor", event.target.value)} className="h-11 w-16 shrink-0 p-1" /><Input value={certificateTemplate.primaryColor} onChange={(event) => updateCertificateTemplate("primaryColor", event.target.value)} className="font-mono text-xs" aria-label="Código hexadecimal del color del certificado" /></div></div>
             <div className="space-y-2"><Label htmlFor="certificateAcademyLabel">Nombre institucional</Label><Input id="certificateAcademyLabel" value={certificateTemplate.academyLabel} onChange={(event) => updateCertificateTemplate("academyLabel", event.target.value)} /></div>
             <div className="space-y-2 md:col-span-2"><Label htmlFor="certificateCompletionTitle">Título de finalización</Label><Input id="certificateCompletionTitle" value={certificateTemplate.completionTitle} onChange={(event) => updateCertificateTemplate("completionTitle", event.target.value)} /></div>
             <div className="space-y-2 md:col-span-2"><Label htmlFor="certificateGradesTitle">Título de notas</Label><Input id="certificateGradesTitle" value={certificateTemplate.gradesTitle} onChange={(event) => updateCertificateTemplate("gradesTitle", event.target.value)} /></div>
-            <div className="space-y-2 md:col-span-2"><Label htmlFor="certificateSignatureLabel">Texto de firma</Label><Input id="certificateSignatureLabel" value={certificateTemplate.signatureLabel} onChange={(event) => updateCertificateTemplate("signatureLabel", event.target.value)} /></div>
+            <div className="space-y-2 md:col-span-2">
+              <Label htmlFor="certificateSignerName">Nombre del firmante</Label>
+              <Input
+                id="certificateSignerName"
+                value={certificateTemplate.signerName ?? ""}
+                placeholder="Ej. Ing. Luis Enrique Bautista Coz"
+                onChange={(event) => updateCertificateTemplate("signerName", event.target.value)}
+              />
+              <p className="text-xs text-muted-foreground">
+                Puedes cambiar este nombre en cualquier momento si debe firmar otra persona distinta al administrador.
+              </p>
+            </div>
+            <div className="space-y-2 md:col-span-2">
+              <Label htmlFor="certificateSignatureLabel">Cargo del firmante</Label>
+              <Input
+                id="certificateSignatureLabel"
+                value={certificateTemplate.signatureLabel}
+                placeholder="Director Académico"
+                onChange={(event) => updateCertificateTemplate("signatureLabel", event.target.value)}
+              />
+            </div>
+            <fieldset className="min-w-0 space-y-3 rounded-xl border border-border bg-card p-4 md:col-span-2" disabled={saving}>
+              <legend className="px-1 text-sm font-semibold">Firma digital (imagen PNG o JPG)</legend>
+              <div className="flex h-24 items-center justify-center rounded-lg border border-dashed border-[#D6CEBF] bg-[#FAF7F0] p-3 text-[#4D5660]">
+                {activeSignaturePreviewSrc ? (
+                  <Image
+                    unoptimized
+                    width={220}
+                    height={72}
+                    src={activeSignaturePreviewSrc}
+                    alt="Vista previa de la firma digital"
+                    className="max-h-full max-w-full object-contain"
+                  />
+                ) : (
+                  <p className="text-center text-xs">
+                    Sin imagen de firma cargada. El diploma mostrará la línea limpia lista para firma.
+                  </p>
+                )}
+              </div>
+              <div className="space-y-2">
+                <Label htmlFor="certificateSignatureFile" className="inline-flex items-center gap-2">
+                  <ImagePlus className="size-4" aria-hidden="true" /> Subir imagen de firma
+                </Label>
+                <Input
+                  id="certificateSignatureFile"
+                  type="file"
+                  accept="image/png,image/jpeg"
+                  onChange={(event) => {
+                    const selected = event.currentTarget.files?.[0];
+                    if (selected) chooseSignatureFile(selected);
+                    event.currentTarget.value = "";
+                  }}
+                />
+                {(signatureFile || certificateTemplate.signatureImageUrl?.startsWith("storage://")) && (
+                  <p className="break-all text-xs font-medium text-[var(--success-foreground)]">
+                    {signatureFile?.name || "Firma guardada en el servidor"}
+                  </p>
+                )}
+                <p className="text-xs text-muted-foreground">
+                  Sube la firma escaneada en PNG con fondo transparente (recomendado) o JPG de hasta 2 MB. Puedes reemplazarla o quitarla cuando cambie el firmante.
+                </p>
+                {signatureError && (
+                  <p role="alert" className="text-xs font-medium text-[var(--error-text)]">
+                    {signatureError}
+                  </p>
+                )}
+                <div className="space-y-1.5 pt-1">
+                  <div className="flex items-center justify-between text-xs">
+                    <Label htmlFor="certificateSignatureScale">Tamaño de la firma</Label>
+                    <span className="font-mono font-semibold text-primary">
+                      {certificateTemplate.signatureScale ?? 135}%
+                    </span>
+                  </div>
+                  <input
+                    id="certificateSignatureScale"
+                    type="range"
+                    min={80}
+                    max={220}
+                    step={5}
+                    value={certificateTemplate.signatureScale ?? 135}
+                    onChange={(event) =>
+                      updateCertificateTemplate("signatureScale", Number(event.target.value))
+                    }
+                    className="w-full accent-primary"
+                  />
+                  <p className="text-[11px] text-muted-foreground">
+                    Ajusta la escala si tu imagen PNG tiene márgenes transparentes alrededor del trazo.
+                  </p>
+                </div>
+                {(signatureFile || certificateTemplate.signatureImageUrl) && (
+                  <Button type="button" variant="outline" size="sm" onClick={clearSignature}>
+                    <X className="mr-1.5 size-4" aria-hidden="true" /> Quitar firma
+                  </Button>
+                )}
+              </div>
+            </fieldset>
+            <label className="flex cursor-pointer items-start gap-3 rounded-xl border border-border bg-muted/30 p-3.5 text-sm md:col-span-2">
+              <input
+                type="checkbox"
+                checked={Boolean(certificateTemplate.autoIssueEnabled)}
+                onChange={(event) => updateCertificateTemplate("autoIssueEnabled", event.target.checked)}
+                className="mt-0.5 h-4 w-4 accent-primary"
+              />
+              <span>
+                <span className="block font-semibold text-foreground">Habilitar emisión automática</span>
+                <span className="mt-0.5 block text-xs text-muted-foreground">
+                  Si está desactivado (recomendado), los certificados solo se emiten manualmente desde administración.
+                </span>
+              </span>
+            </label>
           </div>
-          <div className="rounded-xl border-4 p-5 text-center shadow-inner" style={{ borderColor: `${certificateTemplate.primaryColor}55` }}>
-            <p className="text-xs font-bold tracking-[0.28em]" style={{ color: certificateTemplate.primaryColor }}>{certificateTemplate.academyLabel || ACADEMY_NAME}</p>
-            <div className="mx-auto my-4 h-px w-24" style={{ backgroundColor: `${certificateTemplate.primaryColor}66` }} />
-            <p className="text-xl font-bold text-foreground">{certificateTemplate.completionTitle || "CERTIFICADO DE FINALIZACIÓN"}</p>
-            <p className="mt-5 text-xs text-muted-foreground">Se otorga el presente documento a:</p>
-            <p className="mt-2 font-serif text-2xl font-semibold">Nombre del estudiante</p>
-            <p className="mt-4 text-base font-semibold" style={{ color: certificateTemplate.primaryColor }}>Nombre del curso</p>
-            <p className="mt-8 text-xs text-muted-foreground">{certificateTemplate.signatureLabel || "Dirección Académica"}</p>
+          <div className="space-y-3">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <p className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">Vista previa en vivo</p>
+              <div className="inline-flex rounded-lg border border-border bg-muted/50 p-0.5 text-xs">
+                <button
+                  type="button"
+                  onClick={() => setPreviewCertType("COMPLETION")}
+                  className={`rounded-md px-2.5 py-1 font-medium transition-colors ${previewCertType === "COMPLETION" ? "bg-card text-foreground shadow-2xs" : "text-muted-foreground hover:text-foreground"}`}
+                >
+                  Finalización
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setPreviewCertType("GRADES")}
+                  className={`rounded-md px-2.5 py-1 font-medium transition-colors ${previewCertType === "GRADES" ? "bg-card text-foreground shadow-2xs" : "text-muted-foreground hover:text-foreground"}`}
+                >
+                  Notas
+                </button>
+              </div>
+            </div>
+            <CertificateDiploma
+              variant="preview"
+              academyName={certificateTemplate.academyLabel || ACADEMY_NAME}
+              type={previewCertType}
+              title={
+                previewCertType === "GRADES"
+                  ? certificateTemplate.gradesTitle || "CERTIFICADO DE NOTAS"
+                  : certificateTemplate.completionTitle || "CERTIFICADO DE FINALIZACIÓN"
+              }
+              studentName="Valeria Mendoza Ríos"
+              courseName="Desarrollo Web Fullstack con Python"
+              cohortName="Cohorte Verano 2027"
+              durationHours={36}
+              finalGrade={previewCertType === "GRADES" ? 18.75 : null}
+              attendanceRate={previewCertType === "GRADES" ? 96 : null}
+              code="CERT-2027-DEMO"
+              issueDateLabel="1 de marzo de 2027"
+              signerName={certificateTemplate.signerName}
+              signatureLabel={certificateTemplate.signatureLabel || "Director Académico"}
+              signatureImageUrl={activeSignaturePreviewSrc || certificateTemplate.signatureImageUrl}
+              signatureScale={certificateTemplate.signatureScale}
+              primaryColor={certificateTemplate.primaryColor || "#064883"}
+            />
           </div>
         </div>
       </section> },
         { id: "security", label: "Seguridad", content: <section className="dashboard-panel p-6"><div className="mb-6 flex items-center gap-3"><ShieldCheck className="h-5 w-5 text-primary" /><div><h2 className="font-semibold">Seguridad de administrador</h2><p className="text-sm text-muted-foreground">Protege tu acceso con un código temporal de Google Authenticator, Authy u otra aplicación TOTP.</p></div></div>
         <div className="flex flex-col gap-5 rounded-xl border border-border bg-muted/20 p-5 md:flex-row md:items-start md:justify-between">
-          <div className="flex items-start gap-3"><KeyRound className={`mt-0.5 h-5 w-5 ${twoFactorEnabled ? "text-emerald-600" : "text-amber-600"}`} /><div><p className="font-semibold">{twoFactorEnabled ? "Verificación 2FA activa" : "Verificación 2FA no configurada"}</p><p className="mt-1 text-sm text-muted-foreground">{twoFactorEnabled ? "Al iniciar sesión se solicitará un código de tu aplicación autenticadora." : "Recomendado para proteger pagos, usuarios, contratos y certificados."}</p></div></div>
+          <div className="flex items-start gap-3"><KeyRound className={`mt-0.5 h-5 w-5 ${twoFactorEnabled ? "text-emerald-600" : "text-[var(--warning-foreground)]"}`} /><div><p className="font-semibold">{twoFactorEnabled ? "Verificación 2FA activa" : "Verificación 2FA no configurada"}</p><p className="mt-1 text-sm text-muted-foreground">{twoFactorEnabled ? "Al iniciar sesión se solicitará un código de tu aplicación autenticadora." : "Recomendado para proteger pagos, usuarios, contratos y certificados."}</p></div></div>
           {!twoFactorEnabled && !twoFactorSetup && <Button onClick={() => void setupTwoFactor()} disabled={twoFactorBusy} className="shrink-0">Configurar 2FA</Button>}
           {twoFactorEnabled && <div className="flex flex-col gap-2 sm:flex-row"><Input inputMode="numeric" maxLength={6} value={twoFactorCode} onChange={(event) => setTwoFactorCode(event.target.value.replace(/\D/g, "").slice(0, 6))} placeholder="Código actual" aria-label="Código actual de 2FA" /><Button variant="outline" onClick={() => void disableTwoFactor()} disabled={twoFactorBusy || twoFactorCode.length !== 6}>Desactivar</Button></div>}
         </div>

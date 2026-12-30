@@ -103,7 +103,11 @@ export function Navbar() {
           <Link
             href={user ? "/dashboard" : "/cursos"}
             onNavigate={() => setMobileMenuOpen(false)}
-            className="inline-flex min-h-10 items-center rounded-full bg-primary px-3.5 text-xs font-bold text-primary-foreground shadow-sm transition hover:bg-primary/90 xl:hidden"
+            className={`inline-flex min-h-10 items-center rounded-full px-3.5 text-xs font-bold shadow-sm transition xl:hidden ${
+              user
+                ? "bg-primary text-primary-foreground hover:bg-primary/90"
+                : "bg-[var(--enrollment)] text-white hover:bg-[var(--enrollment-hover)]"
+            }`}
           >
             {user ? "Ir al Campus" : "Ver cursos"}
           </Link>
@@ -133,7 +137,7 @@ export function Navbar() {
                   Ingresar
                 </Link>
               </Button>
-              <Button asChild size="sm" className="h-10 gap-1.5 px-5 text-sm font-semibold shadow-none group">
+              <Button asChild size="sm" className="h-10 gap-1.5 bg-[var(--enrollment)] px-5 text-sm font-semibold text-white shadow-none hover:bg-[var(--enrollment-hover)] group">
                 <Link href="/cursos">
                   <span>Ver programas</span>
                   <ArrowRight className="h-4 w-4 group-hover:translate-x-0.5 transition-transform" />
@@ -231,7 +235,7 @@ export function Navbar() {
                     Ingresar
                   </Link>
                 </Button>
-                <Button asChild className="w-full h-10 rounded-xl font-medium bg-foreground text-background">
+                <Button asChild className="w-full h-10 rounded-xl font-semibold bg-[var(--enrollment)] text-white hover:bg-[var(--enrollment-hover)]">
                   <Link href="/cursos" onClick={() => setMobileMenuOpen(false)}>
                     Ver programas
                   </Link>

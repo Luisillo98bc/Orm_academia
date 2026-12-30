@@ -77,7 +77,7 @@ describe('SettingsService', () => {
       certificateTemplate: DEFAULT_CERTIFICATE_TEMPLATE,
     });
     expect(prisma.platformSettings.create).toHaveBeenCalledWith({
-      data: { isCurrent: true, academyName: 'VALECODE' },
+      data: { isCurrent: true, academyName: 'VALTEKIA ACADEMY' },
     });
   });
 

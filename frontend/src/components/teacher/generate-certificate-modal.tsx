@@ -101,7 +101,7 @@ export function GenerateCertificateModal({
                 </label>
               </fieldset>
 
-              <p className="rounded-xl border border-amber-500/25 bg-amber-500/10 p-3 text-xs leading-relaxed text-amber-800 dark:text-amber-200">
+              <p className="rounded-xl border border-[var(--warning)]/30 bg-[var(--warning)]/12 p-3 text-xs leading-relaxed text-[var(--warning-foreground)]">
                 La edición debe haber terminado y las notas requeridas deben estar publicadas. Si el curso no tiene evaluaciones, finaliza primero la matrícula desde Matrículas.
               </p>
 

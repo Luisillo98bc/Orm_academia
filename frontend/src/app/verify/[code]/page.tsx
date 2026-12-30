@@ -3,13 +3,13 @@
 import { ACADEMY_NAME } from "@/lib/brand";
 import { useState } from "react";
 import { useParams, useRouter } from "next/navigation";
-import Image from "next/image";
 import Link from "next/link";
 import { API_URL } from "@/lib/api";
 import { usePublicBrand } from "@/components/brand-logo";
+import { CertificateDiploma } from "@/components/certificate-diploma";
 import { useCertificateVerification } from "@/lib/use-certificate-verification";
 import { formatCourseDate } from "@/lib/course-date";
-import { Loader2, CheckCircle, Award, Download, Printer, Copy, Check, Share2, ShieldAlert, Search, ArrowLeft } from "lucide-react";
+import { Loader2, Download, Printer, Copy, Check, Share2, ShieldAlert, ShieldCheck, Search, ArrowLeft } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { toast } from "sonner";
 
@@ -17,7 +17,8 @@ export default function VerifyCertificatePage() {
   const { code } = useParams<{ code: string }>();
   const router = useRouter();
   const { verification, retry } = useCertificateVerification(code);
-  const academyName = usePublicBrand()?.academyName || ACADEMY_NAME;
+  const brand = usePublicBrand();
+  const academyName = brand?.academyName || ACADEMY_NAME;
   const [downloadingPdf, setDownloadingPdf] = useState(false);
   const [copied, setCopied] = useState(false);
 
@@ -127,48 +128,40 @@ export default function VerifyCertificatePage() {
   const { user, cohort } = enrollment;
 
   return (
-    <div className="min-h-screen flex flex-col items-center justify-center bg-background py-4 sm:py-8">
-      {/* Visualización del Certificado / Diploma */}
-      <div className="public-content relative max-w-4xl overflow-hidden rounded-lg border-4 border-primary/90 bg-white p-4 text-center text-black shadow-lg [overflow-wrap:anywhere] sm:border-8 sm:p-10 lg:p-16">
-        {/* Decoraciones bg */}
-        <div className="absolute top-0 left-0 w-32 h-32 bg-primary/10 rounded-br-full"></div>
-        <div className="absolute bottom-0 right-0 w-32 h-32 bg-primary/10 rounded-tl-full"></div>
+    <div className="min-h-screen flex flex-col items-center justify-center bg-background py-6 sm:py-10">
+      {/* Cinta superior de verificación criptográfica */}
+      <div className="public-content mb-5 flex max-w-4xl flex-wrap items-center justify-between gap-3">
+        <span className="inline-flex items-center gap-2 rounded-full border border-[var(--success-foreground)]/20 bg-[var(--success)] px-3.5 py-1.5 text-xs font-semibold text-[var(--success-foreground)]">
+          <ShieldCheck className="h-4 w-4 shrink-0" aria-hidden="true" />
+          Certificado oficial verificado
+        </span>
+        <span className="font-mono text-xs text-muted-foreground">
+          Registro: <strong className="text-foreground">{cert.code}</strong>
+        </span>
+      </div>
 
-        <Award className="mx-auto mb-4 size-12 text-yellow-600 sm:size-20" aria-hidden="true" />
-        
-        <h1 className="mb-2 text-balance font-serif text-2xl font-bold leading-tight text-slate-800 sm:text-4xl lg:text-5xl">
-          Certificado de Finalización
-        </h1>
-        <p className="mb-6 text-base font-semibold text-slate-600 sm:mb-10 sm:text-xl">
-          {academyName}
-        </p>
-
-        <p className="text-lg text-slate-600 mb-4">Se otorga el presente a:</p>
-        <h2 className="mb-6 inline-block max-w-full border-b-2 border-slate-300 px-2 pb-3 text-2xl font-bold text-slate-800 sm:px-8 sm:text-4xl">
-          {user.firstName} {user.lastName}
-        </h2>
-
-        <p className="text-lg text-slate-600 mb-4">Por haber completado exitosamente el curso de:</p>
-        <h3 className="mb-2 text-lg font-bold text-slate-800 sm:text-3xl">
-          {cohort.course.name}
-        </h3>
-        <p className="text-slate-500 mb-12">{cohort.name}</p>
-
-        <div className="mt-6 grid gap-3 border-t border-slate-200 pt-4 text-sm sm:grid-cols-2 sm:gap-6 sm:pt-6">
-          <div className="min-w-0 sm:text-left">
-            <p className="font-bold text-slate-700">Código de Verificación:</p>
-            <p className="font-mono text-slate-500">{cert.code}</p>
-          </div>
-          
-          <div className="sm:text-right">
-            <p className="font-bold text-slate-700">Fecha de Emisión:</p>
-            <p className="text-slate-500">{formatCourseDate(cert.issueDate, "long")}</p>
-          </div>
-        </div>
-        <div className="mt-8 flex flex-col items-center gap-3 border-t border-slate-200 pt-6 sm:flex-row sm:justify-center">
-          <Image unoptimized src={`${API_URL}/certificates/verify/${encodeURIComponent(code)}/qr`} alt="Código QR de verificación" width={112} height={112} className="rounded-lg border border-slate-200 p-2" />
-          <p className="max-w-xs text-left text-xs leading-5 text-slate-500">Escanea este código para comprobar la autenticidad directamente desde el portal académico.</p>
-        </div>
+      {/* Visualización del Certificado / Diploma sobre Claustro Zafiro, Oro y Papiro */}
+      <div className="public-content w-full max-w-4xl">
+        <CertificateDiploma
+          academyName={academyName}
+          brand={brand}
+          type={cert.type}
+          studentName={`${user.firstName} ${user.lastName}`}
+          courseName={cohort.course.name}
+          cohortName={cohort.name}
+          durationHours={cohort.course.durationHours}
+          finalGrade={cert.finalGrade}
+          attendanceRate={cert.attendanceRate}
+          code={cert.code}
+          issueDateLabel={formatCourseDate(cert.issueDate, "long")}
+          signerName={brand?.certificateTemplate?.signerName}
+          signatureLabel={brand?.certificateTemplate?.signatureLabel || "Director Académico"}
+          signatureImageUrl={brand?.certificateTemplate?.signatureImageUrl}
+          signatureScale={brand?.certificateTemplate?.signatureScale}
+          primaryColor={brand?.certificateTemplate?.primaryColor || brand?.primaryColor || "#064883"}
+          qrImageUrl={`${API_URL}/certificates/verify/${encodeURIComponent(code)}/qr`}
+          variant="verify"
+        />
       </div>
 
       {/* Botones de acción fuera del diploma */}
@@ -176,7 +169,7 @@ export default function VerifyCertificatePage() {
         <Button
           onClick={() => void handleDownloadOfficialPdf()}
           disabled={downloadingPdf}
-          className="bg-primary hover:bg-primary/90 text-primary-foreground px-6 gap-2"
+          className="gap-2 bg-primary px-6 text-primary-foreground hover:bg-primary/90"
         >
           {downloadingPdf ? <Loader2 className="h-4 w-4 animate-spin" /> : <Download className="h-4 w-4" />}
           Descargar PDF Oficial
@@ -194,7 +187,7 @@ export default function VerifyCertificatePage() {
           onClick={() => void handleCopyLink()}
           className="gap-2 cursor-pointer"
         >
-          {copied ? <Check className="h-4 w-4 text-emerald-600" /> : <Copy className="h-4 w-4" />}
+          {copied ? <Check className="h-4 w-4 text-[var(--success-foreground)]" /> : <Copy className="h-4 w-4" />}
           {copied ? "Enlace copiado" : "Copiar enlace"}
         </Button>
         <Button
@@ -216,10 +209,6 @@ export default function VerifyCertificatePage() {
           <Share2 className="h-4 w-4" />
           Añadir a LinkedIn
         </Button>
-        <div className="bg-green-500/10 text-green-700 dark:text-green-300 px-4 py-2 rounded-md flex items-center gap-2 border border-green-500/20">
-          <CheckCircle className="h-5 w-5 text-green-500" />
-          <span className="font-semibold">Certificado Auténtico</span>
-        </div>
       </div>
     </div>
   );

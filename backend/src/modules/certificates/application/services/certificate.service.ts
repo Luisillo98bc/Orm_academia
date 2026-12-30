@@ -3,13 +3,13 @@ import {
   NotFoundException,
   BadRequestException,
   ForbiddenException,
+  Optional,
 } from '@nestjs/common';
+import { readFile } from 'node:fs/promises';
 import { PrismaService } from '../../../../shared/infrastructure/prisma/prisma.service';
 import { MailService } from '../../../../shared/infrastructure/mail/mail.service';
+import { StorageService } from '../../../../shared/infrastructure/storage/storage.service';
 import * as crypto from 'crypto';
-import { existsSync } from 'node:fs';
-import { ACADEMY_MARK_PATH, ACADEMY_NAME } from '../../../../shared/brand';
-import PDFDocument from 'pdfkit';
 import * as QRCode from 'qrcode';
 import {
   certificateEligibility,
@@ -20,6 +20,7 @@ import {
   SettingsService,
 } from '../../../settings/application/settings.service';
 import type { CertificateTemplateSettings } from '../../../settings/domain/platform-settings.entity';
+import { renderCertificatePdfBuffer } from './certificate-pdf.renderer';
 
 @Injectable()
 export class CertificateService {
@@ -27,16 +28,23 @@ export class CertificateService {
     private readonly prisma: PrismaService,
     private readonly mailService: MailService,
     private readonly settingsService: SettingsService,
+    @Optional() private readonly storageService?: StorageService,
   ) {}
 
+  async isAutoIssueEnabled(): Promise<boolean> {
+    const template = await this.getTemplate();
+    return template.autoIssueEnabled === true;
+  }
+
   /**
-   * Genera un certificado manualmente por un Administrador
+   * Genera un certificado manualmente por un Administrador, RRHH o Docente
    */
   async generateManualCertificate(
     enrollmentId: string,
     issuerId: string,
     type: 'COMPLETION' | 'GRADES' = 'COMPLETION',
     issuerRoles: string[] = [],
+    options?: { force?: boolean; finalGrade?: number | null },
   ) {
     const enrollment = await this.prisma.enrollment.findUnique({
       where: { id: enrollmentId },
@@ -59,8 +67,11 @@ export class CertificateService {
         'El estudiante ya cuenta con este tipo de certificado para este curso',
       );
 
+    const isAdminOrHr = issuerRoles.some(
+      (role) => role === 'ADMIN' || role === 'RRHH',
+    );
     if (
-      !issuerRoles.some((role) => role === 'ADMIN' || role === 'RRHH') &&
+      !isAdminOrHr &&
       issuerRoles.includes('DOCENTE') &&
       !enrollment.cohort.teachers.some((teacher) => teacher.id === issuerId)
     ) {
@@ -69,19 +80,29 @@ export class CertificateService {
       );
     }
 
+    const canForce = Boolean(options?.force) && isAdminOrHr;
     const snapshot = await this.getAcademicSnapshot(enrollment.id);
     const template = await this.getTemplate();
-    if (type === 'GRADES' && !snapshot.readyForGradesCertificate) {
-      throw new BadRequestException(
-        snapshot.reason || 'Aún no se pueden emitir las notas finales.',
-      );
+    if (!canForce) {
+      if (type === 'GRADES' && !snapshot.readyForGradesCertificate) {
+        throw new BadRequestException(
+          snapshot.reason || 'Aún no se pueden emitir las notas finales.',
+        );
+      }
+      if (type === 'COMPLETION' && !snapshot.readyForCompletionCertificate) {
+        throw new BadRequestException(
+          snapshot.reason ||
+            'El estudiante todavía no cumple los requisitos de finalización.',
+        );
+      }
     }
-    if (type === 'COMPLETION' && !snapshot.readyForCompletionCertificate) {
-      throw new BadRequestException(
-        snapshot.reason ||
-          'El estudiante todavía no cumple los requisitos de finalización.',
-      );
-    }
+
+    const resolvedFinalGrade =
+      canForce &&
+      typeof options?.finalGrade === 'number' &&
+      Number.isFinite(options.finalGrade)
+        ? Math.round(options.finalGrade * 100) / 100
+        : snapshot.finalGrade;
 
     const code = this.generateUniqueCode();
     const certificate = await this.prisma.$transaction(async (tx) => {
@@ -102,7 +123,7 @@ export class CertificateService {
           enrollmentId,
           type,
           issuedBy: issuerId,
-          finalGrade: snapshot.finalGrade,
+          finalGrade: resolvedFinalGrade,
           attendanceRate: snapshot.attendanceRate,
           templateVersion: template.version,
         },
@@ -143,6 +164,11 @@ export class CertificateService {
     if (studentId && enrollment.userId !== studentId) {
       throw new ForbiddenException(
         'No puedes emitir un certificado para una matrícula que no te pertenece',
+      );
+    }
+    if (studentId && !(await this.isAutoIssueEnabled())) {
+      throw new BadRequestException(
+        'La emisión automática está desactivada. Los certificados son emitidos manualmente por la administración.',
       );
     }
     const existing = enrollment.certificates.find(
@@ -233,256 +259,66 @@ export class CertificateService {
     const template = await this.getTemplate();
     const frontendUrl = this.getPrimaryFrontendUrl();
     const verifyUrl = `${frontendUrl}/verify-certificate/${cert.code}`;
+    const signatureImageBuffer = await this.loadSignatureImageBuffer(
+      template.signatureImageUrl,
+    );
 
-    const qrBuffer = await QRCode.toBuffer(verifyUrl, {
-      margin: 1,
-      width: 150,
-      color: { dark: '#0f172a', light: '#ffffff' },
+    return renderCertificatePdfBuffer({
+      code: cert.code,
+      type: cert.type,
+      issueDate: cert.issueDate,
+      finalGrade: cert.finalGrade ?? null,
+      attendanceRate: cert.attendanceRate ?? null,
+      studentName: `${cert.enrollment.user.firstName} ${cert.enrollment.user.lastName}`,
+      courseName: cert.enrollment.cohort.course?.name || 'Curso',
+      cohortName: cert.enrollment.cohort.name,
+      durationHours: cert.enrollment.cohort.course?.durationHours ?? null,
+      verifyUrl,
+      template,
+      signatureImageBuffer,
     });
+  }
 
-    return new Promise((resolve, reject) => {
-      try {
-        // Formato landscape
-        const doc = new PDFDocument({
-          size: 'A4',
-          layout: 'landscape',
-          margin: 0,
-        });
-
-        const buffers: Buffer[] = [];
-        doc.on('data', buffers.push.bind(buffers));
-        doc.on('end', () => {
-          resolve(Buffer.concat(buffers));
-        });
-
-        // Rediseño visual: composición limpia, institucional y fácil de verificar.
-        const styledWidth = doc.page.width;
-        const styledHeight = doc.page.height;
-        const styledPrimary = template.primaryColor;
-        const styledInk = '#172033';
-        const styledMuted = '#64748b';
-        const styledPaper = '#f8fafc';
-        const styledTitle =
-          cert.type === 'GRADES'
-            ? template.gradesTitle
-            : template.completionTitle;
-        const styledStudentName = `${cert.enrollment.user.firstName} ${cert.enrollment.user.lastName}`;
-        const styledCourseName = cert.enrollment.cohort.course?.name || 'Curso';
-        const styledIssueDate = new Date(cert.issueDate).toLocaleDateString(
-          'es-ES',
-          {
-            year: 'numeric',
-            month: 'long',
-            day: 'numeric',
-          },
-        );
-
-        doc.rect(0, 0, styledWidth, styledHeight).fill(styledPaper);
-        doc.rect(0, 0, styledWidth, 13).fill(styledPrimary);
-        doc.rect(0, styledHeight - 13, styledWidth, 13).fill(styledPrimary);
-        doc
-          .roundedRect(20, 20, styledWidth - 40, styledHeight - 40, 14)
-          .lineWidth(4)
-          .stroke(styledPrimary);
-        doc
-          .roundedRect(32, 32, styledWidth - 64, styledHeight - 64, 10)
-          .lineWidth(1)
-          .stroke('#cbd5e1');
-
-        const academyLabel = template.academyLabel.trim().toUpperCase();
-        if (academyLabel === ACADEMY_NAME && existsSync(ACADEMY_MARK_PATH)) {
-          doc.image(ACADEMY_MARK_PATH, 43, 43, { width: 66, height: 66 });
-        } else {
-          const academyWords = academyLabel.split(/\s+/);
-          const brandMark = /^\p{L}&\p{L}$/u.test(academyWords[0])
-            ? academyWords[0]
-            : academyWords
-                .slice(0, 3)
-                .map((word) => word[0])
-                .join('');
-          doc.circle(76, 76, 33).fill(styledPrimary);
-          doc.circle(76, 76, 25).lineWidth(1.5).stroke('#ffffff');
-          doc
-            .font('Helvetica-Bold')
-            .fontSize(brandMark.length > 2 ? 14 : 15)
-            .fillColor('#ffffff')
-            .text(brandMark, 51, 68, { width: 50, align: 'center' });
+  private async loadSignatureImageBuffer(
+    reference?: string | null,
+  ): Promise<Buffer | null> {
+    const ref = reference?.trim();
+    if (!ref || !ref.startsWith('storage://') || !this.storageService) {
+      return null;
+    }
+    try {
+      const target = await this.storageService.resolvePublicDownloadTarget(ref);
+      let buffer: Buffer | null = null;
+      if (target.kind === 'local') {
+        buffer = await readFile(target.filePath);
+      } else if (target.kind === 'stream') {
+        const chunks: Buffer[] = [];
+        let total = 0;
+        const maxBytes = 3 * 1024 * 1024;
+        for await (const chunk of target.body) {
+          const part = Buffer.isBuffer(chunk)
+            ? chunk
+            : typeof chunk === 'string'
+              ? Buffer.from(chunk)
+              : Buffer.from(chunk as Uint8Array);
+          total += part.length;
+          if (total > maxBytes) return null;
+          chunks.push(part);
         }
-
-        // Encabezado.
-        doc
-          .font('Helvetica-Bold')
-          .fontSize(9)
-          .fillColor(styledMuted)
-          .text('DOCUMENTO OFICIAL - CERTIFICACION ACADEMICA', 125, 48, {
-            width: styledWidth - 250,
-            align: 'center',
-            characterSpacing: 1.5,
-          });
-        doc
-          .font('Helvetica-Bold')
-          .fontSize(23)
-          .fillColor(styledPrimary)
-          .text(template.academyLabel.toUpperCase(), 125, 66, {
-            width: styledWidth - 250,
-            align: 'center',
-          });
-        doc
-          .moveTo(styledWidth / 2 - 70, 101)
-          .lineTo(styledWidth / 2 + 70, 101)
-          .lineWidth(1.5)
-          .stroke(styledPrimary);
-        doc.circle(styledWidth / 2, 101, 3.5).fill(styledPrimary);
-        doc
-          .font('Helvetica-Bold')
-          .fontSize(28)
-          .fillColor(styledInk)
-          .text(styledTitle, 70, 122, {
-            width: styledWidth - 140,
-            align: 'center',
-            lineGap: 2,
-          });
-
-        // Panel principal.
-        doc
-          .roundedRect(70, 202, styledWidth - 140, 173, 12)
-          .fill('#ffffff')
-          .lineWidth(1)
-          .stroke('#e2e8f0');
-        doc
-          .font('Helvetica')
-          .fontSize(12)
-          .fillColor(styledMuted)
-          .text('Se otorga el presente certificado a', 90, 225, {
-            width: styledWidth - 180,
-            align: 'center',
-          });
-        doc
-          .font('Helvetica-Bold')
-          .fontSize(29)
-          .fillColor(styledInk)
-          .text(styledStudentName, 90, 249, {
-            width: styledWidth - 180,
-            align: 'center',
-          });
-        doc
-          .moveTo(styledWidth / 2 - 105, 296)
-          .lineTo(styledWidth / 2 + 105, 296)
-          .lineWidth(1)
-          .stroke('#cbd5e1');
-        doc
-          .font('Helvetica')
-          .fontSize(11)
-          .fillColor(styledMuted)
-          .text(
-            cert.type === 'GRADES'
-              ? 'Por las calificaciones obtenidas satisfactoriamente en'
-              : 'Por haber completado satisfactoriamente el curso',
-            90,
-            310,
-            { width: styledWidth - 180, align: 'center' },
-          );
-        doc
-          .font('Helvetica-Bold')
-          .fontSize(19)
-          .fillColor(styledPrimary)
-          .text(styledCourseName, 100, 333, {
-            width: styledWidth - 200,
-            align: 'center',
-            lineGap: 1,
-          });
-
-        if (cert.type === 'GRADES' && cert.finalGrade !== null) {
-          doc
-            .roundedRect(styledWidth / 2 - 57, 365, 114, 25, 12)
-            .fill(styledPrimary);
-          doc
-            .font('Helvetica-Bold')
-            .fontSize(10)
-            .fillColor('#ffffff')
-            .text(
-              `NOTA ${cert.finalGrade.toFixed(2)} / 20`,
-              styledWidth / 2 - 57,
-              373,
-              {
-                width: 114,
-                align: 'center',
-              },
-            );
-        }
-
-        // Pie con fecha, QR y código.
-        const styledFooterY = 418;
-        doc
-          .font('Helvetica-Bold')
-          .fontSize(8)
-          .fillColor(styledMuted)
-          .text('FECHA DE EMISION', 80, styledFooterY, { width: 220 });
-        doc
-          .font('Helvetica')
-          .fontSize(11)
-          .fillColor(styledInk)
-          .text(styledIssueDate, 80, styledFooterY + 14, { width: 220 });
-        doc
-          .font('Helvetica-Bold')
-          .fontSize(8)
-          .fillColor(styledMuted)
-          .text('CODIGO DE VERIFICACION', styledWidth - 300, styledFooterY, {
-            width: 220,
-            align: 'right',
-          });
-        doc
-          .font('Helvetica-Bold')
-          .fontSize(11)
-          .fillColor(styledInk)
-          .text(cert.code, styledWidth - 300, styledFooterY + 14, {
-            width: 220,
-            align: 'right',
-          });
-
-        const styledQrX = styledWidth / 2 - 37;
-        doc.image(qrBuffer, styledQrX, styledFooterY - 4, {
-          width: 74,
-          height: 74,
-        });
-        doc
-          .font('Helvetica-Bold')
-          .fontSize(7)
-          .fillColor(styledPrimary)
-          .text('ESCANEA PARA VERIFICAR', styledQrX - 28, styledFooterY + 75, {
-            width: 130,
-            align: 'center',
-            characterSpacing: 0.5,
-          });
-
-        doc
-          .moveTo(styledWidth / 2 - 75, styledHeight - 69)
-          .lineTo(styledWidth / 2 + 75, styledHeight - 69)
-          .lineWidth(1)
-          .stroke('#cbd5e1');
-        doc
-          .font('Helvetica')
-          .fontSize(10)
-          .fillColor(styledInk)
-          .text(
-            template.signatureLabel,
-            styledWidth / 2 - 100,
-            styledHeight - 58,
-            {
-              width: 200,
-              align: 'center',
-            },
-          );
-
-        doc.end();
-      } catch (err) {
-        reject(
-          err instanceof Error
-            ? err
-            : new Error('No se pudo generar el certificado'),
-        );
+        buffer = Buffer.concat(chunks);
       }
-    });
+      if (!buffer || buffer.length < 8) return null;
+      const isPng =
+        buffer[0] === 0x89 &&
+        buffer[1] === 0x50 &&
+        buffer[2] === 0x4e &&
+        buffer[3] === 0x47;
+      const isJpeg =
+        buffer[0] === 0xff && buffer[1] === 0xd8 && buffer[2] === 0xff;
+      return isPng || isJpeg ? buffer : null;
+    } catch {
+      return null;
+    }
   }
 
   /**
@@ -625,6 +461,35 @@ export class CertificateService {
       },
       orderBy: limit ? { id: 'asc' } : { completedAt: 'desc' },
       take: Math.min(limit ?? 500, 500),
+    });
+  }
+
+  /**
+   * Lista matrículas activas o completadas para que el administrador emita certificados manualmente
+   */
+  async getManualIssuanceEnrollments() {
+    return this.prisma.enrollment.findMany({
+      where: {
+        status: { in: ['ACTIVE', 'COMPLETED'] },
+        deletedAt: null,
+        cohort: { deletedAt: null },
+      },
+      include: {
+        user: {
+          select: { id: true, firstName: true, lastName: true, email: true },
+        },
+        cohort: {
+          include: {
+            course: { select: { id: true, name: true, code: true } },
+          },
+        },
+        certificates: {
+          where: { revokedAt: null },
+          select: { id: true, code: true, type: true },
+        },
+      },
+      orderBy: [{ status: 'desc' }, { enrolledAt: 'desc' }],
+      take: 500,
     });
   }
 

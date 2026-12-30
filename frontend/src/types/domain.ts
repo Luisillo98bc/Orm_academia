@@ -169,6 +169,8 @@ export interface Certificate {
   id: string;
   code: string;
   type?: string;
+  finalGrade?: number | null;
+  attendanceRate?: number | null;
   revokedAt?: string | null;
   enrollmentId: string;
   issueDate: string;
@@ -401,7 +403,7 @@ export interface PlatformSettings {
 
 export type PublicPlatformSettings = Omit<
   PlatformSettings,
-  'taxId' | 'salesEmail' | 'address' | 'certificateTemplate'
+  'taxId' | 'salesEmail' | 'address'
 >;
 
 export interface CertificateTemplateSettings {
@@ -410,7 +412,11 @@ export interface CertificateTemplateSettings {
   academyLabel: string;
   completionTitle: string;
   gradesTitle: string;
+  signerName?: string;
   signatureLabel: string;
+  signatureImageUrl?: string;
+  signatureScale?: number;
+  autoIssueEnabled?: boolean;
 }
 
 export interface ApiListResponse<T> {

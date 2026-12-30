@@ -1,10 +1,14 @@
-export const ACADEMY_NAME = "VALECODE";
+export const ACADEMY_NAME = "VALTEKIA ACADEMY";
 
-export const VALECODE_ASSETS = {
-  light: "/branding/valecode-light.webp",
-  dark: "/branding/valecode-dark.webp",
-  icon180: "/branding/valecode-icon-180.png",
-  icon192: "/branding/valecode-icon-192.png",
-  icon512: "/branding/valecode-icon-512.png",
-  maskable: "/branding/valecode-maskable.png",
+export const BRAND_ASSETS = {
+  light: "/branding/valtekia-light.webp",
+  dark: "/branding/valtekia-dark.webp",
+  icon48: "/branding/valtekia-icon-48.png",
+  icon180: "/branding/valtekia-icon-180.png",
+  icon192: "/branding/valtekia-icon-192.png",
+  iconDark192: "/branding/valtekia-icon-dark-192.png",
+  icon512: "/branding/valtekia-icon-512.png",
+  maskable: "/branding/valtekia-maskable.png",
 } as const;
+
+export const VALECODE_ASSETS = BRAND_ASSETS;

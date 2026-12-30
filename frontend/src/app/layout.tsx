@@ -1,6 +1,35 @@
 import { ACADEMY_NAME, VALECODE_ASSETS } from "@/lib/brand";
 import type { Metadata, Viewport } from "next";
+import { Bricolage_Grotesque, Fraunces, JetBrains_Mono, Plus_Jakarta_Sans } from "next/font/google";
 import "./globals.css";
+
+const plusJakartaSans = Plus_Jakarta_Sans({
+  subsets: ["latin"],
+  weight: ["400", "500", "600", "700"],
+  variable: "--font-plus-jakarta",
+  display: "swap",
+});
+
+const bricolageGrotesque = Bricolage_Grotesque({
+  subsets: ["latin"],
+  weight: ["500", "600", "700", "800"],
+  variable: "--font-bricolage",
+  display: "swap",
+});
+
+const fraunces = Fraunces({
+  subsets: ["latin"],
+  weight: ["500", "600", "700"],
+  variable: "--font-fraunces",
+  display: "swap",
+});
+
+const jetbrainsMono = JetBrains_Mono({
+  subsets: ["latin"],
+  weight: ["400", "500", "600", "700"],
+  variable: "--font-jetbrains-mono",
+  display: "swap",
+});
 import { ThemeProvider } from "@/components/theme-provider";
 import { Navbar } from "@/components/navbar";
 import { Footer } from "@/components/footer";
@@ -27,8 +56,8 @@ export const viewport: Viewport = {
   viewportFit: "cover",
   interactiveWidget: "resizes-content",
   themeColor: [
-    { media: "(prefers-color-scheme: light)", color: "#f5f8fb" },
-    { media: "(prefers-color-scheme: dark)", color: "#101c2b" },
+    { media: "(prefers-color-scheme: light)", color: "#f7f9fc" },
+    { media: "(prefers-color-scheme: dark)", color: "#070c17" },
   ],
 };
 
@@ -56,14 +85,21 @@ export async function generateMetadata(): Promise<Metadata> {
 
   return {
     metadataBase: new URL(siteUrl),
+    applicationName: academyName,
     title: {
       default: title,
       template: `%s | ${academyName}`,
     },
     description,
     icons: {
-      apple: [{ url: VALECODE_ASSETS.icon180, sizes: "180x180" }],
-      icon: absoluteMediaUrl(settings?.faviconUrl) || VALECODE_ASSETS.icon192,
+      shortcut: "/favicon.ico",
+      apple: [{ url: VALECODE_ASSETS.icon180, sizes: "180x180", type: "image/png" }],
+      icon: [
+        { url: "/favicon.ico", sizes: "any" },
+        { url: VALECODE_ASSETS.icon48, sizes: "48x48", type: "image/png" },
+        { url: absoluteMediaUrl(settings?.faviconUrl) || VALECODE_ASSETS.icon192, sizes: "192x192", type: "image/png" },
+        { url: VALECODE_ASSETS.icon512, sizes: "512x512", type: "image/png" },
+      ],
     },
     keywords: [
       academyName,
@@ -128,7 +164,7 @@ export default function RootLayout({
     <html
       lang="es"
       suppressHydrationWarning
-      className="h-full antialiased"
+      className={`h-full antialiased ${plusJakartaSans.variable} ${bricolageGrotesque.variable} ${fraunces.variable} ${jetbrainsMono.variable}`}
     >
       <body className="min-h-full flex flex-col" suppressHydrationWarning>
         <ThemeProvider

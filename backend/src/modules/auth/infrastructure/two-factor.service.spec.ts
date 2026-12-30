@@ -69,10 +69,10 @@ describe('TwoFactorService', () => {
 
     expect(result.secret).toMatch(/^[A-Z2-7]{32}$/);
     expect(result.otpauthUrl).toContain(
-      'otpauth://totp/VALECODE%3Auser%40example.com',
+      'otpauth://totp/VALTEKIA%20ACADEMY%3Auser%40example.com',
     );
     expect(new URL(result.otpauthUrl).searchParams.get('issuer')).toBe(
-      'VALECODE',
+      'VALTEKIA ACADEMY',
     );
     expect(result.qrCodeDataUrl).toContain('data:image/png');
     const setupUpdate = prisma.user.updateMany.mock.calls[0]?.[0] as {

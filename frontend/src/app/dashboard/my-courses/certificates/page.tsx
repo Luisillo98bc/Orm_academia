@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { fetchApi, getErrorMessage } from "@/lib/api";
+import { API_URL, fetchApi, getErrorMessage } from "@/lib/api";
 import {
   Loader2,
   Award,
@@ -11,12 +11,16 @@ import {
   Calendar,
   BookOpen,
   AlertCircle,
+  Download,
+  ShieldCheck,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 
 interface MyCertificate {
   id: string;
   code: string;
+  type?: string;
+  finalGrade?: number | null;
   issueDate: string;
   enrollment: {
     cohort: {
@@ -59,9 +63,9 @@ export default function MyCertificatesPage() {
 
   const getLevelBadge = (level: string) => {
     const styles: Record<string, string> = {
-      BEGINNER: "bg-green-500/10 text-green-600 dark:text-green-400",
-      INTERMEDIATE: "bg-primary/10 text-primary",
-      ADVANCED: "bg-primary/10 text-primary",
+      BEGINNER: "bg-[var(--success)] text-[var(--success-foreground)] border-[var(--success-foreground)]/20",
+      INTERMEDIATE: "bg-[var(--info)] text-[var(--info-foreground)] border-[var(--info-foreground)]/20",
+      ADVANCED: "bg-[var(--warning)] text-[var(--warning-foreground)] border-[var(--warning-foreground)]/20",
     };
     const labels: Record<string, string> = {
       BEGINNER: "Desde cero",
@@ -70,7 +74,7 @@ export default function MyCertificatesPage() {
     };
     return (
       <span
-        className={`inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-semibold ${styles[level] || "bg-muted text-muted-foreground"}`}
+        className={`inline-flex items-center rounded-full border px-2.5 py-0.5 text-xs font-semibold ${styles[level] || "border-border bg-muted text-muted-foreground"}`}
       >
         {labels[level] || level}
       </span>
@@ -127,64 +131,71 @@ export default function MyCertificatesPage() {
           {certificates.map((cert) => (
             <div
               key={cert.id}
-              className="group relative rounded-2xl border border-border/50 bg-card glass overflow-hidden hover:shadow-xl transition-shadow duration-200"
+              className="group relative flex flex-col overflow-hidden rounded-2xl border border-border bg-card shadow-[var(--shadow-raised)] transition-all duration-200 hover:-translate-y-0.5 hover:border-primary/40"
             >
-              {/* Top decorative accent */}
-              <div className="absolute top-0 inset-x-0 h-1.5 bg-primary" />
-
-              {/* Award Badge */}
-              <div className="absolute top-4 right-4 opacity-10 group-hover:opacity-20 transition-opacity">
-                <Award className="h-20 w-20" />
+              {/* Obsidian & Signal Mini Header */}
+              <div className="relative overflow-hidden border-b border-[var(--signal)]/35 bg-[#0C1424] px-5 py-3.5 text-[#F4F7FB]">
+                <div aria-hidden="true" className="absolute inset-x-0 bottom-0 h-[2px] bg-[#FC4C00]" />
+                <div className="flex items-center justify-between gap-2">
+                  <span className="inline-flex items-center gap-1.5 text-[10px] font-bold uppercase tracking-[0.18em] text-[#FF7A40]">
+                    <ShieldCheck className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                    {cert.type === "GRADES" ? "Certificado de Notas" : "Diploma Oficial"}
+                  </span>
+                  <span className="rounded border border-white/20 bg-white/10 px-2 py-0.5 font-mono text-[11px] font-semibold text-white">
+                    {cert.code}
+                  </span>
+                </div>
               </div>
 
-              <div className="p-6 pt-8">
+              <div className="flex flex-1 flex-col p-5">
                 {/* Course Name */}
-                <div className="flex items-start gap-3 mb-4">
-                  <div className="p-2.5 rounded-xl bg-primary/10 shrink-0">
+                <div className="mb-3.5 flex items-start gap-3">
+                  <div className="shrink-0 rounded-xl border border-primary/20 bg-primary/10 p-2.5">
                     <BookOpen className="h-5 w-5 text-primary" />
                   </div>
                   <div className="min-w-0">
-                    <h3 className="font-bold text-lg leading-tight line-clamp-2">
+                    <h3 className="font-editorial text-lg font-bold leading-snug line-clamp-2 text-foreground">
                       {cert.enrollment.cohort.course.name}
                     </h3>
-                    <p className="text-sm text-muted-foreground mt-0.5">
+                    <p className="mt-0.5 text-sm text-muted-foreground">
                       {cert.enrollment.cohort.name}
                     </p>
                   </div>
                 </div>
 
-                {/* Level Badge */}
-                <div className="mb-4">
+                {/* Badges */}
+                <div className="mb-4 flex flex-wrap items-center gap-2">
                   {getLevelBadge(cert.enrollment.cohort.course.level)}
+                  {cert.type === "GRADES" && cert.finalGrade != null && (
+                    <span className="inline-flex items-center rounded-full border border-[#C9933B]/40 bg-[#FAF7F0] px-2.5 py-0.5 text-xs font-bold text-[#081F3C]">
+                      Nota: {cert.finalGrade.toFixed(2)} / 20
+                    </span>
+                  )}
                 </div>
 
                 {/* Details */}
-                <div className="space-y-2 text-sm text-muted-foreground border-t border-border/50 pt-4 mt-4">
+                <div className="mt-auto space-y-2 border-t border-border/60 pt-3.5 text-xs text-muted-foreground">
                   <div className="flex items-center gap-2">
-                    <Award className="h-4 w-4 text-yellow-500" />
-                    <span className="font-mono text-xs bg-muted px-2 py-0.5 rounded">
-                      {cert.code}
-                    </span>
-                  </div>
-                  <div className="flex items-center gap-2">
-                    <Calendar className="h-4 w-4" />
+                    <Calendar className="h-3.5 w-3.5 shrink-0 text-primary" />
                     <span>
-                      Emitido:{" "}
-                      {new Date(cert.issueDate).toLocaleDateString("es-ES", {
-                        year: "numeric",
-                        month: "long",
-                        day: "numeric",
-                      })}
+                      Emitido el{" "}
+                      <strong className="font-semibold text-foreground">
+                        {new Date(cert.issueDate).toLocaleDateString("es-ES", {
+                          year: "numeric",
+                          month: "long",
+                          day: "numeric",
+                        })}
+                      </strong>
                     </span>
                   </div>
                 </div>
 
                 {/* Actions */}
-                <div className="flex gap-2 mt-6">
+                <div className="mt-5 flex gap-2">
                   <Button
                     className="flex-1 gap-2"
                     onClick={() =>
-                      window.open(`/verify/${cert.code}`, "_blank")
+                      window.open(`/verify/${encodeURIComponent(cert.code)}`, "_blank", "noopener,noreferrer")
                     }
                   >
                     <ExternalLink className="h-4 w-4" />
@@ -193,11 +204,25 @@ export default function MyCertificatesPage() {
                   <Button
                     variant="outline"
                     size="icon"
-                    onClick={() => {
-                      const w = window.open(`/verify/${cert.code}`, "_blank");
-                      setTimeout(() => w?.print(), 1000);
-                    }}
-                    title="Imprimir"
+                    asChild
+                    title="Descargar PDF oficial"
+                  >
+                    <a
+                      href={`${API_URL}/certificates/verify/${encodeURIComponent(cert.code)}/pdf`}
+                      download={`Certificado-${cert.code}.pdf`}
+                      aria-label={`Descargar PDF del certificado ${cert.code}`}
+                    >
+                      <Download className="h-4 w-4" />
+                    </a>
+                  </Button>
+                  <Button
+                    variant="outline"
+                    size="icon"
+                    onClick={() =>
+                      window.open(`/verify/${encodeURIComponent(cert.code)}/print`, "_blank", "noopener,noreferrer")
+                    }
+                    title="Imprimir diploma"
+                    aria-label={`Imprimir certificado ${cert.code}`}
                   >
                     <Printer className="h-4 w-4" />
                   </Button>

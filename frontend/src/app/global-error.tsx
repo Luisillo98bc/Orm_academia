@@ -23,7 +23,7 @@ export default function GlobalError({
   return (
     <html lang="es" className={styles.document}>
       <head>
-        <title>Pausa técnica | VALECODE</title>
+        <title>Pausa técnica | VALTEKIA ACADEMY</title>
       </head>
       <body className={styles.documentBody}>
         <RecoveryScreen

@@ -12,7 +12,7 @@ import {
 } from '../domain/platform-settings.entity';
 
 export type LogoFiles = Partial<
-  Record<'logoUrl' | 'darkLogoUrl', Express.Multer.File[]>
+  Record<'logoUrl' | 'darkLogoUrl' | 'signatureImage', Express.Multer.File[]>
 >;
 
 const logoMimeTypes: Record<string, string> = {
@@ -23,13 +23,23 @@ const logoMimeTypes: Record<string, string> = {
   '.webp': 'image/webp',
 };
 
+const signatureMimeTypes: Record<string, string> = {
+  '.jpg': 'image/jpeg',
+  '.jpeg': 'image/jpeg',
+  '.png': 'image/png',
+};
+
 export const DEFAULT_CERTIFICATE_TEMPLATE: CertificateTemplateSettings = {
-  version: 'v1',
-  primaryColor: '#0ea5e9',
+  version: 'v2',
+  primaryColor: '#064883',
   academyLabel: ACADEMY_NAME,
   completionTitle: 'CERTIFICADO DE FINALIZACIÓN',
   gradesTitle: 'CERTIFICADO DE NOTAS',
-  signatureLabel: 'Dirección Académica',
+  signerName: '',
+  signatureLabel: 'Director Académico',
+  signatureImageUrl: '',
+  signatureScale: 135,
+  autoIssueEnabled: false,
 };
 
 @Injectable()
@@ -106,6 +116,20 @@ export class SettingsService {
       heroSubtitle: settings.heroSubtitle,
       termsUrl: settings.termsUrl,
       privacyUrl: settings.privacyUrl,
+      certificateTemplate: settings.certificateTemplate
+        ? {
+            version: settings.certificateTemplate.version,
+            primaryColor: settings.certificateTemplate.primaryColor,
+            academyLabel: settings.certificateTemplate.academyLabel,
+            completionTitle: settings.certificateTemplate.completionTitle,
+            gradesTitle: settings.certificateTemplate.gradesTitle,
+            signerName: settings.certificateTemplate.signerName ?? '',
+            signatureLabel: settings.certificateTemplate.signatureLabel,
+            signatureImageUrl:
+              settings.certificateTemplate.signatureImageUrl ?? '',
+            signatureScale: settings.certificateTemplate.signatureScale ?? 135,
+          }
+        : undefined,
     };
   }
 
@@ -202,6 +226,25 @@ export class SettingsService {
         );
         uploaded.push(reference);
         settings[key] = reference;
+      }
+      const signatureFile = files.signatureImage?.[0];
+      if (signatureFile) {
+        const mimetype =
+          signatureMimeTypes[extname(signatureFile.originalname).toLowerCase()];
+        if (!mimetype) {
+          throw new BadRequestException(
+            'La firma debe ser una imagen PNG o JPG',
+          );
+        }
+        const reference = await this.storage.uploadFile(
+          { ...signatureFile, mimetype },
+          'courses',
+        );
+        uploaded.push(reference);
+        settings.certificateTemplate = {
+          ...(settings.certificateTemplate ?? {}),
+          signatureImageUrl: reference,
+        };
       }
       return await this.updateSettings(settings);
     } catch (error) {

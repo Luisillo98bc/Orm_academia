@@ -8,6 +8,28 @@ export function LandingEffects() {
     if (!root) return;
     const reduced = window.matchMedia("(prefers-reduced-motion: reduce)");
     const animations = new Set<Animation>();
+
+    // Focal hero entrance: brief staggered arrival of the main pitch without delaying CTA clarity.
+    if (!reduced.matches) {
+      const heroItems = root.querySelectorAll(".landing-hero-copy > *");
+      heroItems.forEach((item, index) => {
+        const anim = item.animate(
+          [
+            { opacity: 0.72, transform: "translateY(8px)" },
+            { opacity: 1, transform: "translateY(0)" },
+          ],
+          {
+            duration: 320,
+            delay: Math.min(index * 55, 165),
+            easing: "cubic-bezier(0.16, 1, 0.3, 1)",
+            fill: "backwards",
+          },
+        );
+        animations.add(anim);
+        anim.onfinish = () => animations.delete(anim);
+      });
+    }
+
     const observed = new WeakSet<Element>();
     const observer = new IntersectionObserver(entries => {
       for (const entry of entries) {
@@ -16,15 +38,15 @@ export function LandingEffects() {
         entry.target.setAttribute("data-landing-revealed", "true");
         if (reduced.matches) continue;
         const animation = entry.target.animate([
-          { opacity: 0.4, transform: "translateY(10px)" },
+          { opacity: 0.65, transform: "translateY(6px)" },
           { opacity: 1, transform: "translateY(0)" },
-        ], { duration: 280, easing: "cubic-bezier(0.23, 1, 0.32, 1)" });
+        ], { duration: 220, easing: "cubic-bezier(0.23, 1, 0.32, 1)" });
         animations.add(animation);
         animation.onfinish = () => animations.delete(animation);
       }
     }, { threshold: 0.08 });
     const observe = () => {
-      root.querySelectorAll("section > div:first-of-type, article").forEach(element => {
+      root.querySelectorAll("section > div:first-of-type").forEach(element => {
         if (observed.has(element) || element.closest(".landing-hero")) return;
         observed.add(element);
         observer.observe(element);

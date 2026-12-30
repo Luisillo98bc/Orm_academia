@@ -3,7 +3,9 @@
 import { ACADEMY_NAME } from "@/lib/brand";
 import { useEffect, useRef } from "react";
 import { useParams } from "next/navigation";
-import { BrandLogo, usePublicBrand } from "@/components/brand-logo";
+import { API_URL } from "@/lib/api";
+import { usePublicBrand } from "@/components/brand-logo";
+import { CertificateDiploma } from "@/components/certificate-diploma";
 import { formatCourseDate } from "@/lib/course-date";
 import { useCertificateVerification } from "@/lib/use-certificate-verification";
 import { Loader2 } from "lucide-react";
@@ -78,59 +80,28 @@ export default function PrintCertificatePage() {
           </button>
         </div>
 
-        {/* Diploma - landscape oriented */}
-        <div
-          className="relative w-full bg-white p-4 text-black [overflow-wrap:anywhere] sm:aspect-[1.414] sm:p-12 print:aspect-[1.414] print:p-12"
-          style={{
-            maxWidth: "1100px",
-            border: "4px double #064883",
-          }}
-        >
-          <div className="relative z-10 h-full flex flex-col items-center justify-center text-center">
-            <BrandLogo settings={brand} compact className="mb-2 size-12 rounded-lg object-contain" />
-            <h1 className="mb-1 text-balance font-serif text-2xl font-bold text-slate-800 sm:text-4xl print:text-4xl">
-              CERTIFICADO DE FINALIZACIÓN
-            </h1>
-            <p className="mb-6 text-base font-medium text-slate-600 sm:text-lg">
-              {academyName}
-            </p>
-
-            <p className="text-base text-slate-500 mb-3">Se otorga el presente certificado a:</p>
-            <h2 className="mb-6 max-w-full px-2 text-2xl font-bold sm:px-8 sm:text-3xl" style={{
-              borderBottom: "3px solid #064883",
-              paddingBottom: "8px",
-              display: "inline-block",
-              color: "#064883",
-            }}>
-              {user.firstName} {user.lastName}
-            </h2>
-
-            <p className="text-base text-slate-500 mb-2">
-              Por haber completado satisfactoriamente el curso de:
-            </p>
-            <h3 className="text-2xl font-bold text-slate-800 mb-1">
-              {cohort.course.name}
-            </h3>
-            <p className="text-sm text-slate-400 mb-10">{cohort.name}</p>
-
-            {/* Footer */}
-            <div className="mt-auto grid w-full gap-4 pt-6 sm:grid-cols-3 sm:items-end print:grid-cols-3" style={{ borderTop: "1px solid #e2e8f0" }}>
-              <div className="text-left">
-                <p className="text-xs text-slate-400">Código de Verificación</p>
-                <p className="font-mono text-sm text-slate-600 font-bold">{cert.code}</p>
-              </div>
-              <div className="text-center">
-                <div className="w-40 border-b border-slate-300 mb-1" />
-                <p className="text-xs text-slate-400">Firma Autorizada</p>
-              </div>
-              <div className="text-right">
-                <p className="text-xs text-slate-400">Fecha de Emisión</p>
-                <p className="text-sm text-slate-600 font-bold">
-                  {formatCourseDate(cert.issueDate, "long")}
-                </p>
-              </div>
-            </div>
-          </div>
+        {/* Diploma - landscape oriented sobre Claustro Zafiro, Oro y Papiro */}
+        <div className="w-full max-w-[1100px] print:max-w-none">
+          <CertificateDiploma
+            academyName={academyName}
+            brand={brand}
+            type={cert.type}
+            studentName={`${user.firstName} ${user.lastName}`}
+            courseName={cohort.course.name}
+            cohortName={cohort.name}
+            durationHours={cohort.course.durationHours}
+            finalGrade={cert.finalGrade}
+            attendanceRate={cert.attendanceRate}
+            code={cert.code}
+            issueDateLabel={formatCourseDate(cert.issueDate, "long")}
+            signerName={brand?.certificateTemplate?.signerName}
+            signatureLabel={brand?.certificateTemplate?.signatureLabel || "Director Académico"}
+            signatureImageUrl={brand?.certificateTemplate?.signatureImageUrl}
+            signatureScale={brand?.certificateTemplate?.signatureScale}
+            primaryColor={brand?.certificateTemplate?.primaryColor || brand?.primaryColor || "#064883"}
+            qrImageUrl={`${API_URL}/certificates/verify/${encodeURIComponent(code)}/qr`}
+            variant="print"
+          />
         </div>
       </div>
     </>

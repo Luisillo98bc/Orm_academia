@@ -142,7 +142,7 @@ export function CulqiPaymentPanel({ paymentId, amount, method, publicKey, email,
       }
       checkoutRef.current?.close();
       const instance = new Checkout(publicKey, {
-        settings: { title: "VALECODE", currency: "PEN", amount: Math.round(amount * 100), order: orderId },
+        settings: { title: "VALTEKIA ACADEMY", currency: "PEN", amount: Math.round(amount * 100), order: orderId },
         client: { email },
         options: {
           lang: "es",

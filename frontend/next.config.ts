@@ -69,16 +69,45 @@ const nextConfig: NextConfig = {
     ];
   },
   async headers() {
+    const publicStaticCache = [
+      { key: "Cache-Control", value: "public, max-age=86400, s-maxage=604800, stale-while-revalidate=86400" },
+      { key: "CDN-Cache-Control", value: "public, max-age=604800, stale-while-revalidate=86400" },
+    ];
+    const publicPageCache = [
+      { key: "Cache-Control", value: "public, max-age=0, s-maxage=120, stale-while-revalidate=600" },
+      { key: "CDN-Cache-Control", value: "public, max-age=120, stale-while-revalidate=600" },
+    ];
+    const privateNoStore = [
+      { key: "Cache-Control", value: "private, no-cache, no-store, must-revalidate" },
+      { key: "CDN-Cache-Control", value: "no-store" },
+    ];
     return [
-      { source: "/course-images/:path*", headers: [...securityHeaders, { key: "Cache-Control", value: "public, max-age=31536000, immutable" }] },
-      // El shell del campus cambia con cada despliegue. Evita que el navegador
-      // conserve el HTML anterior y siga apuntando a un bundle viejo.
-      { source: "/", headers: [...securityHeaders, { key: "Cache-Control", value: "no-cache, no-store, must-revalidate" }] },
-      { source: "/dashboard/:path*", headers: [...securityHeaders, { key: "Cache-Control", value: "no-cache, no-store, must-revalidate" }] },
-      { source: "/login", headers: [...securityHeaders, { key: "Cache-Control", value: "no-cache, no-store, must-revalidate" }] },
-      { source: "/register", headers: [...securityHeaders, { key: "Cache-Control", value: "no-cache, no-store, must-revalidate" }] },
-      { source: "/forgot-password", headers: [...securityHeaders, { key: "Cache-Control", value: "no-cache, no-store, must-revalidate" }] },
-      { source: "/reset-password", headers: [...securityHeaders, { key: "Cache-Control", value: "no-cache, no-store, must-revalidate" }] },
+      {
+        source: "/course-images/:path*",
+        headers: [
+          ...securityHeaders,
+          { key: "Cache-Control", value: "public, max-age=31536000, immutable" },
+          { key: "CDN-Cache-Control", value: "public, max-age=31536000, immutable" },
+        ],
+      },
+      { source: "/landing/:path*", headers: [...securityHeaders, ...publicStaticCache] },
+      { source: "/branding/:path*", headers: [...securityHeaders, ...publicStaticCache] },
+      // Páginas públicas: el navegador revalida, pero Cloudflare puede servir desde el borde 2 min.
+      { source: "/", headers: [...securityHeaders, ...publicPageCache] },
+      { source: "/cursos", headers: [...securityHeaders, ...publicPageCache] },
+      { source: "/programas/:path*", headers: [...securityHeaders, ...publicPageCache] },
+      { source: "/cohorts/:path*", headers: [...securityHeaders, ...publicPageCache] },
+      { source: "/terms", headers: [...securityHeaders, ...publicPageCache] },
+      { source: "/privacy", headers: [...securityHeaders, ...publicPageCache] },
+      // Rutas privadas, autenticación, pagos y verificación: jamás se cachean en CDN.
+      { source: "/dashboard/:path*", headers: [...securityHeaders, ...privateNoStore] },
+      { source: "/login", headers: [...securityHeaders, ...privateNoStore] },
+      { source: "/register", headers: [...securityHeaders, ...privateNoStore] },
+      { source: "/forgot-password", headers: [...securityHeaders, ...privateNoStore] },
+      { source: "/reset-password", headers: [...securityHeaders, ...privateNoStore] },
+      { source: "/checkout/:path*", headers: [...securityHeaders, ...privateNoStore] },
+      { source: "/verify/:path*", headers: [...securityHeaders, ...privateNoStore] },
+      { source: "/verify-certificate/:path*", headers: [...securityHeaders, ...privateNoStore] },
       { source: "/(.*)", headers: securityHeaders },
     ];
   },

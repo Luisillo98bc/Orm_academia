@@ -179,7 +179,7 @@ export function GradesSummaryModal({
           {/* Cabecera Oficial de Impresión */}
           <div className="hidden print:block mb-6 text-center border-b pb-4">
             <h1 className="text-2xl font-black uppercase tracking-wider">
-              VALECODE — ACTA CONSOLIDADA DE NOTAS
+              VALTEKIA ACADEMY — ACTA CONSOLIDADA DE NOTAS
             </h1>
             <p className="mt-1 text-sm font-semibold text-foreground">
               Curso: <strong>{cohort?.course?.name}</strong> | Edición:{" "}

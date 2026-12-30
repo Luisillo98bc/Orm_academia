@@ -136,9 +136,9 @@ export default function DashboardLayout({
             {user.roles.includes("ADMIN") && <WorkspaceBreadcrumbs />}
             {user.roles.some(role => ["ADMIN", "RRHH"].includes(role)) && <HrNavigation />}
             {!user.profileComplete && (
-              <div className="mb-6 flex flex-col gap-3 rounded-2xl border border-amber-500/25 bg-amber-500/10 p-4 text-sm shadow-[0_12px_30px_-24px_rgba(180,83,9,0.7)] sm:flex-row sm:items-center sm:justify-between">
-                <div className="flex items-start gap-3"><UserRoundCheck className="mt-0.5 h-5 w-5 shrink-0 text-amber-600 dark:text-amber-400" /><div><p className="font-semibold">Completa tus datos personales</p><p className="text-muted-foreground">Agrega DNI, celular y domicilio para mantener actualizada tu ficha académica.</p></div></div>
-                <Link href="/dashboard/profile" className="shrink-0 font-semibold text-primary hover:underline">Completar perfil</Link>
+              <div className="mb-6 flex flex-col gap-3 rounded-2xl border border-[var(--warning-foreground)]/20 bg-[var(--warning)] p-4 text-sm text-[var(--warning-foreground)] sm:flex-row sm:items-center sm:justify-between">
+                <div className="flex items-start gap-3"><UserRoundCheck className="mt-0.5 h-5 w-5 shrink-0" /><div><p className="font-semibold">Completa tus datos personales</p><p className="opacity-85">Agrega DNI, celular y domicilio para mantener actualizada tu ficha académica.</p></div></div>
+                <Link href="/dashboard/profile" className="shrink-0 font-semibold underline underline-offset-2">Completar perfil</Link>
               </div>
             )}
             {children}

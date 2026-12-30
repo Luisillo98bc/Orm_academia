@@ -124,4 +124,11 @@ describe('CertificateSchedulerService', () => {
     service.onModuleDestroy();
     jest.useRealTimers();
   });
+
+  it('skips automatic issuance when autoIssueEnabled is disabled', async () => {
+    certificates.isAutoIssueEnabled = jest.fn().mockResolvedValue(false);
+    await service.runOnce();
+    expect(lock.runExclusive).not.toHaveBeenCalled();
+    expect(certificates.generateAutoCertificate).not.toHaveBeenCalled();
+  });
 });

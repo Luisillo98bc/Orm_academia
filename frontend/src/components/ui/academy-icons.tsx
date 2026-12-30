@@ -17,7 +17,7 @@ const TONE_STYLES: Record<BadgeTone, string> = {
   danger:
     "border-[var(--error-text)]/20 bg-[var(--error-surface)] text-[var(--error-text)]",
   gold:
-    "border-[var(--hero-accent)]/30 bg-[var(--hero-accent)]/15 text-[var(--enrollment)] dark:text-[var(--hero-accent)]",
+    "border-[var(--signal)]/30 bg-[var(--signal)]/10 text-[var(--signal-text)] dark:text-[var(--hero-accent)]",
   neutral:
     "border-border bg-muted/70 text-foreground/80",
 };
@@ -89,7 +89,7 @@ export function AcademyEmblemIcon({ className = "h-5 w-5", ...props }: SVGProps<
         strokeWidth="1.75"
         strokeLinecap="round"
       />
-      <circle cx="19.75" cy="16.4" r="1.45" fill="#E5A243" />
+      <circle cx="19.75" cy="16.4" r="1.45" fill="#FC4C00" />
     </svg>
   );
 }
@@ -117,7 +117,7 @@ export function LiveMeetIcon({ className = "h-5 w-5", ...props }: SVGProps<SVGSV
         strokeWidth="1.75"
         strokeLinejoin="round"
       />
-      <circle cx="7.2" cy="10" r="1.5" fill="#E5A243" />
+      <circle cx="7.2" cy="10" r="1.5" fill="#FC4C00" />
     </svg>
   );
 }
@@ -139,7 +139,7 @@ export function CertificateSealIcon({ className = "h-5 w-5", ...props }: SVGProp
       />
       <path d="M7.25 8h5.5M7.25 11.25h4" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" />
       <rect x="14.2" y="7.2" width="3.3" height="3.3" rx="0.6" stroke="currentColor" strokeWidth="1.4" />
-      <circle cx="15.8" cy="17.5" r="3" fill="#E5A243" fillOpacity="0.28" stroke="#E5A243" strokeWidth="1.5" />
+      <circle cx="15.8" cy="17.5" r="3" fill="#FC4C00" fillOpacity="0.22" stroke="#FC4C00" strokeWidth="1.5" />
       <path d="m14.65 17.5.85.85 1.7-1.75" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" />
     </svg>
   );

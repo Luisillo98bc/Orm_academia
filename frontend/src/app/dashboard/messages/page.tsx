@@ -286,8 +286,8 @@ export default function MessagesPage() {
             </>
           ) : (
             <>
-              <WifiOff className="h-3.5 w-3.5 text-amber-500" />
-              <span className="text-amber-600">Reconectando...</span>
+              <WifiOff className="h-3.5 w-3.5 text-[var(--warning-foreground)]" />
+              <span className="text-[var(--warning-foreground)]">Reconectando...</span>
             </>
           )}
         </div>} />

@@ -40,38 +40,68 @@ export function usePublicBrand(enabled = true) {
   return settings;
 }
 
+const BUILTIN_LOGO_PATHS = new Set<string>([
+  VALECODE_ASSETS.light,
+  VALECODE_ASSETS.dark,
+  "/branding/valecode-light.webp",
+  "/branding/valecode-dark.webp",
+]);
+
 export function BrandLogo({
-  settings, className, fallback, alt = "", compact = false,
+  settings, className, fallback, alt = "", compact = false, surface = "auto",
 }: {
   settings?: Pick<PlatformSettings, "academyName" | "logoUrl" | "darkLogoUrl"> | null;
   className?: string;
   fallback?: ReactNode;
   alt?: string;
   compact?: boolean;
+  /** "dark" forces white-ink mark (e.g. dark sapphire sidebar); "light" forces dark-ink mark (e.g. parchment certificate); "auto" follows theme */
+  surface?: "auto" | "light" | "dark";
 }) {
   const { resolvedTheme } = useTheme();
   const [failed, setFailed] = useState<string[]>([]);
-  const variants = resolvedTheme === "dark"
-    ? [settings?.darkLogoUrl, settings?.logoUrl]
-    : [settings?.logoUrl, settings?.darkLogoUrl];
+  const variants =
+    surface === "dark" || (surface === "auto" && resolvedTheme === "dark")
+      ? [settings?.darkLogoUrl, settings?.logoUrl]
+      : [settings?.logoUrl, settings?.darkLogoUrl];
   const customLogo = variants.map(getMediaUrl).find((url) =>
-    url && url !== VALECODE_ASSETS.light && url !== VALECODE_ASSETS.dark && !failed.includes(url),
+    url && !BUILTIN_LOGO_PATHS.has(url) && !failed.includes(url),
   );
   if (customLogo) {
     return <Image key={customLogo} src={customLogo} alt={alt} width={160} height={64} unoptimized
       className={className} onError={() => setFailed((previous) => [...previous, customLogo])} />;
   }
 
-  if (settings?.academyName && settings.academyName !== ACADEMY_NAME) {
-    return fallback ?? <span className="font-bold">{settings.academyName}</span>;
+  const normalizedName = settings?.academyName?.trim().toUpperCase();
+  if (
+    normalizedName &&
+    normalizedName !== ACADEMY_NAME &&
+    normalizedName !== "VALTEKIA" &&
+    normalizedName !== "VALECODE"
+  ) {
+    return fallback ?? <span className="font-bold">{settings?.academyName}</span>;
   }
   if (compact) {
-    return <Image src={VALECODE_ASSETS.icon192} alt={alt} width={96} height={96} unoptimized className={className} />;
+    if (surface === "dark") {
+      return <Image src={VALECODE_ASSETS.iconDark192} alt={alt} width={96} height={96} unoptimized className={className} />;
+    }
+    if (surface === "light") {
+      return <Image src={VALECODE_ASSETS.icon192} alt={alt} width={96} height={96} unoptimized className={className} />;
+    }
+    return <>
+      <Image src={VALECODE_ASSETS.icon192} alt={alt} width={96} height={96} unoptimized className={`${className ?? ""} dark:hidden`} />
+      <Image src={VALECODE_ASSETS.iconDark192} alt={alt} width={96} height={96} unoptimized className={`${className ?? ""} hidden dark:block`} />
+    </>;
   }
 
-  const crop = { aspectRatio: "3.6 / 1", objectFit: "cover" as const };
+  if (surface === "dark") {
+    return <Image src={VALECODE_ASSETS.dark} alt={alt} width={218} height={80} unoptimized className={`${className ?? ""} object-contain`} />;
+  }
+  if (surface === "light") {
+    return <Image src={VALECODE_ASSETS.light} alt={alt} width={218} height={80} unoptimized className={`${className ?? ""} object-contain`} />;
+  }
   return <>
-    <Image src={VALECODE_ASSETS.light} alt={alt} width={216} height={60} unoptimized style={crop} className={`${className ?? ""} dark:hidden`} />
-    <Image src={VALECODE_ASSETS.dark} alt={alt} width={216} height={60} unoptimized style={crop} className={`${className ?? ""} hidden dark:block`} />
+    <Image src={VALECODE_ASSETS.light} alt={alt} width={218} height={80} unoptimized className={`${className ?? ""} object-contain dark:hidden`} />
+    <Image src={VALECODE_ASSETS.dark} alt={alt} width={218} height={80} unoptimized className={`${className ?? ""} hidden object-contain dark:block`} />
   </>;
 }

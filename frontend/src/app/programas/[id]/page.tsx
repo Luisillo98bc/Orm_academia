@@ -22,6 +22,7 @@ import { courseAudienceLabel } from "@/lib/course-audience";
 import { formatCourseDate } from "@/lib/course-date";
 import { cohortModalityLabel } from "@/lib/cohort-modality";
 import { admissionsWhatsAppNumber } from "@/lib/admissions-whatsapp";
+import { trackConversion } from "@/lib/analytics";
 import { getProgramProject } from "@/lib/program-projects";
 import type { Cohort, Course, SyllabusModule } from "@/types/domain";
 
@@ -75,6 +76,10 @@ function ProgramDetails() {
           const programCohorts = cohortData.filter((item) => item.courseId === id).sort((a, b) => new Date(a.startDate).getTime() - new Date(b.startDate).getTime());
           setCourse(courseData.find((item) => item.id === id) || null);
           setCohorts(programCohorts);
+          trackConversion("LANDING_VIEW", { metadata: { source: "program_detail", courseId: id } });
+          if (programCohorts[0]) {
+            trackConversion("PROGRAM_VIEW", { cohortId: programCohorts[0].id, metadata: { source: "program_detail", courseId: id } });
+          }
           if (settingsResult.status === "fulfilled") setWhatsappNumber(admissionsWhatsAppNumber(settingsResult.value?.whatsappNumber));
           if (programCohorts[0]) {
             try {
@@ -163,7 +168,7 @@ function ProgramDetails() {
     educationalLevel: levelLabel,
     provider: {
       "@type": "EducationalOrganization",
-      name: "VALECODE",
+      name: "VALTEKIA ACADEMY",
     },
   };
 

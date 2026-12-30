@@ -331,26 +331,26 @@ function StudentClassroom({ cohortId }: { cohortId: string }) {
   <title>Constancia de Matrícula y Récord Académico - ${courseName}</title>
   <style>
     * { box-sizing: border-box; margin: 0; padding: 0; }
-    body { font-family: 'Segoe UI', system-ui, -apple-system, sans-serif; color: #131b25; background: #f9f6f1; padding: 28px 16px; }
-    .sheet { max-width: 760px; margin: 0 auto; background: #fffefc; border: 1px solid #d9d5cd; border-radius: 16px; padding: 36px; box-shadow: 0 10px 30px rgba(8,31,60,0.08); }
-    .header { display: flex; justify-content: space-between; align-items: flex-start; border-bottom: 2px solid #064883; padding-bottom: 18px; margin-bottom: 22px; gap: 16px; }
-    .header h1 { font-size: 20px; font-weight: 800; color: #064883; }
-    .header p { font-size: 12px; color: #4d5660; margin-top: 4px; }
-    .badge { border: 2px solid #064883; background: #f9f6f1; color: #064883; padding: 8px 14px; border-radius: 10px; font-size: 11px; font-weight: 800; text-transform: uppercase; letter-spacing: 0.06em; text-align: center; }
-    .grid { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; background: #f9f6f1; border: 1px solid #d9d5cd; border-radius: 12px; padding: 16px; margin-bottom: 20px; }
-    .field span { display: block; font-size: 10px; text-transform: uppercase; color: #4d5660; font-weight: 700; letter-spacing: 0.05em; }
-    .field strong { font-size: 13px; color: #131b25; }
+    body { font-family: 'Segoe UI', system-ui, -apple-system, sans-serif; color: #0c1424; background: #f7f9fc; padding: 28px 16px; }
+    .sheet { max-width: 760px; margin: 0 auto; background: #ffffff; border: 1px solid #dce3ee; border-radius: 16px; padding: 36px; box-shadow: 0 10px 30px rgba(12,20,36,0.08); }
+    .header { display: flex; justify-content: space-between; align-items: flex-start; border-bottom: 2px solid #0c1424; padding-bottom: 18px; margin-bottom: 22px; gap: 16px; }
+    .header h1 { font-size: 20px; font-weight: 800; color: #0c1424; }
+    .header p { font-size: 12px; color: #475569; margin-top: 4px; }
+    .badge { border: 2px solid #0c1424; background: #f7f9fc; color: #0c1424; padding: 8px 14px; border-radius: 10px; font-size: 11px; font-weight: 800; text-transform: uppercase; letter-spacing: 0.06em; text-align: center; }
+    .grid { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; background: #f7f9fc; border: 1px solid #dce3ee; border-radius: 12px; padding: 16px; margin-bottom: 20px; }
+    .field span { display: block; font-size: 10px; text-transform: uppercase; color: #475569; font-weight: 700; letter-spacing: 0.05em; }
+    .field strong { font-size: 13px; color: #0c1424; }
     .kpis { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; margin-bottom: 22px; }
-    .kpi { border: 1px solid #d9d5cd; border-radius: 10px; padding: 12px; text-align: center; background: #fffefc; }
-    .kpi .val { font-size: 20px; font-weight: 800; color: #064883; }
-    .kpi .lbl { font-size: 11px; color: #4d5660; margin-top: 2px; }
-    h3 { font-size: 13px; text-transform: uppercase; letter-spacing: 0.06em; color: #064883; margin: 18px 0 8px; }
+    .kpi { border: 1px solid #dce3ee; border-radius: 10px; padding: 12px; text-align: center; background: #ffffff; }
+    .kpi .val { font-size: 20px; font-weight: 800; color: #d93f00; }
+    .kpi .lbl { font-size: 11px; color: #475569; margin-top: 2px; }
+    h3 { font-size: 13px; text-transform: uppercase; letter-spacing: 0.06em; color: #0c1424; margin: 18px 0 8px; }
     table { width: 100%; border-collapse: collapse; margin-bottom: 16px; }
-    th { background: #081f3c; color: #fff; font-size: 11px; text-transform: uppercase; padding: 8px 12px; text-align: left; }
-    td { padding: 10px 12px; border-bottom: 1px solid #d9d5cd; font-size: 12px; }
-    .footer { margin-top: 24px; border-top: 1px dashed #d9d5cd; padding-top: 14px; text-align: center; font-size: 11px; color: #4d5660; line-height: 1.5; }
+    th { background: #0c1424; color: #fff; font-size: 11px; text-transform: uppercase; padding: 8px 12px; text-align: left; }
+    td { padding: 10px 12px; border-bottom: 1px solid #dce3ee; font-size: 12px; }
+    .footer { margin-top: 24px; border-top: 1px dashed #dce3ee; padding-top: 14px; text-align: center; font-size: 11px; color: #475569; line-height: 1.5; }
     .actions { max-width: 760px; margin: 0 auto 14px; display: flex; justify-content: flex-end; }
-    .btn { background: #064883; color: #fff; border: none; border-radius: 8px; padding: 8px 16px; font-size: 13px; font-weight: 700; cursor: pointer; }
+    .btn { background: #0c1424; color: #fff; border: none; border-radius: 8px; padding: 8px 16px; font-size: 13px; font-weight: 700; cursor: pointer; }
     @media print {
       body { background: #fff; padding: 0; }
       .sheet { box-shadow: none; border: 1px solid #cbd5e1; }

@@ -203,7 +203,7 @@ export function TakeAttendanceModal({
         <CardContent className="pt-4 flex-1 overflow-y-auto space-y-4" id="printable-attendance">
           {/* Cabecera Oficial Imprimible */}
           <div className="hidden print:block mb-6 text-center border-b pb-4">
-            <h1 className="text-2xl font-black uppercase tracking-wider">VALECODE — PLANILLA DE ASISTENCIA</h1>
+            <h1 className="text-2xl font-black uppercase tracking-wider">VALTEKIA ACADEMY — PLANILLA DE ASISTENCIA</h1>
             <p className="mt-1 text-sm font-semibold text-foreground">
               Curso: <strong>{cohort?.course?.name}</strong> | Edición: <strong>{cohort?.name}</strong>
             </p>

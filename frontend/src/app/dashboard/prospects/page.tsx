@@ -293,11 +293,11 @@ export default function ProspectsPage() {
     () => items.find((item) => item.id === selectedId) || null,
     [items, selectedId],
   );
-  const welcomeMessage = selected ? `¡Hola, ${selected.name.split(" ")[0]}! Tu matrícula en ${selected.cohort?.course.name || "VALECODE"} está confirmada. Entra a Mis cursos en el campus para revisar el horario y preparar tu primera clase. Si necesitas ayuda para ingresar, escríbenos.` : "";
+  const welcomeMessage = selected ? `¡Hola, ${selected.name.split(" ")[0]}! Tu matrícula en ${selected.cohort?.course.name || "VALTEKIA ACADEMY"} está confirmada. Entra a Mis cursos en el campus para revisar el horario y preparar tu primera clase. Si necesitas ayuda para ingresar, escríbenos.` : "";
   const welcomeNumber = selected?.phone ? cleanPhoneForWhatsApp(selected.phone) : "";
   const welcomeHref = /^\d{8,15}$/.test(welcomeNumber)
     ? `https://wa.me/${welcomeNumber}?text=${encodeURIComponent(welcomeMessage)}`
-    : selected?.email ? `mailto:${selected.email}?subject=${encodeURIComponent("Bienvenida a VALECODE")}&body=${encodeURIComponent(welcomeMessage)}` : undefined;
+    : selected?.email ? `mailto:${selected.email}?subject=${encodeURIComponent("Bienvenida a VALTEKIA ACADEMY")}&body=${encodeURIComponent(welcomeMessage)}` : undefined;
   const advisors = new Map<string, Pick<User, "id" | "firstName" | "lastName">>(
     (isAdmin ? users : []).map(person => [person.id, person]),
   );

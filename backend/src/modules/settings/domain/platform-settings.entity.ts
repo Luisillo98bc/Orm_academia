@@ -55,6 +55,7 @@ export type PublicPlatformSettings = Pick<
   | 'heroSubtitle'
   | 'termsUrl'
   | 'privacyUrl'
+  | 'certificateTemplate'
 >;
 
 export interface CertificateTemplateSettings {
@@ -63,5 +64,9 @@ export interface CertificateTemplateSettings {
   academyLabel: string;
   completionTitle: string;
   gradesTitle: string;
+  signerName?: string;
   signatureLabel: string;
+  signatureImageUrl?: string;
+  signatureScale?: number;
+  autoIssueEnabled?: boolean;
 }

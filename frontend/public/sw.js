@@ -67,10 +67,10 @@ self.addEventListener("push", (event) => {
     // Show the generic campus alert if the payload cannot be read.
   }
   event.waitUntil(self.registration.showNotification(
-    typeof alert?.title === "string" ? alert.title : "Nuevo aviso de VALECODE",
+    typeof alert?.title === "string" ? alert.title : "Nuevo aviso de VALTEKIA ACADEMY",
     {
       body: "Abre el campus para ver el detalle.",
-      icon: "/branding/valecode-icon-192.png",
+      icon: "/branding/valtekia-icon-192.png",
       tag: typeof alert?.tag === "string" ? alert.tag : undefined,
       data: { url: alert?.url },
     },

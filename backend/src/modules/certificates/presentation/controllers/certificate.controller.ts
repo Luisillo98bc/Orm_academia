@@ -54,6 +54,22 @@ export class CertificateController {
     };
   }
 
+  /**
+   * Matrículas activas o completadas disponibles para emisión manual por Admin / RRHH
+   */
+  @Get('enrollments')
+  @UseGuards(JwtAuthGuard, RolesGuard)
+  @Roles('ADMIN', 'RRHH')
+  async getManualIssuanceEnrollments() {
+    const result =
+      await this.certificateService.getManualIssuanceEnrollments();
+    return {
+      statusCode: HttpStatus.OK,
+      message: 'Matrículas disponibles para emisión manual',
+      data: result,
+    };
+  }
+
   @Get('templates')
   @UseGuards(JwtAuthGuard, RolesGuard)
   @Roles('ADMIN', 'RRHH', 'DOCENTE')
@@ -77,16 +93,37 @@ export class CertificateController {
     @Body('certificateType')
     certificateType: 'COMPLETION' | 'GRADES' = 'COMPLETION',
     @CurrentUser() user: AuthenticatedUser,
+    @Body('force') force?: boolean,
+    @Body('finalGrade') finalGrade?: number,
   ) {
     if (!['COMPLETION', 'GRADES'].includes(certificateType)) {
       throw new BadRequestException('Tipo de certificado no válido');
     }
-    const result = await this.certificateService.generateManualCertificate(
-      enrollmentId,
-      user.id,
-      certificateType,
-      user.roles,
-    );
+    if (
+      finalGrade !== undefined &&
+      finalGrade !== null &&
+      (typeof finalGrade !== 'number' ||
+        !Number.isFinite(finalGrade) ||
+        finalGrade < 0 ||
+        finalGrade > 20)
+    ) {
+      throw new BadRequestException('La nota final debe estar entre 0 y 20');
+    }
+    const result =
+      force !== undefined || finalGrade !== undefined
+        ? await this.certificateService.generateManualCertificate(
+            enrollmentId,
+            user.id,
+            certificateType,
+            user.roles,
+            { force: Boolean(force), finalGrade: finalGrade ?? null },
+          )
+        : await this.certificateService.generateManualCertificate(
+            enrollmentId,
+            user.id,
+            certificateType,
+            user.roles,
+          );
     return {
       statusCode: HttpStatus.CREATED,
       message: 'Certificado emitido manualmente',

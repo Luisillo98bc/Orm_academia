@@ -232,7 +232,7 @@ export default function AdminPaymentsPage() {
         const opCode = payment.operationNumber || `ORD-${payment.id.slice(0, 8).toUpperCase()}`;
         const courseTitle = payment.enrollment?.cohort?.course?.name || payment.enrollment?.cohort?.name || "el programa";
         const msg = encodeURIComponent(
-          `Hola ${student?.firstName || ""}, te escribimos del área de Admisión de VALECODE respecto a tu solicitud de matrícula (${opCode}) para "${courseTitle}" por S/ ${formatMoney(payment.amount)}. ¿Cómo podemos ayudarte a completar tu inscripción?`
+          `Hola ${student?.firstName || ""}, te escribimos del área de Admisión de VALTEKIA ACADEMY respecto a tu solicitud de matrícula (${opCode}) para "${courseTitle}" por S/ ${formatMoney(payment.amount)}. ¿Cómo podemos ayudarte a completar tu inscripción?`
         );
 
         return (
@@ -418,7 +418,7 @@ export default function AdminPaymentsPage() {
               ? ` con vencimiento el ${new Date(payment.nextDueDate).toLocaleDateString("es-PE")}`
               : "";
             const reminderMsg = encodeURIComponent(
-              `Hola ${student?.firstName || ""}, te saludamos de VALECODE para recordarte que tu Mensualidad ${paidCount + 1} de ${totalInst} del programa "${courseTitle}" (S/ ${formatMoney(payment.amount)})${dueText} ya se encuentra habilitada en tu sección "Mis Pagos".`
+              `Hola ${student?.firstName || ""}, te saludamos de VALTEKIA ACADEMY para recordarte que tu Mensualidad ${paidCount + 1} de ${totalInst} del programa "${courseTitle}" (S/ ${formatMoney(payment.amount)})${dueText} ya se encuentra habilitada en tu sección "Mis Pagos".`
             );
             return whatsappPhone ? (
               <div className="flex justify-end">

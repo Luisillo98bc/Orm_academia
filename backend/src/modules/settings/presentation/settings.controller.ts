@@ -78,6 +78,7 @@ export class SettingsController {
       [
         { name: 'logoUrl', maxCount: 1 },
         { name: 'darkLogoUrl', maxCount: 1 },
+        { name: 'signatureImage', maxCount: 1 },
       ],
       logoMulterConfig,
     ),

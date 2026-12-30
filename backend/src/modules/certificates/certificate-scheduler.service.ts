@@ -54,6 +54,15 @@ export class CertificateSchedulerService
 
   async runOnce(): Promise<void> {
     try {
+      if (
+        typeof this.certificateService.isAutoIssueEnabled === 'function' &&
+        !(await this.certificateService.isAutoIssueEnabled())
+      ) {
+        this.logger.debug(
+          'Emisión automática de certificados omitida (modo manual activo)',
+        );
+        return;
+      }
       const lockName = 'academia:scheduled:automatic-certificates';
       const acquired = await this.schedulerLock.runExclusive(
         lockName,

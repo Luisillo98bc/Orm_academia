@@ -30,7 +30,7 @@ import {
 import { LandingAnnouncements } from "@/components/landing-announcements";
 import { BrochureModal } from "@/components/brochure-modal";
 import { CourseOutlineButton } from "@/components/course-outline-button";
-import { PublicProgramFacts } from "@/components/public-program-facts";
+import { ProgramCard, getCohortSeats, isCohortStartingSoon } from "@/components/program-card";
 import { WhatsAppLogo } from "@/components/whatsapp-logo";
 import { CertificateSealIcon, LiveMeetIcon } from "@/components/ui/academy-icons";
 import { Button } from "@/components/ui/button";
@@ -455,7 +455,12 @@ export default function LandingContent({ initialSettings }: { initialSettings: P
 
         <div className="public-content landing-hero-shell relative grid">
           <div className="landing-hero-copy">
-            {settings?.heroEyebrow && <p className="mb-3 text-sm font-medium text-[var(--hero-accent)]">{settings.heroEyebrow}</p>}
+            {settings?.heroEyebrow && (
+              <p className="mb-3 inline-flex items-center gap-2 text-sm font-semibold text-[var(--hero-accent)]">
+                <span className="h-2 w-2 rounded-full bg-[var(--signal)]" aria-hidden="true" />
+                <span>{settings.heroEyebrow}</span>
+              </p>
+            )}
 
             <h1 className="landing-title text-[1.85rem] font-bold leading-[1.08] tracking-[-0.03em] text-white drop-shadow-[0_2px_10px_rgba(2,6,23,0.55)] sm:text-4xl lg:text-[3.35rem] lg:leading-[1.05]">
               {settings?.heroTitle || "Cursos en vivo de programación y robótica"}
@@ -538,7 +543,7 @@ export default function LandingContent({ initialSettings }: { initialSettings: P
           {cohortLoadError && (
             <div
               role="alert"
-              className="mb-6 rounded-xl border border-amber-500/30 bg-amber-500/10 px-4 py-3 text-sm text-amber-900 dark:text-amber-200"
+              className="mb-6 rounded-xl border border-[var(--warning-foreground)]/25 bg-[var(--warning)] px-4 py-3 text-sm text-[var(--warning-foreground)]"
             >
               No pudimos cargar las ediciones disponibles. Revisa la conexión del servidor.
             </div>
@@ -568,88 +573,77 @@ export default function LandingContent({ initialSettings }: { initialSettings: P
           ) : filteredCohorts.length > 0 ? (
             <>
               <div className="grid gap-7 md:grid-cols-2 xl:grid-cols-3">
-                {featuredCohorts.map((cohort) => {
-                  const { discountActive, discountPercentage } = getCohortPricing(cohort);
-                  const capacity = cohort.maxCapacity || cohort.maxStudents;
-                  const enrolled = cohort.enrolledCount ?? cohort.enrollmentCount ?? cohort._count?.enrollments ?? 0;
-                  const seats = capacity ? Math.max(capacity - enrolled, 0) : null;
-                  const courseName = cohort.course?.name || cohort.courseName || cohort.name;
-                  const project = getProgramProject(cohort.course?.code);
-                  const imageUrl = getMediaUrl(cohort.imageUrl || cohort.course?.imageUrl || project?.imageUrl);
-                  const isLowSeats = seats !== null && seats > 0 && seats <= 8;
-                  const area = getAcademicArea(courseName);
+                {(() => {
+                  const hasNaturalUrgency = featuredCohorts.some((item) => {
+                    const p = getCohortPricing(item);
+                    const s = getCohortSeats(item);
+                    return p.discountActive || (s !== null && s > 0 && s <= 5) || isCohortStartingSoon(item);
+                  });
 
-                  return (
-                    <article
-                      key={cohort.id}
-                      className="public-program-card group flex flex-col overflow-hidden rounded-2xl border border-border bg-card shadow-xs transition-colors hover:border-primary/45"
-                    >
-                      <div className="relative aspect-[16/9] overflow-hidden bg-muted">
-                        {imageUrl ? (
-                          <Image
-                            unoptimized={!imageUrl.startsWith("/course-images/")}
-                            loading="lazy"
-                            fill
-                            sizes="(min-width: 1280px) 33vw, (min-width: 768px) 50vw, 100vw"
-                            src={imageUrl}
-                            alt={courseName}
-                            className="object-cover transition-transform duration-200 ease-[var(--ease-out)] group-hover:scale-[1.03]"
-                          />
-                        ) : (
-                          <div className="absolute inset-0 flex items-center justify-center bg-muted">
-                            <BookOpen className="h-12 w-12 text-primary" />
-                          </div>
-                        )}
-                        {discountActive ? (
-                          <span className="absolute right-3.5 top-3.5 inline-flex items-center rounded-md bg-[var(--enrollment)] px-2.5 py-1 text-[11px] font-bold tabular-nums text-[var(--enrollment-foreground)] public-desktop:text-xs">
-                            -{discountPercentage}%
-                          </span>
-                        ) : isLowSeats ? (
-                          <span className="absolute right-3.5 top-3.5 inline-flex items-center gap-1 rounded-md border border-[var(--warning-foreground)]/25 bg-[var(--warning)] px-2.5 py-1 text-[11px] font-bold tabular-nums text-[var(--warning-foreground)] public-desktop:text-xs">
-                            {seats} cupos
-                          </span>
-                        ) : null}
+                  return featuredCohorts.map((cohort, idx) => {
+                    const { discountActive } = getCohortPricing(cohort);
+                    const seats = getCohortSeats(cohort);
+                    const isLowSeats = seats !== null && seats > 0 && seats <= 5;
+                    const startsSoon = isCohortStartingSoon(cohort);
+                    const fallbackFeatured =
+                      !hasNaturalUrgency &&
+                      ((featuredCohorts.length >= 3 && idx === 1) || (featuredCohorts.length < 3 && idx === 0));
+                    const isCardHighlighted = discountActive || isLowSeats || startsSoon || fallbackFeatured;
+                    const courseName = cohort.course?.name || cohort.courseName || cohort.name;
+                    const project = getProgramProject(cohort.course?.code);
+                    const imageUrl = getMediaUrl(cohort.imageUrl || cohort.course?.imageUrl || project?.imageUrl);
+                    const area = getAcademicArea(courseName);
 
-                      </div>
-
-                      <div className="flex flex-1 flex-col p-4 sm:p-5">
-                        {area && <AcademicAccent tone={area.tone} className="mb-2">{area.label}</AcademicAccent>}
-                        <h3 className="text-xl font-semibold leading-snug text-brand-ink dark:text-foreground">{courseName}</h3>
-                        {(project || cohort.course?.description) && <p className="mt-2 line-clamp-2 text-sm leading-relaxed text-muted-foreground public-desktop:text-base">{project?.summary || cohort.course?.description}</p>}
-
-                        <div className="mt-auto pt-4">
-                          <PublicProgramFacts audience={courseAudienceLabel(cohort.course?.targetAudience)} level={levelLabel(cohort.course?.level)} cohort={cohort} project={project?.title} />
-                        </div>
-
-                        <div className="mt-3 flex flex-wrap items-center gap-2">
-                          <CourseOutlineButton
-                            url={cohort.course?.publicOutlineUrl}
-                            onFallback={() => setBrochureCohort(cohort)}
-                            className="min-h-11 flex-1 justify-center whitespace-nowrap rounded-xl"
-                          />
-
-                          <Button
-                            asChild
-                            className="h-11 flex-1 justify-center whitespace-nowrap rounded-xl px-4 font-semibold"
-                          >
-                            <Link
-                              aria-label={`Ver edición de ${courseName}`}
-                              href={`/cohorts/${cohort.id}`}
-                              onClick={() =>
-                                trackConversion("PROGRAM_VIEW", {
-                                  cohortId: cohort.id,
-                                  metadata: { source: "landing_card" },
-                                })
-                              }
-                            >
-                              Ver edición <ArrowRight className="ml-1.5 h-4 w-4" />
-                            </Link>
-                          </Button>
-                        </div>
-                      </div>
-                    </article>
-                  );
-                })}
+                    return (
+                      <ProgramCard
+                        key={cohort.id}
+                        course={cohort.course}
+                        cohort={cohort}
+                        title={courseName}
+                        description={project?.summary || cohort.course?.description}
+                        imageUrl={imageUrl}
+                        stackLine={
+                          cohort.course?.whatYouWillLearn
+                            ? undefined
+                            : [project?.title, courseAudienceLabel(cohort.course?.targetAudience), levelLabel(cohort.course?.level)]
+                                .filter(Boolean)
+                                .join(" · ") || undefined
+                        }
+                        statusBadge={fallbackFeatured ? "Inicio próximo" : undefined}
+                        highlighted={isCardHighlighted}
+                        audienceLabel={courseAudienceLabel(cohort.course?.targetAudience)}
+                        levelLabel={levelLabel(cohort.course?.level)}
+                        href={`/cohorts/${cohort.id}`}
+                        ctaLabel={isCardHighlighted ? "Inscribirme" : "Ver programa"}
+                        ctaAriaLabel={`Ver edición de ${courseName}`}
+                        ctaShowArrow={isCardHighlighted}
+                        onCtaClick={() =>
+                          trackConversion("PROGRAM_VIEW", {
+                            cohortId: cohort.id,
+                            metadata: { source: "landing_card" },
+                          })
+                        }
+                        utilityRow={
+                          <>
+                            {area ? (
+                              <AcademicAccent tone={area.tone}>{area.label}</AcademicAccent>
+                            ) : (
+                              <span className="text-xs font-medium text-muted-foreground">
+                                {levelLabel(cohort.course?.level)}
+                              </span>
+                            )}
+                            <CourseOutlineButton
+                              url={cohort.course?.publicOutlineUrl}
+                              onFallback={() => setBrochureCohort(cohort)}
+                              variant="link"
+                              className="h-8 px-1.5 text-xs font-semibold text-muted-foreground hover:text-foreground"
+                            />
+                          </>
+                        }
+                      />
+                    );
+                  });
+                })()}
               </div>
 
               {/* Franja de Garantía y Confianza */}
@@ -702,7 +696,7 @@ export default function LandingContent({ initialSettings }: { initialSettings: P
             <div className="rounded-3xl border border-border bg-card px-6 py-14 text-center">
               <CalendarDays className="mx-auto h-9 w-9 text-primary" />
               <h3 className="mt-4 text-lg font-bold">Estamos preparando los próximos inicios</h3>
-              <p className="mx-auto mt-2 max-w-md text-sm leading-6 text-slate-500">
+              <p className="mx-auto mt-2 max-w-md text-sm leading-6 text-muted-foreground">
                 Contacta con un asesor para recibir información prioritaria cuando se habiliten nuevas fechas.
               </p>
               {advisorHref && (
@@ -1002,7 +996,7 @@ export default function LandingContent({ initialSettings }: { initialSettings: P
                 Qué logras en cada curso
               </h2>
               <p className="mt-3 text-base leading-7 text-muted-foreground">
-                Cada semana consolidas lo aprendido con entregas prácticas revisadas y calificadas por tu docente.
+                Más allá de mirar teoría: cada semana construyes entregas reales revisadas por tu docente.
               </p>
             </div>
             <Button asChild size="lg" className="rounded-xl bg-primary text-primary-foreground hover:bg-primary/90">
@@ -1063,16 +1057,21 @@ export default function LandingContent({ initialSettings }: { initialSettings: P
                 text: "Respaldas tus entregas aprobadas y notas con un certificado digital verificable mediante QR.",
                 bullets: ["Código único de validación pública", "Boleta de notas descargable en PDF"],
               },
-            ]).map(({ icon: Icon, tag, tone, title, text, bullets }) => (
+            ]).map(({ icon: Icon, tag, tone, title, text, bullets }, index) => (
               <article
                 key={tag}
-                className="flex flex-col justify-between rounded-2xl border border-border/80 bg-card p-7 transition-colors duration-150 hover:border-primary/40"
+                className="relative flex flex-col justify-between rounded-2xl border border-border/80 bg-card p-7 transition-colors duration-150 hover:border-primary/40"
               >
                 <div>
-                  <AcademicAccent tone={tone} className="px-3 py-1.5 font-medium">
-                    <Icon aria-hidden="true" className="size-4" />
-                    {tag}
-                  </AcademicAccent>
+                  <div className="flex items-center justify-between gap-2">
+                    <AcademicAccent tone={tone} className="px-3 py-1.5 font-medium">
+                      <Icon aria-hidden="true" className="size-4" />
+                      {tag}
+                    </AcademicAccent>
+                    <span aria-hidden="true" className="font-editorial text-2xl font-semibold text-primary/20">
+                      0{index + 1}
+                    </span>
+                  </div>
                   <h3 className="mt-5 text-xl font-semibold text-foreground">
                     {title}
                   </h3>
@@ -1206,7 +1205,7 @@ export default function LandingContent({ initialSettings }: { initialSettings: P
                 >
                   <div>
                     <div
-                      className="flex items-center gap-1 text-amber-400"
+                      className="flex items-center gap-1 text-[var(--hero-accent)]"
                       aria-label={`${testimonial.score} de 5 estrellas`}
                     >
                       {Array.from({ length: Math.min(testimonial.score, 5) }).map((_, starIndex) => (
@@ -1316,10 +1315,10 @@ export default function LandingContent({ initialSettings }: { initialSettings: P
           <div className="public-content">
             <div className="mb-12 max-w-2xl">
               <h2 className="text-3xl font-semibold tracking-tight text-foreground sm:text-4xl">
-                Profesionales asignados a cada edición
+                Conoce a quienes guían tus clases
               </h2>
               <p className="mt-3 text-base leading-7 text-muted-foreground">
-                Docentes que conducen las clases síncronas en vivo y acompañan tus proyectos semanales.
+                Especialistas cercanos que conducen cada sesión en vivo y acompañan tus proyectos semana a semana.
               </p>
             </div>
             <div className="grid gap-6 sm:grid-cols-2 lg:grid-cols-4">

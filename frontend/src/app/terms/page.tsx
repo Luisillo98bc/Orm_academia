@@ -10,6 +10,7 @@ export async function generateMetadata(): Promise<Metadata> {
     title: { absolute: `Términos y Condiciones del Servicio Educativo | ${academyName}` },
     description: `Términos y condiciones de uso de los programas, clases en vivo y campus virtual de ${academyName}.`,
     alternates: { canonical: absoluteSiteUrl("/terms") },
+    robots: { index: false, follow: true },
   };
 }
 

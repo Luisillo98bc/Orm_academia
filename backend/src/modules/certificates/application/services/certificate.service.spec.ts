@@ -398,4 +398,53 @@ describe('CertificateService', () => {
     const qr = await service.generateVerificationQr('CERT-QR-123');
     expect(qr.subarray(0, 8).toString('hex')).toBe('89504e470d0a1a0a');
   });
+
+  it('permite emisión manual directa del administrador sin esperar cierre automático', async () => {
+    prisma.enrollment.findUnique
+      .mockResolvedValueOnce({
+        id: 'enrollment-force',
+        status: 'ACTIVE',
+        certificates: [],
+        user: { email: 'student@test.com', firstName: 'Ana' },
+        cohort: { course: { name: 'Curso 1' }, teachers: [] },
+      })
+      .mockResolvedValueOnce(
+        academicEnrollment('ACTIVE', new Date('2100-01-01')),
+      );
+    prisma.evaluation.findMany.mockResolvedValue([]);
+    prisma.classAttendance.findMany.mockResolvedValue([]);
+    prisma.certificate.create.mockResolvedValue({ code: 'CERT-FORCE01' });
+
+    await expect(
+      service.generateManualCertificate(
+        'enrollment-force',
+        'admin-1',
+        'GRADES',
+        ['ADMIN'],
+        { force: true, finalGrade: 19.25 },
+      ),
+    ).resolves.toEqual({ code: 'CERT-FORCE01' });
+    expect(prisma.certificate.create).toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: expect.objectContaining({
+          finalGrade: 19.25,
+          issuedBy: 'admin-1',
+        }) as jest.AsymmetricMatcher,
+      }),
+    );
+  });
+
+  it('bloquea solicitud automática del estudiante cuando el modo manual está activo', async () => {
+    prisma.enrollment.findUnique.mockResolvedValueOnce({
+      userId: 'student-1',
+      status: 'COMPLETED',
+      certificates: [],
+      user: { email: 'student@test.com', firstName: 'Ana' },
+      cohort: { course: { name: 'Curso 1' }, teachers: [] },
+    });
+
+    await expect(
+      service.generateAutoCertificate('enrollment-1', 'student-1'),
+    ).rejects.toThrow('emisión automática está desactivada');
+  });
 });

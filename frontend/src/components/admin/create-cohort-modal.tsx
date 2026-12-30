@@ -219,11 +219,11 @@ export function CreateCohortModal({
               </div>
               <div className="grid grid-cols-2 gap-4 pt-2 border-t border-border/50">
                 <div className="space-y-2">
-                  <label htmlFor="admin-create-cohort-modal-10" className="text-sm text-amber-500 font-bold">Dscto (%) FOMO</label>
+                  <label htmlFor="admin-create-cohort-modal-10" className="text-sm text-[var(--signal-text)] font-bold">Dscto (%) FOMO</label>
                   <Input id="admin-create-cohort-modal-10" type="number" min={0} max={100} value={formData.discountPercentage} onChange={(e) => setFormData({...formData, discountPercentage: Number(e.target.value)})} placeholder="Ej. 30" />
                 </div>
                 <div className="space-y-2">
-                  <label htmlFor="admin-create-cohort-modal-11" className="text-sm text-amber-500 font-bold">Fin de Dscto</label>
+                  <label htmlFor="admin-create-cohort-modal-11" className="text-sm text-[var(--signal-text)] font-bold">Fin de Dscto</label>
                   <Input id="admin-create-cohort-modal-11" type="datetime-local" value={formData.discountEndsAt} onChange={(e) => setFormData({...formData, discountEndsAt: e.target.value})} />
                 </div>
               </div>

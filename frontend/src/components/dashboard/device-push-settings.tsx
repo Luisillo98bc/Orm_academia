@@ -112,7 +112,7 @@ export function DevicePushSettings({ campusEnabled }: { campusEnabled: boolean |
       <p className="text-sm text-muted-foreground">Recibe avisos aunque cierres la pestaña o venza la sesión. Los detalles se consultan al ingresar al campus.</p>
       {!installed && (
         <div className="space-y-2">
-          <Button size="sm" variant="outline" onClick={() => void install()}>Instalar VALECODE</Button>
+          <Button size="sm" variant="outline" onClick={() => void install()}>Instalar VALTEKIA ACADEMY</Button>
           {showInstallHelp && (
             <div className="space-y-1 text-sm text-muted-foreground" role="status">
               <p><strong>iPhone:</strong> abre Safari, toca Compartir, Añadir a pantalla de inicio y abre la academia desde su ícono.</p>

@@ -84,7 +84,7 @@ export function Footer() {
                 <span className="block text-lg font-extrabold tracking-tight text-foreground">
                   {settings?.academyName || ACADEMY_NAME}
                 </span>
-                <span className="block text-[11px] font-semibold uppercase tracking-widest text-primary public-desktop:text-xs">
+                <span className="block text-[11px] font-semibold uppercase tracking-widest text-[var(--signal-text)] public-desktop:text-xs">
                   Educación Continua
                 </span>
               </div>
@@ -108,7 +108,7 @@ export function Footer() {
 
           {/* Columna 2: Navegación Académica */}
           <div>
-            <h3 className="text-xs font-extrabold uppercase tracking-[0.18em] text-primary">
+            <h3 className="text-xs font-extrabold uppercase tracking-[0.18em] text-[var(--signal-text)]">
               Navegación
             </h3>
             <nav className="mt-5 flex flex-col gap-3 text-sm">
@@ -132,7 +132,7 @@ export function Footer() {
 
           {/* Columna 3: Canales de Atención y Admisión */}
           <div>
-            <h3 className="text-xs font-extrabold uppercase tracking-[0.18em] text-primary">
+            <h3 className="text-xs font-extrabold uppercase tracking-[0.18em] text-[var(--signal-text)]">
               Admisión y Contacto
             </h3>
             <div className="mt-5 flex flex-col gap-3.5 text-sm">

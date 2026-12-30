@@ -15,7 +15,7 @@ web
 
 ## Product Purpose
 
-VALECODE unifica en una sola plataforma web la captación pública (catálogo de programas, comparador, checkout con reservas o cuotas), el aula virtual (clases en vivo por enlace de Google Meet, progreso semanal, tareas, quizzes con temporizador, foros y mensajería) y la operación institucional completa (matrículas, conciliación de pagos, CRM comercial, RRHH, nómina, reportes y emisión de certificados verificables).
+VALTEKIA ACADEMY unifica en una sola plataforma web la captación pública (catálogo de programas, comparador, checkout con reservas o cuotas), el aula virtual (clases en vivo por enlace de Google Meet, progreso semanal, tareas, quizzes con temporizador, foros y mensajería) y la operación institucional completa (matrículas, conciliación de pagos, CRM comercial, RRHH, nómina, reportes y emisión de certificados verificables).
 
 ## Positioning
 
@@ -37,7 +37,7 @@ Especialización profesional y tecnológica en vivo con mentoría docente direct
 
 ## Brand Commitments
 
-- **Nombre comercial:** VALECODE, configurable mediante `settings.academyName`.
+- **Nombre comercial:** VALTEKIA ACADEMY, configurable mediante `settings.academyName`.
 - **Identidad gráfica:** versiones suministradas para fondos claros y oscuros y símbolo cuadrado en `frontend/public/branding`.
 - **Tono institucional:** formal, confiable, académico y moderno; debe transmitir respaldo educativo serio para adultos y empresas, evitando apariencia de plantilla genérica o aplicación lúdica.
 

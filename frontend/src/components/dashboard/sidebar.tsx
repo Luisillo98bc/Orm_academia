@@ -178,6 +178,7 @@ export function Sidebar({
             <BrandLogo
               settings={brand}
               compact
+              surface="dark"
               className="size-9 shrink-0 rounded-lg object-contain"
               fallback={
                 <div className="rounded-xl border border-white/15 bg-white/8 p-2 text-[var(--hero-accent)]">
@@ -288,13 +289,13 @@ export function Sidebar({
                               className={cn(
                                 "focus-ring group relative mx-auto flex h-10 w-10 items-center justify-center rounded-xl transition-colors duration-150",
                                 isActive
-                                  ? "bg-accent text-accent-foreground ring-1 ring-accent-foreground/35 shadow-sm"
-                                  : "text-primary-foreground/78 hover:bg-white/12 hover:text-white",
+                                  ? "bg-white/12 text-white ring-1 ring-[var(--signal)]/75 shadow-sm"
+                                  : "text-primary-foreground/78 hover:bg-white/10 hover:text-white",
                               )}
                             >
                               <Icon className="h-[1.12rem] w-[1.12rem]" strokeWidth={1.85} aria-hidden="true" />
                               {pendingCount > 0 && (
-                                <span className="absolute -right-0.5 -top-0.5 flex h-4 min-w-4 items-center justify-center rounded-full bg-[var(--hero-accent)] px-1 text-[10px] font-bold tabular-nums text-slate-950 shadow">
+                                <span className="absolute -right-0.5 -top-0.5 flex h-4 min-w-4 items-center justify-center rounded-full bg-[var(--signal)] px-1 text-[10px] font-bold tabular-nums text-white shadow">
                                   {pendingCount > 9 ? "9+" : pendingCount}
                                 </span>
                               )}
@@ -309,10 +310,10 @@ export function Sidebar({
                               onClick={handleLinkClick}
                               aria-current={isActive ? "page" : undefined}
                               className={cn(
-                                "focus-ring group relative flex min-w-0 flex-1 items-center gap-3 rounded-xl px-3 py-2.5 text-sm font-medium transition-colors duration-200",
+                                "focus-ring group relative flex min-w-0 flex-1 items-center gap-3 overflow-hidden rounded-xl px-3 py-2.5 text-sm font-medium transition-colors duration-200",
                                 isActive
-                                  ? "bg-accent text-accent-foreground ring-1 ring-accent-foreground/35"
-                                  : "text-primary-foreground/80 hover:bg-white/10 hover:text-white",
+                                  ? "bg-white/[0.10] font-semibold text-white before:absolute before:inset-y-2 before:left-0 before:w-[3px] before:rounded-r before:bg-[var(--signal)]"
+                                  : "text-primary-foreground/78 hover:bg-white/[0.07] hover:text-white",
                               )}
                               style={{ animationDelay: `${i * 30}ms` }}
                             >
@@ -320,19 +321,19 @@ export function Sidebar({
                                 strokeWidth={1.85}
                                 className={cn(
                                   "h-4 w-4 shrink-0 transition-colors",
-                                  isActive ? "text-accent-foreground" : "text-primary-foreground/65 group-hover:text-white",
+                                  isActive ? "text-white" : "text-primary-foreground/60 group-hover:text-white",
                                 )}
                               />
                               <span title={link.name} className="flex-1 truncate">{link.name}</span>
                               {pendingCount > 0 && (
                                 <span
                                   title="Pendientes al abrir el panel"
-                                  className="rounded-md bg-warning px-1.5 py-0.5 text-xs font-bold tabular-nums text-warning-foreground"
+                                  className="rounded-full bg-[var(--signal)]/20 px-2 py-0.5 text-[11px] font-bold tabular-nums text-[#FF8C5A]"
                                 >
                                   {pendingCount}
                                 </span>
                               )}
-                              {isActive && <ChevronRight className="h-3.5 w-3.5 text-accent-foreground" />}
+                              {isActive && <ChevronRight className="h-3.5 w-3.5 text-[var(--hero-accent)]" />}
                             </Link>
                             {role === "ADMIN" && (
                               <button

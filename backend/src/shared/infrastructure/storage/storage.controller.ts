@@ -40,6 +40,15 @@ export class StorageController {
 
   private setPublicAssetHeaders(response: Response) {
     response.setHeader('X-Content-Type-Options', 'nosniff');
+    response.setHeader(
+      'Cache-Control',
+      'public, max-age=86400, s-maxage=604800, stale-while-revalidate=86400',
+    );
+    response.setHeader(
+      'CDN-Cache-Control',
+      'public, max-age=604800, stale-while-revalidate=86400',
+    );
+    response.setHeader('Vary', 'Accept-Encoding');
   }
 
   @Get('public')
@@ -59,7 +68,6 @@ export class StorageController {
       if (target.contentLength !== undefined) {
         response.setHeader('Content-Length', target.contentLength);
       }
-      response.setHeader('Cache-Control', 'public, max-age=3600');
       return target.body.pipe(response);
     }
     return response.sendFile(target.filePath);

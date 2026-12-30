@@ -1,5 +1,5 @@
 import { API_URL } from "@/lib/api";
-import { hasAnalyticsConsent } from "@/lib/consent";
+import { getConsent, hasAnalyticsConsent } from "@/lib/consent";
 
 export type ConversionEvent =
   | "LANDING_VIEW"
@@ -14,15 +14,25 @@ export type ConversionEvent =
   | "CHECKOUT_FAILED";
 
 const SESSION_KEY = "academy_analytics_session";
+const TAB_SESSION_KEY = "academy_visit_tab";
+const LANDING_DEDUPE_KEY = "academy_landing_tracked";
 
 export function getAnalyticsSessionId() {
   if (typeof window === "undefined") return "";
-  let sessionId = window.localStorage.getItem(SESSION_KEY);
-  if (!sessionId) {
-    sessionId = window.crypto.randomUUID().replaceAll("-", "");
-    window.localStorage.setItem(SESSION_KEY, sessionId);
+  if (hasAnalyticsConsent()) {
+    let sessionId = window.localStorage.getItem(SESSION_KEY);
+    if (!sessionId) {
+      sessionId = window.sessionStorage.getItem(TAB_SESSION_KEY) || window.crypto.randomUUID().replaceAll("-", "");
+      window.localStorage.setItem(SESSION_KEY, sessionId);
+    }
+    return sessionId;
   }
-  return sessionId;
+  let tabId = window.sessionStorage.getItem(TAB_SESSION_KEY);
+  if (!tabId) {
+    tabId = window.crypto.randomUUID().replaceAll("-", "");
+    window.sessionStorage.setItem(TAB_SESSION_KEY, tabId);
+  }
+  return tabId;
 }
 
 declare global {
@@ -37,9 +47,17 @@ export function trackConversion(
   data: { cohortId?: string; paymentId?: string; metadata?: Record<string, unknown> } = {},
 ) {
   if (typeof window === "undefined") return;
-  if (!hasAnalyticsConsent()) return;
+  // Respect explicit user opt-out ("Solo necesarias"); otherwise record cookieless first-party metrics
+  if (getConsent()?.choice === "necessary") return;
 
-  if (typeof window.gtag === "function") {
+  if (event === "LANDING_VIEW") {
+    const pathKey = `${LANDING_DEDUPE_KEY}:${window.location.pathname}`;
+    if (window.sessionStorage.getItem(pathKey)) return;
+    window.sessionStorage.setItem(pathKey, "1");
+  }
+
+  // Third-party Google Analytics remains strictly gated by explicit analytics consent
+  if (hasAnalyticsConsent() && typeof window.gtag === "function") {
     window.gtag("event", event.toLowerCase(), {
       cohort_id: data.cohortId,
       payment_id: data.paymentId,

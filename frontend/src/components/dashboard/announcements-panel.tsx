@@ -46,7 +46,7 @@ export function AnnouncementsPanel() {
           
           if (announcement.type === 'warning') {
             Icon = AlertTriangle;
-            colorClass = "bg-amber-500/10 text-amber-500 border-amber-500/20";
+            colorClass = "bg-[var(--warning)] text-[var(--warning-foreground)] border-[var(--warning-foreground)]/20";
           } else if (announcement.type === 'success') {
             Icon = CheckCircle;
             colorClass = "bg-green-500/10 text-green-500 border-green-500/20";
