@@ -109,7 +109,7 @@
     "glob": "14.0.9",
     "minimatch@>=7 <11.0.8": "11.0.13",
     "terser": "5.51.4",
-    "ws": "8.23.2"
+    "ws": "8.23.4"
   },
   "jest": {
     "moduleFileExtensions": [
