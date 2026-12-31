@@ -300,7 +300,7 @@ export class CertificateService {
             ? chunk
             : typeof chunk === 'string'
               ? Buffer.from(chunk)
-              : Buffer.from(chunk as Uint8Array);
+              : Buffer.from(chunk);
           total += part.length;
           if (total > maxBytes) return null;
           chunks.push(part);

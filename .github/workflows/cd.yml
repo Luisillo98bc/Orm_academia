@@ -22,7 +22,7 @@ jobs:
     if: github.event_name == 'workflow_dispatch' || github.event.workflow_run.conclusion == 'success'
     environment:
       name: production
-      url: https://academia.luisenriquebautistacoz.com
+      url: https://valtekia.com
     steps:
       - name: Deploy and verify
         env:

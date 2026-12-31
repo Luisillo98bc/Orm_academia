@@ -61,8 +61,7 @@ export class CertificateController {
   @UseGuards(JwtAuthGuard, RolesGuard)
   @Roles('ADMIN', 'RRHH')
   async getManualIssuanceEnrollments() {
-    const result =
-      await this.certificateService.getManualIssuanceEnrollments();
+    const result = await this.certificateService.getManualIssuanceEnrollments();
     return {
       statusCode: HttpStatus.OK,
       message: 'Matrículas disponibles para emisión manual',

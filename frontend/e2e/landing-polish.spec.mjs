@@ -1,27 +1,27 @@
 import { test, expect } from '@playwright/test';
 
-test('VALECODE usa sus logos por tema y el símbolo de la app instalada', async ({ page }) => {
+test('VALTEKIA ACADEMY usa sus logos por tema y el símbolo de la app instalada', async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 840 });
   await page.addInitScript(() => localStorage.setItem('theme', 'system'));
-  await page.route('**/api/v1/**', route => route.fulfill({ json: new URL(route.request().url()).pathname.endsWith('/settings/public') ? { academyName: 'VALECODE' } : [] }));
+  await page.route('**/api/v1/**', route => route.fulfill({ json: new URL(route.request().url()).pathname.endsWith('/settings/public') ? { academyName: 'VALTEKIA ACADEMY' } : [] }));
   await page.emulateMedia({ colorScheme: 'light' });
   await page.goto('/');
-  const logo = page.locator('.public-navbar').getByRole('link', { name: 'VALECODE', exact: true }).locator('img:visible');
-  await expect(page).toHaveTitle(/VALECODE/);
-  await expect(logo).toHaveAttribute('src', '/branding/valecode-light.webp');
+  const logo = page.locator('.public-navbar').getByRole('link', { name: 'VALTEKIA ACADEMY', exact: true }).locator('img:visible');
+  await expect(page).toHaveTitle(/VALTEKIA ACADEMY/);
+  await expect(logo).toHaveAttribute('src', '/branding/valtekia-light.webp');
   await expect.poll(() => logo.evaluate(image => image.naturalWidth)).toBeGreaterThan(0);
   await page.emulateMedia({ colorScheme: 'dark' });
-  await expect(logo).toHaveAttribute('src', '/branding/valecode-dark.webp');
+  await expect(logo).toHaveAttribute('src', '/branding/valtekia-dark.webp');
   await expect.poll(() => logo.evaluate(image => image.naturalWidth)).toBeGreaterThan(0);
-  await expect(page.locator('footer img[src="/branding/valecode-icon-192.png"]')).toHaveCount(1);
+  await expect(page.locator('footer img[src="/branding/valtekia-icon-192.png"]')).toHaveCount(1);
 
   const result = await page.request.get('/manifest.webmanifest');
   expect(result.ok()).toBeTruthy();
   const manifest = await result.json();
-  expect(manifest.name).toBe('VALECODE');
+  expect(manifest.name).toBe('VALTEKIA ACADEMY');
   expect(manifest.icons).toEqual(expect.arrayContaining([
-    expect.objectContaining({ src: '/branding/valecode-icon-512.png', purpose: 'any' }),
-    expect.objectContaining({ src: '/branding/valecode-maskable.png', purpose: 'maskable' }),
+    expect.objectContaining({ src: '/branding/valtekia-icon-512.png', purpose: 'any' }),
+    expect.objectContaining({ src: '/branding/valtekia-maskable.png', purpose: 'maskable' }),
   ]));
 });
 

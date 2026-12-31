@@ -6,7 +6,7 @@ import type { CertificateTemplateSettings } from '../../../settings/domain/platf
 
 export interface CertificatePdfPayload {
   code: string;
-  type: 'COMPLETION' | 'GRADES' | string;
+  type: string;
   issueDate: Date | string;
   finalGrade?: number | null;
   attendanceRate?: number | null;
@@ -175,10 +175,7 @@ function drawOfficialSeal(
     if (i === 0) doc.moveTo(px, py);
     else doc.lineTo(px, py);
   }
-  doc
-    .closePath()
-    .lineWidth(0.75)
-    .fillAndStroke(PALETTE.gold, PALETTE.goldDark);
+  doc.closePath().lineWidth(0.75).fillAndStroke(PALETTE.gold, PALETTE.goldDark);
 
   // Inner embossed gold bevel
   doc
@@ -316,8 +313,7 @@ export async function renderCertificatePdfBuffer(
       const cx = W / 2;
 
       const primary = payload.template.primaryColor;
-      const academyLabel =
-        payload.template.academyLabel.trim() || ACADEMY_NAME;
+      const academyLabel = payload.template.academyLabel.trim() || ACADEMY_NAME;
       const rawTitle =
         payload.type === 'GRADES'
           ? payload.template.gradesTitle
