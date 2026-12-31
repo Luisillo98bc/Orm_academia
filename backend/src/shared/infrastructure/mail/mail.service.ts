@@ -102,16 +102,17 @@ export class MailService implements OnModuleDestroy {
     }
 
     const configuredSender =
-      this.configService.get<string>('MAIL_FROM') || 'noreply@academia.com';
+      this.configService.get<string>('MAIL_FROM') ||
+      'valtekia.academy@gmail.com';
     const from = {
       name: ACADEMY_NAME,
       address: /<([^<>]+)>\s*$/.exec(configuredSender)?.[1] ?? configuredSender,
     };
     const hasMark = existsSync(ACADEMY_MARK_PATH);
     const logo = hasMark
-      ? '<img src="cid:valecode-brand-mark" alt="" width="36" height="36" style="vertical-align:middle;margin-right:10px;border-radius:6px">'
+      ? '<img src="cid:valtekia-brand-mark" alt="" width="36" height="36" style="vertical-align:middle;margin-right:10px;border-radius:6px">'
       : '';
-    const brandedHtml = `<div style="font-family:Arial,sans-serif;max-width:620px;margin:0 auto"><div style="padding:12px 16px;color:#081f3c">${logo}<strong>${ACADEMY_NAME}</strong></div>${html}</div>`;
+    const brandedHtml = `<div style="font-family:Arial,sans-serif;max-width:620px;margin:0 auto"><div style="padding:12px 16px;color:#0C1424;border-bottom:2px solid #FC4C00">${logo}<strong>${ACADEMY_NAME}</strong></div>${html}</div>`;
 
     for (let attempt = 1; attempt <= this.maxAttempts; attempt += 1) {
       try {
@@ -124,9 +125,9 @@ export class MailService implements OnModuleDestroy {
             ? {
                 attachments: [
                   {
-                    filename: 'valecode.png',
+                    filename: 'valtekia.png',
                     path: ACADEMY_MARK_PATH,
-                    cid: 'valecode-brand-mark',
+                    cid: 'valtekia-brand-mark',
                   },
                 ],
               }

@@ -1,6 +1,6 @@
 <#
 .SYNOPSIS
-  Monitor de salud de producción para VALECODE (Windows / Docker).
+  Monitor de salud de producción para VALTEKIA ACADEMY (Windows / Docker).
   Verifica contenedores, túnel Cloudflare, endpoint público /api/v1/health y uso de disco.
   Envía alertas por correo SMTP (usando deploy/.env.production) y/o webhook JSON.
 #>
@@ -194,7 +194,7 @@ if ($alerts.Count -eq 0) {
   Write-MonitorLog 'OK academia production'
   if ($prevState.status -eq 'ALERT') {
     Send-AlertNotification -EnvMap $envMap `
-      -Subject '[VALECODE] RECUPERADO: Academia operativa' `
+      -Subject '[VALTEKIA] RECUPERADO: Academia operativa' `
       -Body "Todos los contenedores y el acceso publico ($siteUrl) volvieron a estar operativos el $((Get-Date).ToString('yyyy-MM-dd HH:mm:ss'))."
   }
   @{ status = 'OK'; checkedAt = $nowUtc.ToString('o'); lastAlertAt = $null } | ConvertTo-Json | Set-Content -Path $StateFile -Encoding UTF8
@@ -215,7 +215,7 @@ if (-not $shouldNotify -and $prevState.lastAlertAt) {
 $nextLastAlertAt = $prevState.lastAlertAt
 if ($shouldNotify) {
   Send-AlertNotification -EnvMap $envMap `
-    -Subject '[VALECODE] ALERTA: Incidencia detectada en el servidor' `
+    -Subject '[VALTEKIA] ALERTA: Incidencia detectada en el servidor' `
     -Body "Se detectaron incidencias el $((Get-Date).ToString('yyyy-MM-dd HH:mm:ss')):`n`n- $($alerts -join "`n- ")`n`nRevisa el servidor y Docker Compose cuanto antes."
   $nextLastAlertAt = $nowUtc.ToString('o')
 }

@@ -1,7 +1,7 @@
 // Keep the app shell up to date. The previous version cached `/` first and
 // could keep an old landing page after a deployment or visual update.
-const CACHE_NAME = "academia-static-v8";
-const STATIC_ASSETS = ["/branding/valecode-icon-180.png", "/branding/valecode-icon-192.png", "/branding/valecode-icon-512.png", "/branding/valecode-maskable.png", "/offline"];
+const CACHE_NAME = "valtekia-static-v9";
+const STATIC_ASSETS = ["/branding/valtekia-icon-180.png", "/branding/valtekia-icon-192.png", "/branding/valtekia-icon-512.png", "/branding/valtekia-maskable.png", "/offline"];
 
 self.addEventListener("install", (event) => {
   event.waitUntil(
@@ -20,7 +20,10 @@ self.addEventListener("activate", (event) => {
         Promise.all(
           keys
             .filter(
-              (key) => key.startsWith("academia-static-") && key !== CACHE_NAME,
+              (key) =>
+                (key.startsWith("academia-static-") ||
+                  key.startsWith("valtekia-static-")) &&
+                key !== CACHE_NAME,
             )
             .map((key) => caches.delete(key)),
         ),

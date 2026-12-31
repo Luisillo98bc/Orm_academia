@@ -1,6 +1,5 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 192 192" role="img" aria-label="Academia Virtual">
-  <rect width="192" height="192" rx="42" fill="#081F3C"/>
-  <path d="M38 78 96 43l58 35-58 35-58-35Z" fill="#63AAEC"/>
-  <path d="M59 101v25c21 16 53 16 74 0v-25l-37 22-37-22Z" fill="#F9F6F2"/>
-  <circle cx="153" cy="110" r="7" fill="#E5A243"/>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 192 192" role="img" aria-label="VALTEKIA ACADEMY">
+  <rect width="192" height="192" rx="42" fill="#0C1424"/>
+  <path d="M40 54h28l28 60 28-60h28L108 144H84L40 54Z" fill="#FFFFFF"/>
+  <path d="M128 38l30 18-8 14-30-18 8-14Z" fill="#FC4C00"/>
 </svg>
