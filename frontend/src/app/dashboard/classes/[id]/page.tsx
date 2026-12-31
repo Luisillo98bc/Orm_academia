@@ -49,6 +49,7 @@ import { GradesSummaryModal } from "@/components/teacher/grades-summary-modal";
 import { EditContentModal, type EditableContent } from "@/components/teacher/edit-content-modal";
 import { GenerateCertificateModal } from "@/components/teacher/generate-certificate-modal";
 import { ImportGradesModal } from "@/components/teacher/import-grades-modal";
+import { formatModuleLabel } from "@/lib/syllabus-labels";
 import type {
   ClassSession,
   Cohort,
@@ -618,18 +619,19 @@ function ClassroomDetail({ cohortId }: { cohortId: string }) {
               {modules.map((mod, idx) => {
                 const isActive =
                   selectedModule !== "students" && selectedModule?.id === mod.id;
+                const meta = formatModuleLabel(mod, idx, modules);
                 const cleanedTitle = cleanAcademicTitle(
                   mod.title,
                   cohort,
-                  `Semana ${idx + 1}`
+                  meta.eyebrow
                 );
-                // Evitar "Semana 1: Semana 1" si el título limpio ya es igual a "Semana X"
-                const isRedundantWeekTitle = new RegExp(
-                  `^semana\\s*0?${idx + 1}$`,
-                  "i"
-                ).test(cleanedTitle.trim());
+                const isRedundantWeekTitle =
+                  !meta.isIntro &&
+                  new RegExp(`^semana\\s*0?${idx + 1}$`, "i").test(
+                    cleanedTitle.trim()
+                  );
                 const displayTitle = isRedundantWeekTitle
-                  ? mod.description?.trim() || `Contenido de la Semana ${idx + 1}`
+                  ? mod.description?.trim() || `Contenido de ${meta.eyebrow}`
                   : cleanedTitle;
 
                 const sessionsLen = mod.sessions?.length || 0;
@@ -643,7 +645,9 @@ function ClassroomDetail({ cohortId }: { cohortId: string }) {
                     className={`group w-full text-left rounded-xl border p-3 transition-colors cursor-pointer ${
                       isActive
                         ? "border-primary bg-primary text-primary-foreground"
-                        : "border-border/60 bg-background/60 hover:border-primary/40 hover:bg-muted/50 text-foreground"
+                        : meta.isIntro
+                          ? "border-[var(--signal)]/30 bg-[var(--signal)]/[0.04] hover:border-[var(--signal)]/50 text-foreground"
+                          : "border-border/60 bg-background/60 hover:border-primary/40 hover:bg-muted/50 text-foreground"
                     }`}
                   >
                     <div className="flex items-center justify-between gap-2 mb-1">
@@ -651,10 +655,12 @@ function ClassroomDetail({ cohortId }: { cohortId: string }) {
                         className={`inline-flex items-center rounded-md px-2 py-0.5 text-[10px] font-extrabold uppercase tracking-wider ${
                           isActive
                             ? "bg-white/20 text-white"
-                            : "bg-primary/10 text-primary"
+                            : meta.isIntro
+                              ? "bg-[var(--signal)]/15 text-[var(--signal-text)]"
+                              : "bg-primary/10 text-primary"
                         }`}
                       >
-                        Semana {idx + 1}
+                        {meta.eyebrow}
                       </span>
                       <span
                         className={`text-[11px] font-medium ${
@@ -864,7 +870,7 @@ function ClassroomDetail({ cohortId }: { cohortId: string }) {
                   <div className="space-y-1.5 min-w-0">
                     <div className="flex flex-wrap items-center gap-2">
                       <span className="inline-flex items-center gap-1.5 rounded-full bg-primary/10 px-3 py-1 text-xs font-extrabold uppercase tracking-wider text-primary">
-                        Semana {selectedModuleIndex + 1} de {modules.length}
+                        {formatModuleLabel(selectedModule, selectedModuleIndex, modules).eyebrow} ({selectedModuleIndex + 1}/{modules.length})
                       </span>
                       {selectedModule.title !==
                         cleanAcademicTitle(selectedModule.title, cohort) && (
@@ -880,9 +886,9 @@ function ClassroomDetail({ cohortId }: { cohortId: string }) {
                         `Semana ${selectedModuleIndex + 1}`
                       )}
                     </h3>
-                    <p className="text-sm text-muted-foreground leading-relaxed">
+                    <p className="whitespace-pre-line text-sm text-muted-foreground leading-relaxed">
                       {selectedModule.description ||
-                        "Gestiona las sesiones en vivo y el material descargable correspondiente a esta semana."}
+                        "Gestiona las sesiones en vivo y el material descargable correspondiente a este bloque."}
                     </p>
                   </div>
 

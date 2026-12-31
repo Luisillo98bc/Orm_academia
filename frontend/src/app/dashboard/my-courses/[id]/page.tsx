@@ -8,6 +8,7 @@ import type { Activity } from "@/components/classroom/types";
 import { CourseForum } from "@/components/classroom/course-forum";
 import { ClassSessionCard } from "@/components/dashboard/class-session-card";
 import { CAMPUS_TIME_ZONE, sessionStatus, upcomingSessions, useSessionClock } from "@/lib/class-sessions";
+import { formatModuleLabel } from "@/lib/syllabus-labels";
 import { useDashboardPosition } from "@/lib/dashboard-position";
 import { useAuth } from "@/components/auth-provider";
 import { SectionSkeleton } from "@/components/dashboard/data-section";
@@ -317,7 +318,7 @@ function StudentClassroom({ cohortId }: { cohortId: string }) {
               const doneMats = m.materials?.filter((mat) => completionByMaterial.has(mat.id)).length || 0;
               return `
           <tr>
-            <td>Semana ${idx + 1}: <strong>${m.title}</strong></td>
+            <td>${formatModuleLabel(m, idx, modules).eyebrow}: <strong>${m.title}</strong></td>
             <td style="text-align:center;">${totalMats > 0 ? `${doneMats}/${totalMats} materiales` : "Publicado"}</td>
           </tr>`;
             })
@@ -649,9 +650,10 @@ function StudentClassroom({ cohortId }: { cohortId: string }) {
             modules.map((mod, idx) => {
               const completedMaterials = mod.materials?.filter((material) => completionByMaterial.has(material.id)).length || 0;
               const totalMaterials = mod.materials?.length || 0;
-              const cleanedTitle = cleanAcademicTitle(mod.title, cohort, `Semana ${idx + 1}`);
-              const isRedundantWeek = new RegExp(`^semana\\s*0?${idx + 1}$`, "i").test(cleanedTitle.trim());
-              const week = `Semana ${idx + 1}`;
+              const meta = formatModuleLabel(mod, idx, modules);
+              const cleanedTitle = cleanAcademicTitle(mod.title, cohort, meta.eyebrow);
+              const isRedundantWeek = !meta.isIntro && new RegExp(`^semana\\s*0?${idx + 1}$`, "i").test(cleanedTitle.trim());
+              const week = meta.eyebrow;
               const active = selectedModule?.id === mod.id;
               return (
               <button
@@ -660,10 +662,16 @@ function StudentClassroom({ cohortId }: { cohortId: string }) {
                 onClick={() => openModule(mod, window.matchMedia("(max-width: 1023px)").matches)}
                 aria-current={active ? "page" : undefined}
                 aria-label={isRedundantWeek ? week : `${week}: ${cleanedTitle}`}
-                className={`flex min-h-12 w-full items-center gap-3 rounded-xl border px-3 py-2.5 text-left transition-colors focus-visible:outline-2 focus-visible:outline-primary ${active ? "border-primary/25 bg-primary/10" : "border-transparent hover:bg-muted/70"}`}
+                className={`flex min-h-12 w-full items-center gap-3 rounded-xl border px-3 py-2.5 text-left transition-colors focus-visible:outline-2 focus-visible:outline-primary ${
+                  active
+                    ? "border-primary/25 bg-primary/10"
+                    : meta.isIntro
+                      ? "border-[var(--signal)]/30 bg-[var(--signal)]/[0.04] hover:bg-[var(--signal)]/[0.09]"
+                      : "border-transparent hover:bg-muted/70"
+                }`}
               >
                 <span className="min-w-0 flex-1">
-                  <span className={`block text-xs font-semibold ${active ? "text-primary" : "text-muted-foreground"}`}>{week}</span>
+                  <span className={`block text-xs font-semibold ${active ? "text-primary" : meta.isIntro ? "text-[var(--signal-text)]" : "text-muted-foreground"}`}>{week}</span>
                   {!isRedundantWeek && <span className="mt-0.5 block break-words text-sm font-semibold">{cleanedTitle}</span>}
                 </span>
                 {progress && totalMaterials > 0 && <span aria-hidden="true" className={`rounded-md px-1.5 py-0.5 text-xs font-medium tabular-nums ${completedMaterials === totalMaterials ? "bg-success text-success-foreground" : "bg-muted text-muted-foreground"}`}>{completedMaterials}/{totalMaterials}</span>}
@@ -822,8 +830,26 @@ function StudentClassroom({ cohortId }: { cohortId: string }) {
         ) : selectedModule ? (
           <div className="space-y-5">
             <div id="contenido-semana" tabIndex={-1} aria-labelledby="titulo-semana" className="scroll-mt-5 rounded-xl bg-muted/65 p-4 focus-visible:outline-2 focus-visible:outline-primary sm:p-5">
+              {selectedModuleIndex >= 0 && (
+                <div className="mb-2 flex flex-wrap items-center gap-2">
+                  <span className="inline-flex items-center rounded-md bg-primary/10 px-2.5 py-0.5 text-xs font-semibold text-primary">
+                    {formatModuleLabel(selectedModule, selectedModuleIndex, modules).eyebrow}
+                  </span>
+                  {selectedModule.sessions?.[0]?.date && (
+                    <span className="inline-flex items-center gap-1 text-xs font-medium text-muted-foreground">
+                      <CalendarDays className="size-3.5" aria-hidden="true" />
+                      {new Date(selectedModule.sessions[0].date).toLocaleDateString("es-PE", {
+                        weekday: "short",
+                        day: "2-digit",
+                        month: "short",
+                        timeZone: CAMPUS_TIME_ZONE,
+                      })}
+                    </span>
+                  )}
+                </div>
+              )}
               <h2 id="titulo-semana" className="break-words text-xl font-bold tracking-tight sm:text-2xl">{cleanAcademicTitle(selectedModule.title, cohort, selectedModule.title)}</h2>
-              {selectedModule.description && <p className="mt-2 break-words text-sm leading-relaxed text-muted-foreground sm:text-base">{selectedModule.description}</p>}
+              {selectedModule.description && <p className="mt-2 whitespace-pre-line break-words text-sm leading-relaxed text-muted-foreground sm:text-base">{selectedModule.description}</p>}
               {progressError && <p role="alert" className="mt-3 text-sm text-destructive">{progressError}</p>}
             </div>
 

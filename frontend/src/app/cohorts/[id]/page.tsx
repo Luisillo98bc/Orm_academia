@@ -1,6 +1,7 @@
 "use client";
 
 import { ACADEMY_NAME } from "@/lib/brand";
+import { formatModuleLabel } from "@/lib/syllabus-labels";
 import type { Cohort, PlatformSettings, SyllabusModule, User } from "@/types/domain";
 
 import { useEffect, useState } from "react";
@@ -464,30 +465,39 @@ export default function CohortLandingPage() {
                   <p className="font-medium text-muted-foreground">El plan de estudios detallado estará disponible pronto.</p>
                 </div>
               ) : (
-                modules.map((mod: SyllabusModule, idx: number) => (
+                modules.map((mod: SyllabusModule, idx: number) => {
+                  const label = formatModuleLabel(mod, idx, modules);
+                  return (
                   <div
                     key={mod.id}
                     className={`rounded-2xl border transition-[border-color,box-shadow] duration-200 ease-[var(--ease-out)] ${
                       expandedModules[mod.id]
                         ? "border-primary/30 bg-card shadow-md"
-                        : "border-border/60 bg-card hover:border-primary/40"
+                        : label.isIntro
+                          ? "border-[var(--signal)]/35 bg-card hover:border-[var(--signal)]/60"
+                          : "border-border/60 bg-card hover:border-primary/40"
                     }`}
                   >
                     <button
                       onClick={() => toggleModule(mod.id)}
                       className="cursor-pointer flex w-full items-center justify-between rounded-2xl p-5 text-left focus:outline-none"
                     >
-                      <div className="flex items-center gap-4">
+                      <div className="flex items-center gap-4 min-w-0">
                         <div
-                          className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-full text-sm font-semibold transition-colors ${
+                          className={`flex h-10 min-w-10 px-2 shrink-0 items-center justify-center rounded-full font-mono text-xs font-bold transition-colors ${
                             expandedModules[mod.id]
                               ? "bg-primary text-primary-foreground"
-                              : "bg-primary/10 text-primary"
+                              : label.isIntro
+                                ? "bg-[var(--signal)]/15 text-[var(--signal-text)]"
+                                : "bg-primary/10 text-primary"
                           }`}
                         >
-                          {idx + 1}
+                          {label.badge}
                         </div>
-                        <h3 className="text-base font-semibold text-foreground sm:text-lg">{mod.title}</h3>
+                        <div className="min-w-0">
+                          <span className={`block text-xs font-semibold ${label.isIntro ? "text-[var(--signal-text)]" : "text-muted-foreground"}`}>{label.eyebrow}</span>
+                          <h3 className="text-base font-semibold text-foreground sm:text-lg">{mod.title}</h3>
+                        </div>
                       </div>
                       <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-muted text-muted-foreground">
                         {expandedModules[mod.id] ? "−" : "+"}
@@ -497,14 +507,15 @@ export default function CohortLandingPage() {
                     {expandedModules[mod.id] && (
                       <div className="ml-14 px-5 pb-5 pt-1 text-muted-foreground">
                         {mod.description ? (
-                          <p className="text-sm leading-6 public-desktop:text-base">{mod.description}</p>
+                          <p className="whitespace-pre-line text-sm leading-6 public-desktop:text-base">{mod.description}</p>
                         ) : (
                           <p className="text-sm italic text-muted-foreground">Sin descripción detallada para este módulo.</p>
                         )}
                       </div>
                     )}
                   </div>
-                ))
+                  );
+                })
               )}
             </div>
           </section>

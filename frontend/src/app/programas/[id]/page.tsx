@@ -24,6 +24,7 @@ import { cohortModalityLabel } from "@/lib/cohort-modality";
 import { admissionsWhatsAppNumber } from "@/lib/admissions-whatsapp";
 import { trackConversion } from "@/lib/analytics";
 import { getProgramProject } from "@/lib/program-projects";
+import { formatModuleLabel } from "@/lib/syllabus-labels";
 import type { Cohort, Course, SyllabusModule } from "@/types/domain";
 
 const LEVEL_LABELS: Record<string, string> = {
@@ -256,21 +257,27 @@ function ProgramDetails() {
             <div className="flex items-center gap-2"><BookOpen className="h-5 w-5 text-primary" /><h2 id="program-syllabus-title" className="text-2xl font-semibold">Temario del programa</h2></div>
             {modules.length > 0 ? (
               <ol className="mt-4 space-y-2">
-                {modules.map((module, index) => (
-                  <li key={module.id} className="rounded-xl border border-border/60 bg-card">
+                {modules.map((module, index) => {
+                  const label = formatModuleLabel(module, index, modules);
+                  return (
+                  <li key={module.id} className={`rounded-xl border bg-card ${label.isIntro ? "border-[var(--signal)]/35" : "border-border/60"}`}>
                     {module.description ? (
                       <details className="group">
                         <summary className="flex min-h-12 cursor-pointer list-none items-center justify-between gap-3 px-4 py-3 font-semibold [&::-webkit-details-marker]:hidden">
-                          Módulo {index + 1} · {module.title}
+                          <span>
+                            <span className={`mr-1.5 text-xs font-bold uppercase tracking-wide ${label.isIntro ? "text-[var(--signal-text)]" : "text-primary"}`}>{label.publicPrefix} ·</span>
+                            {module.title}
+                          </span>
                           <ChevronDown className="size-4 shrink-0 text-muted-foreground group-open:rotate-180" aria-hidden="true" />
                         </summary>
-                        <p className="border-t border-border/60 px-4 py-3 text-sm leading-6 text-muted-foreground">{module.description}</p>
+                        <p className="whitespace-pre-line border-t border-border/60 px-4 py-3 text-sm leading-6 text-muted-foreground">{module.description}</p>
                       </details>
                     ) : (
-                      <p className="px-4 py-3 font-semibold">Módulo {index + 1} · {module.title}</p>
+                      <p className="px-4 py-3 font-semibold">{label.publicPrefix} · {module.title}</p>
                     )}
                   </li>
-                ))}
+                  );
+                })}
               </ol>
             ) : <p className="mt-4 rounded-xl border border-dashed border-border p-4 text-sm text-muted-foreground">El temario detallado se publicará con la primera edición disponible.</p>}
           </section>
