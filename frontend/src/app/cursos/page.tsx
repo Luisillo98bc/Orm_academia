@@ -406,10 +406,11 @@ function PublicCoursesPage() {
               return (
                 <ProgramCard
                   key={cohort.id}
+                  cardClassName="public-edition-card"
                   course={course}
                   cohort={cohort}
-                  title={cohort.course?.name || cohort.name}
-                  description={`Edición ${cohort.name}${project?.summary ? ` — ${project.summary}` : ""}`}
+                  title={cohort.name}
+                  description={`${cohort.course?.name || "Programa académico"}${project?.summary ? ` — ${project.summary}` : ""}`}
                   imageUrl={imageUrl}
                   audienceLabel={courseAudienceLabel(course?.targetAudience)}
                   levelLabel={levelLabel(course?.level)}

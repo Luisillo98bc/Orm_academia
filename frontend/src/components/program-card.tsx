@@ -5,7 +5,7 @@ import Image from "next/image";
 import Link from "next/link";
 import { ArrowRight } from "lucide-react";
 import { formatCourseDate } from "@/lib/course-date";
-import { getCohortPricing, moneyToNumber } from "@/lib/money";
+import { formatMoney, getCohortPricing, moneyToNumber } from "@/lib/money";
 import { BRAND_ASSETS } from "@/lib/brand";
 import type { Cohort, Course } from "@/types/domain";
 
@@ -34,6 +34,8 @@ export interface ProgramCardProps {
   highlighted?: boolean;
   /** Semantic heading level */
   headingAs?: "h2" | "h3";
+  /** Optional class override for the root article (defaults to "public-program-card") */
+  cardClassName?: string;
   /** Optional audience / level fallback when cohort has no seats info */
   audienceLabel?: string | null;
   levelLabel?: string | null;
@@ -129,6 +131,7 @@ export function ProgramCard({
   statusBadge,
   highlighted,
   headingAs = "h3",
+  cardClassName = "public-program-card",
   audienceLabel,
   levelLabel,
   extraRows,
@@ -215,7 +218,7 @@ export function ProgramCard({
 
   return (
     <article
-      className={`public-program-card group relative flex flex-col overflow-hidden rounded-2xl border bg-card transition-[transform,border-color,box-shadow] duration-200 ease-[var(--ease-out)] hover:-translate-y-0.5 ${
+      className={`${cardClassName} group relative flex flex-col overflow-hidden rounded-2xl border bg-card transition-[transform,border-color,box-shadow] duration-200 ease-[var(--ease-out)] hover:-translate-y-0.5 ${
         isHighlighted
           ? "border-[var(--signal)]/65 shadow-[0_12px_28px_-16px_rgba(252,76,0,0.28)] hover:border-[var(--signal)]"
           : "border-border/90 shadow-xs hover:border-[var(--signal)]/45 hover:shadow-[0_14px_30px_-18px_rgba(12,20,36,0.22)]"
@@ -345,11 +348,11 @@ export function ProgramCard({
               <>
                 <div className="flex flex-wrap items-baseline gap-x-2">
                   <span className="font-display text-[1.55rem] font-bold leading-none tracking-tight tabular-nums text-foreground">
-                    {isFree ? "Gratis" : `S/ ${formatCompactPrice(totalFinalPrice ?? 0)}`}
+                    {isFree ? "Gratis" : `S/ ${formatMoney(totalFinalPrice ?? 0)}`}
                   </span>
                   {pricing.discountActive && totalBasePrice !== null && (
                     <s className="text-xs font-medium tabular-nums text-muted-foreground">
-                      S/ {formatCompactPrice(totalBasePrice)}
+                      S/ {formatMoney(totalBasePrice)}
                     </s>
                   )}
                 </div>
@@ -357,7 +360,7 @@ export function ProgramCard({
                   {isFree
                     ? "Acceso libre · Certificado QR"
                     : installments > 1 && installmentPrice !== null
-                      ? `o ${installments} cuotas de S/ ${formatCompactPrice(installmentPrice)}`
+                      ? `o ${installments} cuotas de S/ ${formatMoney(installmentPrice)}`
                       : "Pago único · Certificado QR"}
                 </p>
               </>

@@ -30,7 +30,7 @@ export default async function LandingPage() {
         },
       },
       {
-        "@type": "EducationalOrganization",
+        "@type": ["EducationalOrganization", "LocalBusiness"],
         "@id": `${siteRoot}#organization`,
         name: academyName,
         alternateName: ["Valtekia", "Valtekia Academy"],
@@ -42,6 +42,10 @@ export default async function LandingPage() {
           height: 512,
         },
         image: absoluteSiteUrl(BRAND_ASSETS.light),
+        hasOfferCatalog: {
+          "@type": "OfferCatalog",
+          name: `Catálogo de Programas — ${academyName}`,
+        },
       },
     ],
   };
